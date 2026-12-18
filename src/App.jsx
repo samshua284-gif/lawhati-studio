@@ -8,13 +8,15 @@ const copy=x=>JSON.parse(JSON.stringify(x));
 export default function App(){
  const [items,setItems]=useState(()=>{try{return JSON.parse(localStorage.getItem('lawhati-design'))||copy(DEFAULT)}catch{return copy(DEFAULT)}});
  const [print,setPrint]=useState(()=>{try{return JSON.parse(localStorage.getItem('lawhati-print'))||initial}catch{return initial}});
- const [selected,setSelected]=useState('brand'),[tool,setTool]=useState('text'),[bg,setBg]=useState('#171411'),[gold,setGold]=useState('#e9b94f'),[modal,setModal]=useState(false),[notice,setNotice]=useState('');
+ const [selected,setSelected]=useState('brand'),[tool,setTool]=useState('text'),[bg,setBg]=useState(()=>localStorage.getItem('lawhati-background')||'#171411'),[gold,setGold]=useState(()=>localStorage.getItem('lawhati-primary-color')||'#e9b94f'),[modal,setModal]=useState(false),[notice,setNotice]=useState('');
  const [history,setHistory]=useState([]),[future,setFuture]=useState([]),file=useRef(null),projectFile=useRef(null);
  const [online,setOnline]=useState(navigator.onLine),[quality,setQuality]=useState(()=>localStorage.getItem('lawhati-quality')||'standard'),[upscaleFactor,setUpscaleFactor]=useState('2'),[aiRemaining,setAiRemaining]=useState(null),[aiLoading,setAiLoading]=useState(false);
  useEffect(()=>{const up=()=>setOnline(true),down=()=>setOnline(false);window.addEventListener('online',up);window.addEventListener('offline',down);return()=>{window.removeEventListener('online',up);window.removeEventListener('offline',down)}},[]);
  useEffect(()=>localStorage.setItem('lawhati-quality',quality),[quality]);
  useEffect(()=>localStorage.setItem('lawhati-design',JSON.stringify(items)),[items]);
  useEffect(()=>localStorage.setItem('lawhati-print',JSON.stringify(print)),[print]);
+ useEffect(()=>localStorage.setItem('lawhati-background',bg),[bg]);
+ useEffect(()=>localStorage.setItem('lawhati-primary-color',gold),[gold]);
  const active=items.find(x=>x.id===selected),pixels=useMemo(()=>({w:Math.round(print.width/2.54*print.dpi),h:Math.round(print.height/2.54*print.dpi)}),[print]);
  const commit=next=>{setHistory(h=>[...h.slice(-40),copy(items)]);setFuture([]);setItems(next)};
  const update=(id,p)=>setItems(old=>old.map(x=>x.id===id?{...x,...p}:x));
@@ -59,8 +61,11 @@ export default function App(){
  const exportPdf=()=>{
   const w=Number(print.width),h=Number(print.height),bleed=print.bleed?Math.max(0,Number(print.bleedMm)||0):0;
   if(!Number.isFinite(w)||!Number.isFinite(h)||w<=0||h<=0||w>2000||h>2000){setNotice('تحقق من مقاس الطباعة؛ يجب أن يكون أكبر من صفر وأقل من 2000 سم.');return;}
-  const pageW=w+bleed*2/10,pageH=h+bleed*2/10,svg=buildSvg();
-  const html='<!doctype html><html lang="ar"><head><meta charset="utf-8"><title>Lawhati print</title><style>@page{size:'+pageW+'cm '+pageH+'cm;margin:0}html,body{margin:0;padding:0;width:'+pageW+'cm;height:'+pageH+'cm}.sheet{position:relative;width:'+pageW+'cm;height:'+pageH+'cm;overflow:hidden}svg{position:absolute;left:'+bleed/10+'cm;top:'+bleed/10+'cm;width:'+w+'cm;height:'+h+'cm;display:block}</style></head><body><main class="sheet">'+svg+'</main></body></html>';
+  const pageW=w+bleed*2/10,pageH=h+bleed*2/10,innerSvg=buildSvg();
+  const bleedX=bleed/(w*10)*900,bleedY=bleed/(h*10)*300,viewW=900+bleedX*2,viewH=300+bleedY*2;
+  const nestedSvg=innerSvg.replace('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="900" height="300" viewBox="0 0 900 300">','<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="'+bleedX+'" y="'+bleedY+'" width="900" height="300" viewBox="0 0 900 300">');
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+viewW+'" height="'+viewH+'" viewBox="0 0 '+viewW+' '+viewH+'"><rect width="'+viewW+'" height="'+viewH+'" fill="'+bg+'"/>'+nestedSvg+'</svg>';
+  const html='<!doctype html><html lang="ar"><head><meta charset="utf-8"><title>Lawhati print</title><style>@page{size:'+pageW+'cm '+pageH+'cm;margin:0}html,body{margin:0;padding:0;width:'+pageW+'cm;height:'+pageH+'cm}.sheet{position:relative;width:'+pageW+'cm;height:'+pageH+'cm;overflow:hidden}svg{width:'+pageW+'cm;height:'+pageH+'cm;display:block}</style></head><body><main class="sheet">'+svg+'</main></body></html>';
   const win=window.open('','_blank');if(!win){setNotice('اسمح بفتح النوافذ المنبثقة لإعداد ملف PDF.');return;}win.document.open();win.document.write(html);win.document.close();setTimeout(()=>win.print(),500);setNotice('فُتحت صفحة الطباعة بالمقاس الفعلي. اختر «حفظ كملف PDF» في نافذة الطباعة، وتأكد من إلغاء خيار ملاءمة الصفحة.');
  };
  const choose=c=>setPrint(p=>({...p,kind:c.id,material:c.material,width:c.w,height:c.h,finish:c.finish,dpi:c.dpi}));
