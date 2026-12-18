@@ -1,0 +1,7 @@
+name = "lawhati-ai"
+main = "worker.js"
+compatibility_date = "2026-12-18"
+
+[[kv_namespaces]]
+binding = "USAGE"
+id = "REPLACE_WITH_CLOUDFLARE_KV_NAMESPACE_ID"
