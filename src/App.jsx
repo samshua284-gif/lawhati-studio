@@ -9,7 +9,10 @@ export default function App(){
  const [items,setItems]=useState(()=>{try{return JSON.parse(localStorage.getItem('lawhati-design'))||copy(DEFAULT)}catch{return copy(DEFAULT)}});
  const [print,setPrint]=useState(()=>{try{return JSON.parse(localStorage.getItem('lawhati-print'))||initial}catch{return initial}});
  const [selected,setSelected]=useState('brand'),[tool,setTool]=useState('text'),[bg,setBg]=useState('#171411'),[gold,setGold]=useState('#e9b94f'),[modal,setModal]=useState(false),[notice,setNotice]=useState('');
- const [history,setHistory]=useState([]),[future,setFuture]=useState([]),file=useRef(null),projectFile=useRef(null);\n const [online,setOnline]=useState(navigator.onLine),[quality,setQuality]=useState(()=>localStorage.getItem('lawhati-quality')||'standard');\n useEffect(()=>{const up=()=>setOnline(true),down=()=>setOnline(false);window.addEventListener('online',up);window.addEventListener('offline',down);return()=>{window.removeEventListener('online',up);window.removeEventListener('offline',down)}},[]);\n useEffect(()=>localStorage.setItem('lawhati-quality',quality),[quality]);
+ const [history,setHistory]=useState([]),[future,setFuture]=useState([]),file=useRef(null),projectFile=useRef(null);
+ const [online,setOnline]=useState(navigator.onLine),[quality,setQuality]=useState(()=>localStorage.getItem('lawhati-quality')||'standard');
+ useEffect(()=>{const up=()=>setOnline(true),down=()=>setOnline(false);window.addEventListener('online',up);window.addEventListener('offline',down);return()=>{window.removeEventListener('online',up);window.removeEventListener('offline',down)}},[]);
+ useEffect(()=>localStorage.setItem('lawhati-quality',quality),[quality]);
  useEffect(()=>localStorage.setItem('lawhati-design',JSON.stringify(items)),[items]);
  useEffect(()=>localStorage.setItem('lawhati-print',JSON.stringify(print)),[print]);
  const active=items.find(x=>x.id===selected),pixels=useMemo(()=>({w:Math.round(print.width/2.54*print.dpi),h:Math.round(print.height/2.54*print.dpi)}),[print]);
