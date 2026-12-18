@@ -1,0 +1,12 @@
+{
+ "name":"لوحتي – استوديو التصميم والطباعة",
+ "short_name":"لوحتي",
+ "lang":"ar",
+ "dir":"rtl",
+ "start_url":"./",
+ "scope":"./",
+ "display":"standalone",
+ "background_color":"#101014",
+ "theme_color":"#101014",
+ "description":"محرر عربي لتصميم اللوحات والإعلانات"
+}
