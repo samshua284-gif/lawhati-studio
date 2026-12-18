@@ -66,14 +66,20 @@ export default function App(){
  };
  const exportSvg=()=>{if(!Number.isFinite(Number(print.width))||!Number.isFinite(Number(print.height))||Number(print.width)<=0||Number(print.height)<=0){setNotice('أدخل مقاس طباعة صحيحاً قبل تصدير SVG.');return;}const svg=buildSvg(true);download(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}),'lawhati-print-'+print.width+'x'+print.height+'cm.svg');setNotice('تم تصدير SVG بمقاس صفحة فعلي '+print.width+' × '+print.height+' سم. العناصر المتجهية قابلة للتكبير دون فقدان، لكن الصور تبقى ضمن دقتها الأصلية والخطوط يجب توفيرها أو تحويلها لمسارات لدى المطبعة.');};
  const exportPdf=()=>{
-  const w=Number(print.width),h=Number(print.height),bleed=print.bleed?Math.max(0,Number(print.bleedMm)||0):0;
-  if(!Number.isFinite(w)||!Number.isFinite(h)||w<=0||h<=0||w>2000||h>2000){setNotice('تحقق من مقاس الطباعة؛ يجب أن يكون أكبر من صفر وأقل من 2000 سم.');return;}
+  const w=Number(print.width),h=Number(print.height),bleed=print.bleed?Number(print.bleedMm):0;
+  if(!Number.isFinite(w)||!Number.isFinite(h)||w<=0||h<=0||w>2000||h>2000||!Number.isFinite(bleed)||bleed<0||bleed>100){setNotice('تحقق من المقاس وهوامش القص؛ المقاس حتى 2000 سم والهامش من 0 إلى 100 مم.');return;}
   const pageW=w+bleed*2/10,pageH=h+bleed*2/10,innerSvg=buildSvg();
   const bleedX=bleed/(w*10)*900,bleedY=bleed/(h*10)*300,viewW=900+bleedX*2,viewH=300+bleedY*2;
-  const nestedSvg=innerSvg.replace('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="900" height="300" viewBox="0 0 900 300">','<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="'+bleedX+'" y="'+bleedY+'" width="900" height="300" viewBox="0 0 900 300">');
-  const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+viewW+'" height="'+viewH+'" viewBox="0 0 '+viewW+' '+viewH+'"><rect width="'+viewW+'" height="'+viewH+'" fill="'+bg+'"/>'+nestedSvg+'</svg>';
-  const html='<!doctype html><html lang="ar"><head><meta charset="utf-8"><title>Lawhati print</title><style>@page{size:'+pageW+'cm '+pageH+'cm;margin:0}html,body{margin:0;padding:0;width:'+pageW+'cm;height:'+pageH+'cm}.sheet{position:relative;width:'+pageW+'cm;height:'+pageH+'cm;overflow:hidden}svg{width:'+pageW+'cm;height:'+pageH+'cm;display:block}</style></head><body><main class="sheet">'+svg+'</main></body></html>';
-  const win=window.open('','_blank');if(!win){setNotice('اسمح بفتح النوافذ المنبثقة لإعداد ملف PDF.');return;}win.document.open();win.document.write(html);win.document.close();setTimeout(()=>win.print(),500);setNotice('فُتحت صفحة الطباعة بالمقاس الفعلي. اختر «حفظ كملف PDF» في نافذة الطباعة، وتأكد من إلغاء خيار ملاءمة الصفحة.');
+  const openTag='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="900" height="300" viewBox="0 0 900 300">';
+  if(!innerSvg.startsWith(openTag)){setNotice('تعذر تجهيز SVG الداخلي للطباعة؛ لم يتم إنشاء PDF.');return;}
+  const nestedSvg=innerSvg.replace(openTag,'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="'+bleedX+'" y="'+bleedY+'" width="900" height="300" viewBox="0 0 900 300">');
+  const trimGuide=bleed>0?'<rect x="'+bleedX+'" y="'+bleedY+'" width="900" height="300" fill="none" stroke="#111" stroke-width=".7" stroke-dasharray="3 2" vector-effect="non-scaling-stroke"/>':'';
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+viewW+'" height="'+viewH+'" viewBox="0 0 '+viewW+' '+viewH+'"><rect width="'+viewW+'" height="'+viewH+'" fill="'+bg+'"/>'+nestedSvg+trimGuide+'</svg>';
+  const html='<!doctype html><html lang="ar"><head><meta charset="utf-8"><title>Lawhati print</title><style>@page{size:'+pageW+'cm '+pageH+'cm;margin:0}html,body{margin:0;padding:0;width:'+pageW+'cm;height:'+pageH+'cm}.sheet{position:relative;width:'+pageW+'cm;height:'+pageH+'cm;overflow:hidden}svg{width:'+pageW+'cm;height:'+pageH+'cm;display:block;print-color-adjust:exact;-webkit-print-color-adjust:exact}</style></head><body><main class="sheet">'+svg+'</main></body></html>';
+  const win=window.open('','_blank');if(!win){setNotice('اسمح بفتح النوافذ المنبثقة لإعداد ملف PDF.');return;}
+  win.document.open();win.document.write(html);win.document.close();
+  win.onload=()=>{win.focus();win.print();};
+  setNotice('تم تجهيز صفحة PDF بمقاس القص مع مساحة هامش حولها وخط إرشادي متقطع لحد القص. تنبيه: الهامش الحالي يمدد لون الخلفية فقط؛ لا يمدد الصور أو العناصر تلقائياً، لذلك لا تعتمد الملف كـ Bleed إنتاجي قبل معالجة امتداد التصميم واعتماده من المطبعة.');
  };
  const choose=c=>setPrint(p=>({...p,kind:c.id,material:c.material,width:c.w,height:c.h,finish:c.finish,dpi:c.dpi}));
  const tools=[['text',Type,'النصوص'],['images',ImagePlus,'الصور'],['shapes',Shapes,'الأشكال'],['layers',Layers,'الطبقات'],['style',Palette,'الألوان']];
