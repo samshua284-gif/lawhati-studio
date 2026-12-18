@@ -30,6 +30,14 @@ export default {
       "vary": "Origin"
     }});
     const url = new URL(request.url);
+    if (url.pathname === "/health" && request.method === "GET") {
+      return json({
+        status: "ok",
+        service: "lawhati-ai",
+        usageStorageConfigured: !!env.USAGE,
+        aiProviderConfigured: !!env.REPLICATE_API_TOKEN
+      }, 200, origin);
+    }
     if (url.pathname === "/v1/download" && request.method === "GET") {
       const target = url.searchParams.get("url");
       let parsed;
