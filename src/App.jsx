@@ -8,7 +8,14 @@ const TEMPLATES=[
  {id:'restaurant',name:'مطعم ومأكولات',tag:'دافئ وشهي',bg:'#3a1b16',gold:'#ffd17a',title:'مذاق لا يُنسى',sub:'أشهى الأطباق • طازج يومياً',offer:'أهلاً وسهلاً'},
  {id:'cafe',name:'مقهى',tag:'قهوة مختصة',bg:'#252019',gold:'#c99a65',title:'قهوة ومزاج',sub:'قهوتك المفضلة تبدأ من هنا',offer:'قهوتنا تجمعنا'},
  {id:'salon',name:'صالون تجميل',tag:'ناعم وعصري',bg:'#38252d',gold:'#f1c6cf',title:'جمالك عنوانك',sub:'عناية • أناقة • اهتمام',offer:'احجزي موعدك'},
- {id:'electronics',name:'هواتف وإلكترونيات',tag:'تقني وحديث',bg:'#10232b',gold:'#65d5d0',title:'تقنية المستقبل',sub:'أحدث الأجهزة والإكسسوارات',offer:'عروض مميزة'}
+ {id:'electronics',name:'هواتف وإلكترونيات',tag:'تقني وحديث',bg:'#10232b',gold:'#65d5d0',title:'تقنية المستقبل',sub:'أحدث الأجهزة والإكسسوارات',offer:'عروض مميزة'},
+ {id:'barber',name:'حلاقة رجالية',tag:'رجالي وكلاسيكي',bg:'#18221e',gold:'#d6b477',title:'أناقة الرجل',sub:'حلاقة عصرية • عناية متكاملة',offer:'نورتنا'},
+ {id:'realestate',name:'عقارات',tag:'ثقة واستثمار',bg:'#17232d',gold:'#d6c08b',title:'بيتك يبدأ هنا',sub:'خيارات عقارية تناسب طموحك',offer:'تواصل معنا'},
+ {id:'construction',name:'مقاولات وبناء',tag:'قوة واحتراف',bg:'#29251e',gold:'#e5a84f',title:'نبني بثقة',sub:'مقاولات عامة • جودة في التنفيذ',offer:'خبرة وإنجاز'},
+ {id:'clinic',name:'عيادات ومراكز طبية',tag:'هادئ وموثوق',bg:'#16302e',gold:'#9ed8c7',title:'رعايتك أولويتنا',sub:'خدمات طبية ورعاية باهتمام',offer:'نسعد بخدمتكم'},
+ {id:'autoparts',name:'قطع غيار سيارات',tag:'قوة واعتمادية',bg:'#20252a',gold:'#e6a45f',title:'قطع غيار أصلية',sub:'للسيارات • جودة وأداء',offer:'اسأل عن القطعة'},
+ {id:'market',name:'سوبرماركت',tag:'متنوع وحيوي',bg:'#24301d',gold:'#d6d978',title:'كل احتياجاتك',sub:'منتجات يومية • أسعار مناسبة',offer:'تسوق بسهولة'},
+ {id:'office',name:'مكاتب ومؤسسات',tag:'رسمي وأنيق',bg:'#202633',gold:'#b9c8df',title:'حلول أعمال متكاملة',sub:'احتراف • ثقة • إنجاز',offer:'يسعدنا تواصلكم'}
 ];
 const DEFAULT=[{id:'brand',type:'text',text:'اسم المحل',x:180,y:70,width:540,fontSize:100,fontFamily:'Tahoma',align:'center',lineHeight:1.2,letterSpacing:0,fill:'#e9b94f',bold:true},{id:'sub',type:'text',text:'اكتب نشاطك التجاري هنا',x:180,y:185,width:540,fontSize:35,fontFamily:'Tahoma',align:'center',lineHeight:1.2,letterSpacing:0,fill:'#fff1d1',bold:true}];
 const initial={kind:'sign',material:'Flex',width:300,height:100,finish:'Satin',dpi:300,bleed:true,bleedMm:10,notes:''};
