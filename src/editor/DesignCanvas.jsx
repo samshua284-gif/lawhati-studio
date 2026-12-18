@@ -1,0 +1,25 @@
+import { useEffect, useRef, useState } from 'react';
+import { Stage, Layer, Rect, Text, Image as KImage, Transformer } from 'react-konva';
+
+function useImage(src) {
+  const [image,setImage]=useState(null);
+  useEffect(()=>{if(!src){setImage(null);return;}const img=new window.Image();img.onload=()=>setImage(img);img.src=src;},[src]);
+  return image;
+}
+function Picture({item,selected,onPick,onPatch}) {
+  const image=useImage(item.src);
+  return image?<KImage image={image} x={item.x} y={item.y} width={item.width} height={item.height} draggable
+    onClick={onPick} onTap={onPick} onDragEnd={e=>onPatch({x:e.target.x(),y:e.target.y()})}
+    onTransformEnd={e=>{const n=e.target;onPatch({x:n.x(),y:n.y(),width:Math.max(20,n.width()*n.scaleX()),height:Math.max(20,n.height()*n.scaleY())});n.scaleX(1);n.scaleY(1);}}/>:null;
+}
+export default function DesignCanvas({items,setItems,selected,setSelected,background='#171411'}) {
+ const stageRef=useRef(null),trRef=useRef(null),[width,setWidth]=useState(900);
+ useEffect(()=>{const resize=()=>setWidth(Math.max(280,Math.min(900,window.innerWidth<700?window.innerWidth-90:window.innerWidth-470)));resize();window.addEventListener('resize',resize);return()=>window.removeEventListener('resize',resize);},[]);
+ useEffect(()=>{const stage=stageRef.current;if(!stage||!trRef.current)return;const node=stage.findOne('#'+selected);trRef.current.nodes(node?[node]:[]);trRef.current.getLayer()?.batchDraw();},[selected,items]);
+ const scale=width/900, patch=(id,p)=>setItems(old=>old.map(x=>x.id===id?{...x,...p}:x));
+ return <div className="konva-wrap"><Stage ref={stageRef} width={width} height={300*scale} scaleX={scale} scaleY={scale} onMouseDown={e=>{if(e.target===e.target.getStage())setSelected(null);}} onTouchStart={e=>{if(e.target===e.target.getStage())setSelected(null);}}>
+ <Layer><Rect width={900} height={300} fill={background} listening={false}/><Rect x={10} y={10} width={880} height={280} stroke="#e9b94f" strokeWidth={5} cornerRadius={15} listening={false}/>
+ {items.map(it=>it.type==='image'?<Picture key={it.id} item={it} selected={selected===it.id} onPick={()=>setSelected(it.id)} onPatch={p=>patch(it.id,p)}/>:<Text key={it.id} id={it.id} x={it.x} y={it.y} width={it.width} text={it.text} fontSize={it.fontSize} fontFamily={it.fontFamily||'Arial'} fontStyle={it.bold?'bold':'normal'} fill={it.fill} align={it.align||'center'} draggable onClick={()=>setSelected(it.id)} onTap={()=>setSelected(it.id)} onDragEnd={e=>patch(it.id,{x:e.target.x(),y:e.target.y()})} onTransformEnd={e=>{const n=e.target;patch(it.id,{x:n.x(),y:n.y(),width:Math.max(50,n.width()*n.scaleX()),fontSize:Math.max(12,n.fontSize()*n.scaleY())});n.scaleX(1);n.scaleY(1);}}/>)}
+ <Transformer ref={trRef} rotateEnabled borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill="#171411"/>
+ </Layer></Stage></div>;
+}
