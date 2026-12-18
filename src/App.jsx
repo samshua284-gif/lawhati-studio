@@ -39,7 +39,7 @@ export default function App(){
  const exportProject=()=>{const project={format:'lawhati-project',version:1,createdAt:new Date().toISOString(),items,print,background:bg,primaryColor:gold};download(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}),'lawhati-project.json');setNotice('تم حفظ ملف المشروع. يمكنك استيراده لاحقاً لمتابعة التعديل.');};
  const importProject=f=>{if(!f)return;const reader=new FileReader();reader.onload=()=>{try{const p=JSON.parse(reader.result);if(p.format!=='lawhati-project'||!Array.isArray(p.items)||!p.print)throw new Error('invalid');setItems(p.items);setPrint({...initial,...p.print});setBg(p.background||'#171411');setGold(p.primaryColor||'#e9b94f');setSelected(p.items[0]?.id||null);setHistory([]);setFuture([]);setNotice('تم استيراد المشروع بنجاح.');}catch{setNotice('تعذر فتح الملف: تأكد أنه ملف مشروع صادر من لوحتي.');}};reader.readAsText(f);};
  const exportPng=()=>{const stage=window.__lawhatiStage;if(!stage){setNotice('لا توجد لوحة للتصدير');return}const ratio=quality==='high'?3:quality==='standard'?2:1;try{const transformer=stage.findOne('Transformer');const wasVisible=transformer?transformer.visible():false;if(transformer)transformer.hide();stage.draw();const url=stage.toDataURL({pixelRatio:ratio,mimeType:'image/png'});if(transformer&&wasVisible)transformer.show();stage.draw();const a=document.createElement('a');a.download='lawhati-'+quality+'.png';a.href=url;a.click();setNotice('تم تصدير PNG بجودة '+(ratio===3?'عالية':ratio===2?'عادية':'سريعة')+' للمعاينة. لا يمثل هذا ملف إنتاج بالحجم الطباعي الفعلي.')}catch{setNotice('تعذر التصدير؛ جرّب جودة أقل أو صورة أصغر.')}};
- const buildSvg=()=>{
+ const buildSvg=(physicalSize=false)=>{
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
   const shadowDefs='<filter id="lawhatiShadow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur in="SourceAlpha" stdDeviation="4" result="blur"/><feOffset in="blur" dx="0" dy="3" result="offset"/><feComponentTransfer><feFuncA type="linear" slope=".45"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>';
   const body=items.map((x,i)=>{
@@ -54,10 +54,13 @@ export default function App(){
    }
    return '<image href="'+esc(x.src)+'" x="'+x.x+'" y="'+x.y+'" width="'+x.width+'" height="'+x.height+'" opacity="'+opacity+'"'+filter+rotate+' preserveAspectRatio="none"/>';
   }).join('');
-  const svg='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="900" height="300" viewBox="0 0 900 300"><defs>'+shadowDefs+'</defs><rect width="900" height="300" fill="'+esc(bg)+'"/><rect x="10" y="10" width="880" height="280" rx="15" fill="none" stroke="'+esc(gold)+'" stroke-width="5"/>'+body+'</svg>';
+  const physical=physicalSize&&Number.isFinite(Number(print.width))&&Number(print.width)>0&&Number.isFinite(Number(print.height))&&Number(print.height)>0;
+  const svgWidth=physical?esc(print.width)+'cm':'900',svgHeight=physical?esc(print.height)+'cm':'300';
+  const printDescription=physical?'<title>لوحتي - ملف تصميم للطباعة</title><desc>المقاس الفعلي: '+esc(print.width)+' × '+esc(print.height)+' سم. الخامة: '+esc(print.material)+'. التشطيب: '+esc(print.finish)+'. الدقة المطلوبة حسب الإعداد: '+esc(print.dpi)+' DPI. الصور المضمنة تحتفظ بدقتها الأصلية والخطوط تعتمد على توفرها لدى المطبعة.</desc>':'';
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="'+svgWidth+'" height="'+svgHeight+'" viewBox="0 0 900 300">'+printDescription+'<defs>'+shadowDefs+'</defs><rect width="900" height="300" fill="'+esc(bg)+'"/><rect x="10" y="10" width="880" height="280" rx="15" fill="none" stroke="'+esc(gold)+'" stroke-width="5"/>'+body+'</svg>';
   return svg;
  };
- const exportSvg=()=>{const svg=buildSvg();download(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}),'lawhati-design.svg');setNotice('تم تصدير SVG مع تنسيق النصوص والدوران والشفافية والمؤثرات. راجع الخطوط على جهاز المطبعة قبل الإنتاج.');};
+ const exportSvg=()=>{if(!Number.isFinite(Number(print.width))||!Number.isFinite(Number(print.height))||Number(print.width)<=0||Number(print.height)<=0){setNotice('أدخل مقاس طباعة صحيحاً قبل تصدير SVG.');return;}const svg=buildSvg(true);download(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}),'lawhati-print-'+print.width+'x'+print.height+'cm.svg');setNotice('تم تصدير SVG بمقاس صفحة فعلي '+print.width+' × '+print.height+' سم. العناصر المتجهية قابلة للتكبير دون فقدان، لكن الصور تبقى ضمن دقتها الأصلية والخطوط يجب توفيرها أو تحويلها لمسارات لدى المطبعة.');};
  const exportPdf=()=>{
   const w=Number(print.width),h=Number(print.height),bleed=print.bleed?Math.max(0,Number(print.bleedMm)||0):0;
   if(!Number.isFinite(w)||!Number.isFinite(h)||w<=0||h<=0||w>2000||h>2000){setNotice('تحقق من مقاس الطباعة؛ يجب أن يكون أكبر من صفر وأقل من 2000 سم.');return;}
