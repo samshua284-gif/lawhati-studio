@@ -1,102 +1,45 @@
-import { useMemo, useState } from 'react';
-import { Printer, ImagePlus, Type, Shapes, Layers, Download, Undo2, Redo2, Sparkles, Ruler, Palette, ChevronDown, Check, Store, Shirt, Sticker, FileImage, Menu } from 'lucide-react';
-
-const presets = {
-  sign: { label: 'لافتات ولوحات', material: 'Flex', width: 300, height: 100, finish: 'Satin', dpi: 300, bleed: true, unit: 'cm' },
-  banner: { label: 'بنرات وإعلانات', material: 'Flex', width: 300, height: 100, finish: 'Matte', dpi: 150, bleed: true, unit: 'cm' },
-  fabric: { label: 'أقمشة وملابس', material: 'قماش بوليستر', width: 100, height: 100, finish: 'حسب الخامة', dpi: 150, bleed: true, unit: 'cm' },
-  sticker: { label: 'استيكر وملصقات', material: 'Vinyl', width: 100, height: 50, finish: 'Glossy', dpi: 300, bleed: true, unit: 'cm' },
-  paper: { label: 'مطبوعات ورقية', material: 'ورق', width: 21, height: 29.7, finish: 'Matte', dpi: 300, bleed: true, unit: 'cm' }
-};
-
-export default function App() {
-  const [kind, setKind] = useState('sign');
-  const [preset, setPreset] = useState(presets.sign);
-  const [title, setTitle] = useState('لوحتي');
-  const [subtitle, setSubtitle] = useState('للتصميم والطباعة الاحترافية');
-  const [tagline, setTagline] = useState('أفكارك ... تصاميم مميزة');
-  const [bg, setBg] = useState('#111014');
-  const [gold, setGold] = useState('#e9b94f');
-  const [activeTool, setActiveTool] = useState('text');
-  const [showPrint, setShowPrint] = useState(false);
-  const [layers, setLayers] = useState(true);
-
-  const pixelSize = useMemo(() => ({
-    w: Math.round(preset.width / 2.54 * preset.dpi),
-    h: Math.round(preset.height / 2.54 * preset.dpi)
-  }), [preset]);
-
-  function chooseKind(key) {
-    setKind(key);
-    setPreset(presets[key]);
-  }
-
-  function updatePreset(key, value) {
-    setPreset(p => ({ ...p, [key]: value }));
-  }
-
-  function exportPreview() {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="600" viewBox="0 0 1800 600"><defs><linearGradient id="g" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#fff0b5"/><stop offset=".45" stop-color="${gold}"/><stop offset="1" stop-color="#9b6417"/></linearGradient></defs><rect width="1800" height="600" fill="${bg}"/><rect x="24" y="24" width="1752" height="552" rx="34" fill="none" stroke="url(#g)" stroke-width="12"/><path d="M70 90 H1730 M70 510 H1730" stroke="url(#g)" stroke-width="3"/><text x="900" y="285" text-anchor="middle" font-size="190" font-weight="bold" fill="url(#g)" font-family="Arial,sans-serif">${title}</text><text x="900" y="390" text-anchor="middle" font-size="58" fill="#fff4d6" font-family="Arial,sans-serif">${subtitle}</text><text x="900" y="475" text-anchor="middle" font-size="34" fill="${gold}" font-family="Arial,sans-serif">${tagline}</text></svg>`;
-    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = 'lawhati-preview.svg'; a.click();
-    URL.revokeObjectURL(url);
-  }
-
-  const categories = [
-    ['sign', Store], ['banner', FileImage], ['fabric', Shirt], ['sticker', Sticker], ['paper', Printer]
-  ];
-
-  return <div className="app-shell">
-    <header className="topbar">
-      <div className="brand"><div className="brand-mark">ل</div><div><b>لوحتي</b><small>استوديو التصميم والطباعة</small></div></div>
-      <div className="top-actions"><span className="save-state"><Check size={15}/> تم حفظ التعديلات محلياً</span><button className="primary" onClick={() => setShowPrint(true)}><Printer size={17}/> تجهيز للطباعة</button><button className="icon-btn" aria-label="القائمة"><Menu/></button></div>
-    </header>
-
-    <main className="workspace">
-      <aside className="rail">
-        <button className={activeTool==='text'?'selected':''} onClick={()=>setActiveTool('text')}><Type/><span>النصوص</span></button>
-        <button className={activeTool==='images'?'selected':''} onClick={()=>setActiveTool('images')}><ImagePlus/><span>الصور</span></button>
-        <button className={activeTool==='shapes'?'selected':''} onClick={()=>setActiveTool('shapes')}><Shapes/><span>الأشكال</span></button>
-        <button className={activeTool==='layers'?'selected':''} onClick={()=>{setActiveTool('layers');setLayers(!layers)}}><Layers/><span>الطبقات</span></button>
-        <button className={activeTool==='style'?'selected':''} onClick={()=>setActiveTool('style')}><Palette/><span>الألوان</span></button>
-      </aside>
-
-      <section className="editor-area">
-        <div className="editor-heading"><div><span className="eyebrow">مساحة العمل</span><h1>تصميم لافتتك</h1></div><div className="history"><button title="تراجع"><Undo2/></button><button title="إعادة"><Redo2/></button><span className="divider-v"/><button onClick={exportPreview}><Download size={17}/> تصدير معاينة SVG</button></div></div>
-        <div className="canvas-stage">
-          <div className="canvas-wrap" style={{aspectRatio:'3 / 1'}}>
-            <div className="sign-preview" style={{'--bg':bg,'--gold':gold}}>
-              <div className="corner-pattern">✧ ❖ ✧</div>
-              <div className="sign-logo">✦</div>
-              <div className="sign-title">{title}</div>
-              <div className="gold-rule"/>
-              <div className="sign-subtitle">{subtitle}</div>
-              <div className="sign-services"><span>لافتات ولوحات</span><span>بنرات وإعلانات</span><span>أقمشة وملابس</span><span>استيكرات وملصقات</span><span>مطبوعات ورقية</span></div>
-              <div className="sign-tagline">{tagline}</div>
-              <div className="bottom-swoosh"/>
-            </div>
-          </div>
-          <div className="canvas-caption"><span>معاينة التصميم · نسبة 3:1</span><span>{preset.width} × {preset.height} {preset.unit}</span></div>
-        </div>
-        <div className="quick-bar"><button onClick={()=>setShowPrint(true)}><Ruler/> مقاس وتجهيز الطباعة</button><button onClick={()=>setActiveTool('style')}><Palette/> تخصيص الألوان</button><button onClick={()=>setActiveTool('text')}><Type/> تحرير النصوص</button></div>
-      </section>
-
-      <aside className="properties">
-        <div className="panel-title"><div><span className="eyebrow">لوحة التحكم</span><h2>خصائص التصميم</h2></div><Sparkles className="spark"/></div>
-        <section className="property-section"><h3>نوع التصميم</h3><div className="category-grid">{categories.map(([key,Icon])=><button key={key} className={kind===key?'category active':''} onClick={()=>chooseKind(key)}><Icon size={18}/><span>{presets[key].label}</span></button>)}</div></section>
-        {activeTool==='text' && <section className="property-section"><h3>تحرير النصوص</h3><label>العنوان الرئيسي</label><input value={title} onChange={e=>setTitle(e.target.value)}/><label>العنوان الفرعي</label><input value={subtitle} onChange={e=>setSubtitle(e.target.value)}/><label>العبارة التسويقية</label><input value={tagline} onChange={e=>setTagline(e.target.value)}/></section>}
-        {activeTool==='style' && <section className="property-section"><h3>الألوان</h3><label>لون الخلفية</label><div className="color-row"><input type="color" value={bg} onChange={e=>setBg(e.target.value)}/><code>{bg}</code></div><label>اللون الذهبي</label><div className="color-row"><input type="color" value={gold} onChange={e=>setGold(e.target.value)}/><code>{gold}</code></div></section>}
-        {activeTool==='images' && <section className="property-section"><h3>الصور والشعار</h3><div className="upload-placeholder"><ImagePlus/><b>إضافة صورة أو شعار</b><small>سيتم تفعيل رفع الصور في المرحلة التالية</small></div></section>}
-        {activeTool==='shapes' && <section className="property-section"><h3>الأشكال والزخارف</h3><div className="shape-list"><button>إطار ذهبي</button><button>خط فاصل</button><button>زخرفة عربية</button></div></section>}
-        {activeTool==='layers' && <section className="property-section"><h3>الطبقات</h3><div className="layer-row">النص الرئيسي <span>مرئية</span></div><div className="layer-row">الخلفية <span>مرئية</span></div><div className="layer-row">الزخارف <span>مرئية</span></div></section>}
-        <section className="property-section"><div className="section-line"><h3>إعداد الطباعة</h3><button className="text-btn" onClick={()=>setShowPrint(true)}>تعديل</button></div><div className="preset-card"><div className="preset-icon"><Printer/></div><div><b>{kind==='sign'?'لافتة فلكس – 3 متر':preset.label}</b><small>{preset.material} · {preset.finish}</small></div><Check className="check"/></div><div className="spec-grid"><div><small>المقاس</small><b>{preset.width} × {preset.height} سم</b></div><div><small>الدقة</small><b>{preset.dpi} DPI</b></div><div><small>هوامش القص</small><b>{preset.bleed?'مفعّلة':'متوقفة'}</b></div><div><small>الأبعاد بالبكسل</small><b>{pixelSize.w.toLocaleString('en')} × {pixelSize.h.toLocaleString('en')}</b></div></div></section>
-        <button className="print-cta" onClick={()=>setShowPrint(true)}><Printer size={18}/> إعداد ملف المطبعة <span>←</span></button>
-      </aside>
-    </main>
-
-    {showPrint && <div className="modal-backdrop" onClick={()=>setShowPrint(false)}><div className="print-modal" onClick={e=>e.stopPropagation()}><div className="modal-head"><div><span className="eyebrow">إعدادات الإنتاج</span><h2>تجهيز ملف الطباعة</h2></div><button className="icon-btn" onClick={()=>setShowPrint(false)}>×</button></div><label>الخامة</label><input value={preset.material} onChange={e=>updatePreset('material',e.target.value)}/><div className="two-fields"><div><label>العرض (سم)</label><input type="number" value={preset.width} onChange={e=>updatePreset('width',Number(e.target.value))}/></div><div><label>الارتفاع (سم)</label><input type="number" value={preset.height} onChange={e=>updatePreset('height',Number(e.target.value))}/></div></div><div className="two-fields"><div><label>التشطيب</label><select value={preset.finish} onChange={e=>updatePreset('finish',e.target.value)}><option>Satin</option><option>Matte</option><option>Glossy</option><option>حسب الخامة</option></select></div><div><label>الدقة</label><select value={preset.dpi} onChange={e=>updatePreset('dpi',Number(e.target.value))}><option value="150">150 DPI</option><option value="200">200 DPI</option><option value="300">300 DPI</option></select></div></div><label className="checkline"><input type="checkbox" checked={preset.bleed} onChange={e=>updatePreset('bleed',e.target.checked)}/> تفعيل هوامش القص (Bleed)</label><div className="pixel-note">الأبعاد الاسمية بالبكسل: <b>{pixelSize.w.toLocaleString('en')} × {pixelSize.h.toLocaleString('en')}</b><small>تأكيد إعدادات الدقة والقص النهائية يكون مع المطبعة حسب جهاز الطباعة والخامة.</small></div><button className="primary full" onClick={()=>setShowPrint(false)}><Check size={17}/> اعتماد الإعدادات</button></div></div>}
-    <footer className="footer">لوحتي © 2026 <span>استوديو التصميم والطباعة الاحترافية</span><span>الإصدار الأولي · قيد التطوير</span></footer>
-  </div>;
+import {useEffect,useMemo,useRef,useState} from 'react';
+import {Printer,ImagePlus,Type,Shapes,Layers,Download,Undo2,Redo2,Sparkles,Ruler,Palette,Check,Store,Shirt,Sticker,FileImage,Trash2,Copy,Plus,MoveUp,MoveDown,Save} from 'lucide-react';
+import DesignCanvas from './editor/DesignCanvas.jsx';
+const CATS=[{id:'sign',label:'لافتات ولوحات',icon:Store,material:'Flex',w:300,h:100,finish:'Satin',dpi:300},{id:'banner',label:'بنرات وإعلانات',icon:FileImage,material:'Flex',w:300,h:100,finish:'Matte',dpi:150},{id:'fabric',label:'أقمشة وملابس',icon:Shirt,material:'Polyester',w:100,h:100,finish:'حسب الخامة',dpi:150},{id:'sticker',label:'استيكر وملصقات',icon:Sticker,material:'Vinyl',w:100,h:50,finish:'Glossy',dpi:300},{id:'paper',label:'مطبوعات ورقية',icon:Printer,material:'Paper',w:21,h:29.7,finish:'Matte',dpi:300}];
+const DEFAULT=[{id:'brand',type:'text',text:'اسم المحل',x:180,y:70,width:540,fontSize:100,fill:'#e9b94f',bold:true},{id:'sub',type:'text',text:'اكتب نشاطك التجاري هنا',x:180,y:185,width:540,fontSize:35,fill:'#fff1d1',bold:true}];
+const initial={kind:'sign',material:'Flex',width:300,height:100,finish:'Satin',dpi:300,bleed:true,bleedMm:10,notes:''};
+const copy=x=>JSON.parse(JSON.stringify(x));
+export default function App(){
+ const [items,setItems]=useState(()=>{try{return JSON.parse(localStorage.getItem('lawhati-design'))||copy(DEFAULT)}catch{return copy(DEFAULT)}});
+ const [print,setPrint]=useState(()=>{try{return JSON.parse(localStorage.getItem('lawhati-print'))||initial}catch{return initial}});
+ const [selected,setSelected]=useState('brand'),[tool,setTool]=useState('text'),[bg,setBg]=useState('#171411'),[gold,setGold]=useState('#e9b94f'),[modal,setModal]=useState(false),[notice,setNotice]=useState('');
+ const [history,setHistory]=useState([]),[future,setFuture]=useState([]),file=useRef(null);
+ useEffect(()=>localStorage.setItem('lawhati-design',JSON.stringify(items)),[items]);
+ useEffect(()=>localStorage.setItem('lawhati-print',JSON.stringify(print)),[print]);
+ const active=items.find(x=>x.id===selected),pixels=useMemo(()=>({w:Math.round(print.width/2.54*print.dpi),h:Math.round(print.height/2.54*print.dpi)}),[print]);
+ const commit=next=>{setHistory(h=>[...h.slice(-40),copy(items)]);setFuture([]);setItems(next)};
+ const update=(id,p)=>setItems(old=>old.map(x=>x.id===id?{...x,...p}:x));
+ const addText=()=>{const id='txt'+Date.now();commit([...items,{id,type:'text',text:'نص جديد',x:280,y:120,width:340,fontSize:42,fill:gold,bold:true}]);setSelected(id);setTool('text')};
+ const addShape=()=>{const id='shape'+Date.now();commit([...items,{id,type:'text',text:'◆',x:400,y:110,width:100,fontSize:72,fill:gold,bold:true}]);setSelected(id)};
+ const addImage=f=>{if(!f)return;const rd=new FileReader();rd.onload=()=>{const id='img'+Date.now();commit([...items,{id,type:'image',src:rd.result,x:300,y:60,width:280,height:180}]);setSelected(id);setTool('images')};rd.readAsDataURL(f)};
+ const undo=()=>{if(!history.length)return;setFuture(v=>[copy(items),...v]);setItems(history.at(-1));setHistory(v=>v.slice(0,-1))};
+ const redo=()=>{if(!future.length)return;setHistory(v=>[...v,copy(items)]);setItems(future[0]);setFuture(v=>v.slice(1))};
+ const download=(blob,name)=>{const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
+ const exportPng=()=>{const stage=document.querySelector('.konva-wrap canvas');if(!stage){setNotice('لا توجد لوحة للتصدير');return}const a=document.createElement('a');a.download='lawhati-preview.png';a.href=stage.toDataURL('image/png');a.click();setNotice('تم تنزيل صورة المعاينة. ليست ملف إنتاج بالحجم الطباعي.')};
+ const exportSvg=()=>{const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));const body=items.map(x=>x.type==='text'?'<text x="'+(x.x+x.width/2)+'" y="'+(x.y+x.fontSize)+'" text-anchor="middle" font-family="Arial,sans-serif" font-size="'+x.fontSize+'" font-weight="'+(x.bold?'bold':'normal')+'" fill="'+x.fill+'">'+esc(x.text)+'</text>':'<image href="'+x.src+'" x="'+x.x+'" y="'+x.y+'" width="'+x.width+'" height="'+x.height+'"/>').join('');const svg='<svg xmlns="http://www.w3.org/2000/svg" width="900" height="300" viewBox="0 0 900 300"><rect width="900" height="300" fill="'+bg+'"/><rect x="10" y="10" width="880" height="280" rx="15" fill="none" stroke="'+gold+'" stroke-width="5"/>'+body+'</svg>';download(new Blob([svg],{type:'image/svg+xml'}),'lawhati-design.svg')};
+ const choose=c=>setPrint(p=>({...p,kind:c.id,material:c.material,width:c.w,height:c.h,finish:c.finish,dpi:c.dpi}));
+ const tools=[['text',Type,'النصوص'],['images',ImagePlus,'الصور'],['shapes',Shapes,'الأشكال'],['layers',Layers,'الطبقات'],['style',Palette,'الألوان']];
+ return <div className="app-shell"><header className="topbar"><div className="brand"><div className="brand-mark">ل</div><div><b>لوحتي</b><small>استوديو التصميم والطباعة</small></div></div><div className="top-actions"><span className="save-state"><Check size={14}/> حفظ تلقائي على الجهاز</span><button className="primary" onClick={()=>setModal(true)}><Printer size={17}/> تجهيز للطباعة</button></div></header>
+ <main className="workspace"><aside className="rail">{tools.map(([id,I,label])=><button key={id} className={tool===id?'selected':''} onClick={()=>setTool(id)}><I/><span>{label}</span></button>)}</aside>
+ <section className="editor-area"><div className="editor-heading"><div><span className="eyebrow">محرر التصميم</span><h1>صمّم لافتتك بحرية</h1></div><div className="history"><button onClick={undo} disabled={!history.length}><Undo2/></button><button onClick={redo} disabled={!future.length}><Redo2/></button><button onClick={exportPng}><Download/> PNG</button><button onClick={exportSvg}><Download/> SVG</button></div></div>
+ <div className="canvas-stage"><DesignCanvas items={items} setItems={setItems} selected={selected} setSelected={setSelected} background={bg}/><div className="canvas-caption"><span>حدد العنصر واسحبه، واستخدم مقابض التحويل لتغيير الحجم والتدوير</span><span>{print.width} × {print.height} سم</span></div></div>
+ <div className="quick-bar"><button onClick={addText}><Type/> إضافة نص</button><button onClick={()=>file.current?.click()}><ImagePlus/> رفع صورة أو شعار</button><button onClick={()=>setModal(true)}><Ruler/> إعداد الطباعة</button><input ref={file} hidden type="file" accept="image/*" onChange={e=>{addImage(e.target.files?.[0]);e.target.value=''}}/></div>{notice&&<div className="notice">{notice}<button onClick={()=>setNotice('')}>×</button></div>}</section>
+ <aside className="properties"><div className="panel-title"><div><span className="eyebrow">لوحة التحكم</span><h2>خصائص التصميم</h2></div><Sparkles className="spark"/></div>
+ <section className="property-section"><h3>مجالات الطباعة</h3><div className="category-grid">{CATS.map(c=><button key={c.id} className={print.kind===c.id?'category active':'category'} onClick={()=>choose(c)}><c.icon size={17}/>{c.label}</button>)}</div></section>
+ {tool==='text'&&<section className="property-section"><div className="section-line"><h3>تحرير النص المحدد</h3><button className="text-btn" onClick={addText}>+ نص جديد</button></div>{active?.type==='text'?<><label>النص</label><textarea rows="3" value={active.text} onChange={e=>update(active.id,{text:e.target.value})}/><label>حجم الخط: {active.fontSize}</label><input type="range" min="12" max="150" value={active.fontSize} onChange={e=>update(active.id,{fontSize:+e.target.value})}/><label>لون النص</label><div className="color-row"><input type="color" value={active.fill} onChange={e=>update(active.id,{fill:e.target.value})}/><code>{active.fill}</code></div><label className="checkline"><input type="checkbox" checked={!!active.bold} onChange={e=>update(active.id,{bold:e.target.checked})}/> خط عريض</label></>:<p className="muted">اختر نصاً من اللوحة أو قائمة الطبقات.</p>}</section>}
+ {tool==='images'&&<section className="property-section"><h3>الصور والشعارات</h3><button className="upload-placeholder" onClick={()=>file.current?.click()}><ImagePlus/><b>اختيار صورة من الجهاز</b><small>PNG · JPG · WebP</small></button></section>}
+ {tool==='shapes'&&<section className="property-section"><h3>العناصر</h3><div className="shape-list"><button onClick={addShape}>إضافة شكل ماسي</button><button onClick={addText}>إضافة عنوان</button></div></section>}
+ {tool==='layers'&&<section className="property-section"><div className="section-line"><h3>الطبقات</h3><span className="text-btn">{items.length} عناصر</span></div>{[...items].reverse().map(x=><div className="layer-row" key={x.id}><button onClick={()=>{setSelected(x.id);setTool(x.type==='text'?'text':'images')}}>{x.type==='text'?x.text:'صورة / شعار'}</button><span>{x.type==='text'?'نص':'صورة'}</span><button onClick={()=>commit(items.filter(i=>i.id!==x.id))}><Trash2 size={13}/></button></div>)}</section>}
+ {tool==='style'&&<section className="property-section"><h3>ألوان التصميم</h3><label>الخلفية</label><div className="color-row"><input type="color" value={bg} onChange={e=>setBg(e.target.value)}/><code>{bg}</code></div><label>اللون الرئيسي</label><div className="color-row"><input type="color" value={gold} onChange={e=>setGold(e.target.value)}/><code>{gold}</code></div></section>}
+ <section className="property-section"><div className="section-line"><h3>إعداد الطباعة النشط</h3><button className="text-btn" onClick={()=>setModal(true)}>تعديل</button></div><div className="preset-card"><div className="preset-icon"><Printer/></div><div><b>{print.kind==='sign'?'لافتة فلكس – 3 متر':CATS.find(c=>c.id===print.kind)?.label}</b><small>{print.material} · {print.finish}</small></div><Check className="check"/></div><div className="spec-grid"><div><small>المقاس</small><b>{print.width} × {print.height} سم</b></div><div><small>الدقة</small><b>{print.dpi} DPI</b></div><div><small>هوامش القص</small><b>{print.bleed?'مفعّلة':'متوقفة'}</b></div><div><small>البكسل الاسمي</small><b>{pixels.w.toLocaleString('en')} × {pixels.h.toLocaleString('en')}</b></div></div><p className="muted tiny">الأبعاد الحسابية لا تعني أن ملف التصدير الحالي يحقق دقة الإنتاج الفعلية.</p></section>
+ <button className="print-cta" onClick={()=>setModal(true)}><Printer/> إعداد ملف المطبعة ←</button></aside></main>
+ {modal&&<div className="modal-backdrop" onClick={()=>setModal(false)}><div className="print-modal" onClick={e=>e.stopPropagation()}><div className="modal-head"><div><span className="eyebrow">إعدادات الإنتاج</span><h2>تجهيز ملف الطباعة</h2></div><button className="icon-btn" onClick={()=>setModal(false)}>×</button></div>
+ <label>المجال</label><select value={print.kind} onChange={e=>choose(CATS.find(c=>c.id===e.target.value))}>{CATS.map(c=><option value={c.id} key={c.id}>{c.label}</option>)}</select><label>الخامة</label><input value={print.material} onChange={e=>setPrint(p=>({...p,material:e.target.value}))}/><div className="two-fields"><div><label>العرض (سم)</label><input type="number" value={print.width} onChange={e=>setPrint(p=>({...p,width:+e.target.value}))}/></div><div><label>الارتفاع (سم)</label><input type="number" value={print.height} onChange={e=>setPrint(p=>({...p,height:+e.target.value}))}/></div></div><div className="two-fields"><div><label>التشطيب</label><select value={print.finish} onChange={e=>setPrint(p=>({...p,finish:e.target.value}))}><option>Satin</option><option>Matte</option><option>Glossy</option><option>حسب الخامة</option></select></div><div><label>الدقة</label><select value={print.dpi} onChange={e=>setPrint(p=>({...p,dpi:+e.target.value}))}><option value="150">150 DPI</option><option value="200">200 DPI</option><option value="300">300 DPI</option></select></div></div><label className="checkline"><input type="checkbox" checked={print.bleed} onChange={e=>setPrint(p=>({...p,bleed:e.target.checked}))}/> هوامش القص (Bleed)</label>{print.bleed&&<><label>الهامش لكل طرف (مم)</label><input type="number" value={print.bleedMm} onChange={e=>setPrint(p=>({...p,bleedMm:+e.target.value}))}/></>}<label>تعليمات المطبعة</label><textarea rows="2" value={print.notes} onChange={e=>setPrint(p=>({...p,notes:e.target.value}))}/><div className="pixel-note">الأبعاد الاسمية: <b>{pixels.w.toLocaleString('en')} × {pixels.h.toLocaleString('en')} بكسل</b><small>يجب تأكيد الدقة والهوامش وملف الألوان مع المطبعة قبل الإنتاج.</small></div><button className="primary full" onClick={()=>setModal(false)}><Check/> حفظ الإعدادات</button></div></div>}
+ <footer className="footer">لوحتي © 2026 <span>استوديو التصميم والطباعة</span><span>نسخة تطوير قابلة للاختبار</span></footer></div>
 }
