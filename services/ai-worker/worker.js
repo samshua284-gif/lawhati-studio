@@ -1,4 +1,4 @@
-const DAILY_LIMIT = 10;
+const DAILY_LIMIT = 20;
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
