@@ -14,7 +14,8 @@ function Picture({item,selected,onPick,onPatch}) {
 }
 export default function DesignCanvas({items,setItems,selected,setSelected,background='#171411'}) {
  const stageRef=useRef(null),trRef=useRef(null),[width,setWidth]=useState(900);
- useEffect(()=>{window.__lawhatiStage=stageRef.current;return()=>{if(window.__lawhatiStage===stageRef.current)delete window.__lawhatiStage};},[]);\n useEffect(()=>{const resize=()=>setWidth(Math.max(280,Math.min(900,window.innerWidth<700?window.innerWidth-90:window.innerWidth-470)));resize();window.addEventListener('resize',resize);return()=>window.removeEventListener('resize',resize);},[]);
+ useEffect(()=>{window.__lawhatiStage=stageRef.current;return()=>{if(window.__lawhatiStage===stageRef.current)delete window.__lawhatiStage};},[]);
+ useEffect(()=>{const resize=()=>setWidth(Math.max(280,Math.min(900,window.innerWidth<700?window.innerWidth-90:window.innerWidth-470)));resize();window.addEventListener('resize',resize);return()=>window.removeEventListener('resize',resize);},[]);
  useEffect(()=>{const stage=stageRef.current;if(!stage||!trRef.current)return;const node=stage.findOne('#'+selected);trRef.current.nodes(node?[node]:[]);trRef.current.getLayer()?.batchDraw();},[selected,items]);
  const scale=width/900, patch=(id,p)=>setItems(old=>old.map(x=>x.id===id?{...x,...p}:x));
  return <div className="konva-wrap"><Stage ref={stageRef} width={width} height={300*scale} scaleX={scale} scaleY={scale} onMouseDown={e=>{if(e.target===e.target.getStage())setSelected(null);}} onTouchStart={e=>{if(e.target===e.target.getStage())setSelected(null);}}>
