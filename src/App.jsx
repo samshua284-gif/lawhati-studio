@@ -75,7 +75,15 @@ export default function App(){
   if(!innerSvg.startsWith(openTag)){setNotice('تعذر تجهيز SVG الداخلي للطباعة؛ لم يتم إنشاء PDF.');return;}
   const nestedSvg=innerSvg.replace(openTag,'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="'+bleedX+'" y="'+bleedY+'" width="900" height="300" viewBox="0 0 900 300">');
   const cropMarks=bleed>0?'<path d="M '+(bleedX-18)+' '+bleedY+' H '+(bleedX-4)+' M '+bleedX+' '+(bleedY-18)+' V '+(bleedY-4)+' M '+(bleedX+900+4)+' '+bleedY+' H '+(bleedX+900+18)+' M '+(bleedX+900)+' '+(bleedY-18)+' V '+(bleedY-4)+' M '+(bleedX-18)+' '+(bleedY+300)+' H '+(bleedX-4)+' M '+bleedX+' '+(bleedY+300+4)+' V '+(bleedY+300+18)+' M '+(bleedX+900+4)+' '+(bleedY+300)+' H '+(bleedX+900+18)+' M '+(bleedX+900)+' '+(bleedY+300+4)+' V '+(bleedY+300+18)+'" fill="none" stroke="#111" stroke-width=".7" vector-effect="non-scaling-stroke"/>':'';
-  const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+viewW+'" height="'+viewH+'" viewBox="0 0 '+viewW+' '+viewH+'"><rect width="'+viewW+'" height="'+viewH+'" fill="'+bg+'"/>'+nestedSvg+cropMarks+'</svg>';
+  const escBleed=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
+  const imageBleed=items.filter(item=>item.type==='image'&&item.src).map(item=>{
+   const x=Number(item.x)||0,y=Number(item.y)||0,w=Number(item.width)||0,h=Number(item.height)||0;
+   const reachesEdge=x<=0||y<=0||x+w>=900||y+h>=300;
+   if(!reachesEdge)return '';
+   const cx=x+w/2,cy=y+h/2,rotate=item.rotation?' transform="rotate('+Number(item.rotation)+' '+cx+' '+cy+')"':'';
+   return '<image href="'+escBleed(item.src)+'" x="'+(x+bleedX)+'" y="'+(y+bleedY)+'" width="'+w+'" height="'+h+'" opacity="'+(Number.isFinite(item.opacity)?Math.max(0,Math.min(1,item.opacity)):1)+'"'+rotate+' preserveAspectRatio="none"/>';
+  }).join('');
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="'+viewW+'" height="'+viewH+'" viewBox="0 0 '+viewW+' '+viewH+'"><rect width="'+viewW+'" height="'+viewH+'" fill="'+escBleed(bg)+'"/>'+imageBleed+ nestedSvg+cropMarks+'</svg>';
   const html='<!doctype html><html lang="ar"><head><meta charset="utf-8"><title>Lawhati print</title><style>@page{size:'+pageW+'cm '+pageH+'cm;margin:0}html,body{margin:0;padding:0;width:'+pageW+'cm;height:'+pageH+'cm}.sheet{position:relative;width:'+pageW+'cm;height:'+pageH+'cm;overflow:hidden}svg{width:'+pageW+'cm;height:'+pageH+'cm;display:block;print-color-adjust:exact;-webkit-print-color-adjust:exact}</style></head><body><main class="sheet">'+svg+'</main></body></html>';
   const win=window.open('','_blank');if(!win){setNotice('اسمح بفتح النوافذ المنبثقة لإعداد ملف PDF.');return;}
   win.document.open();win.document.write(html);win.document.close();
