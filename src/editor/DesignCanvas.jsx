@@ -8,7 +8,7 @@ function useImage(src) {
 }
 function Picture({item,selected,onPick,onPatch}) {
   const image=useImage(item.src);
-  return image?<KImage image={image} x={item.x} y={item.y} width={item.width} height={item.height} draggable
+  return image?<KImage id={item.id} image={image} x={item.x} y={item.y} width={item.width} height={item.height} draggable
     onClick={onPick} onTap={onPick} onDragEnd={e=>onPatch({x:e.target.x(),y:e.target.y()})}
     onTransformEnd={e=>{const n=e.target;onPatch({x:n.x(),y:n.y(),width:Math.max(20,n.width()*n.scaleX()),height:Math.max(20,n.height()*n.scaleY())});n.scaleX(1);n.scaleY(1);}}/>:null;
 }
