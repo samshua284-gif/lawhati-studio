@@ -30,6 +30,21 @@ export default {
       "vary": "Origin"
     }});
     const url = new URL(request.url);
+    if (url.pathname === "/v1/download" && request.method === "GET") {
+      const target = url.searchParams.get("url");
+      let parsed;
+      try { parsed = new URL(target); } catch { return json({ error: "invalid_url" }, 400, origin); }
+      if (parsed.protocol !== "https:" || parsed.hostname !== "replicate.delivery") return json({ error: "invalid_url" }, 400, origin);
+      const image = await fetch(parsed.toString());
+      if (!image.ok) return json({ error: "download_failed" }, 502, origin);
+      return new Response(image.body, { headers: {
+        "content-type": image.headers.get("content-type") || "image/png",
+        "content-disposition": 'attachment; filename="lawhati-ai-enhanced.png"',
+        "access-control-allow-origin": origin,
+        "cache-control": "private, no-store",
+        "x-content-type-options": "nosniff"
+      }});
+    }
     if (!["/v1/quota", "/v1/enhance"].includes(url.pathname)) return json({ error: "not_found" }, 404, origin);
     if (!env.USAGE) return json({ error: "usage_storage_not_configured" }, 503, origin);
     if (!env.REPLICATE_API_TOKEN) return json({ error: "ai_provider_not_configured" }, 503, origin);
