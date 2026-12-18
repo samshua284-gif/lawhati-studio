@@ -40,7 +40,7 @@ const PAPER_TEMPLATES=[
  {id:'inv-head',type:'text',text:'الوصف                         الكمية              السعر              الإجمالي',x:70,y:405,width:760,fontSize:22,align:'right',fill:'#ffffff',bold:true},
  {id:'inv-sep1',type:'shape',shapeKind:'line',x:65,y:515,width:770,height:1,fill:'#cbd5df',stroke:'#cbd5df',strokeWidth:2},
  {id:'inv-sep2',type:'shape',shapeKind:'line',x:65,y:585,width:770,height:1,fill:'#cbd5df',stroke:'#cbd5df',strokeWidth:2},
- {id:'inv-total-box',type:'shape',shapeKind:'rectangle',x:440,y:650,width:395,height:90,fill:'#eef3f7',stroke:'#d5e0e8',strokeWidth:2}
+ {id:'inv-total-box',type:'shape',shapeKind:'rectangle',x:440,y:650,width:395,height:90,fill:'#eef3f7',stroke:'#d5e0e8',strokeWidth:2},
  {id:'inv-row1',type:'text',text:'خدمة أو منتج                 1                  0.00                0.00',x:70,y:480,width:760,fontSize:21,align:'right',fill:'#333333'},
  {id:'inv-row2',type:'text',text:'.................................................................',x:70,y:545,width:760,fontSize:21,align:'right',fill:'#777777'},
  {id:'inv-total',type:'text',text:'الإجمالي:  0.00 ر.ع',x:70,y:680,width:760,fontSize:34,align:'left',fill:'#183b56',bold:true},
