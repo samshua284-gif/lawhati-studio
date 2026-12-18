@@ -24,6 +24,7 @@ const TEMPLATE_VARIANTS=TEMPLATES.flatMap(t=>[
 ]);
 const PAPER_TEMPLATES=[
  {id:'business-card',name:'كرت أعمال',tag:'أفقي · 9 × 5 سم',w:9,h:5,bg:'#f5f0e6',gold:'#735437',items:[
+ {id:'pc-accent',type:'shape',shapeKind:'rectangle',x:65,y:65,width:14,height:370,fill:'#b89a70',stroke:'#b89a70',strokeWidth:0},
  {id:'pc-brand',type:'text',text:'اسم الشركة',x:90,y:65,width:720,fontSize:62,align:'center',fill:'#735437',bold:true},
  {id:'pc-role',type:'text',text:'الاسم الكامل · المسمى الوظيفي',x:90,y:155,width:720,fontSize:28,align:'center',fill:'#333333'},
  {id:'pc-contact',type:'text',text:'الهاتف:  +968 0000 0000',x:90,y:245,width:720,fontSize:25,align:'center',fill:'#333333'},
@@ -35,14 +36,18 @@ const PAPER_TEMPLATES=[
  {id:'inv-company',type:'text',text:'اسم المؤسسة | العنوان | الهاتف',x:70,y:145,width:760,fontSize:25,align:'right',fill:'#333333'},
  {id:'inv-no',type:'text',text:'رقم الفاتورة: 0001     التاريخ:  /  /',x:70,y:230,width:760,fontSize:24,align:'right',fill:'#333333'},
  {id:'inv-client',type:'text',text:'العميل: ........................................',x:70,y:300,width:760,fontSize:25,align:'right',fill:'#333333'},
+ {id:'inv-band',type:'shape',shapeKind:'rectangle',x:65,y:395,width:770,height:58,fill:'#183b56',stroke:'#183b56',strokeWidth:1},
  {id:'inv-head',type:'text',text:'الوصف                         الكمية              السعر              الإجمالي',x:70,y:405,width:760,fontSize:22,align:'right',fill:'#ffffff',bold:true},
- {id:'inv-band',type:'shape',shapeKind:'rectangle',x:65,y:395,width:770,height:54,fill:'#183b56',stroke:'#183b56',strokeWidth:1},
+ {id:'inv-sep1',type:'shape',shapeKind:'line',x:65,y:515,width:770,height:1,fill:'#cbd5df',stroke:'#cbd5df',strokeWidth:2},
+ {id:'inv-sep2',type:'shape',shapeKind:'line',x:65,y:585,width:770,height:1,fill:'#cbd5df',stroke:'#cbd5df',strokeWidth:2},
+ {id:'inv-total-box',type:'shape',shapeKind:'rectangle',x:440,y:650,width:395,height:90,fill:'#eef3f7',stroke:'#d5e0e8',strokeWidth:2}
  {id:'inv-row1',type:'text',text:'خدمة أو منتج                 1                  0.00                0.00',x:70,y:480,width:760,fontSize:21,align:'right',fill:'#333333'},
  {id:'inv-row2',type:'text',text:'.................................................................',x:70,y:545,width:760,fontSize:21,align:'right',fill:'#777777'},
  {id:'inv-total',type:'text',text:'الإجمالي:  0.00 ر.ع',x:70,y:680,width:760,fontSize:34,align:'left',fill:'#183b56',bold:true},
  {id:'inv-thanks',type:'text',text:'شكراً لثقتكم بنا',x:70,y:1120,width:760,fontSize:30,align:'center',fill:'#183b56',bold:true}
  ]},
  {id:'letterhead',name:'ورقة رسمية',tag:'A4 عمودي · 21 × 29.7 سم',w:21,h:29.7,bg:'#ffffff',gold:'#244b42',items:[
+ {id:'lh-accent',type:'shape',shapeKind:'rectangle',x:65,y:65,width:12,height:105,fill:'#244b42',stroke:'#244b42',strokeWidth:0},
  {id:'lh-brand',type:'text',text:'اسم المؤسسة',x:70,y:65,width:760,fontSize:54,align:'right',fill:'#244b42',bold:true},
  {id:'lh-sub',type:'text',text:'الشعار التعريفي · العنوان · وسائل التواصل',x:70,y:135,width:760,fontSize:22,align:'right',fill:'#555555'},
  {id:'lh-rule',type:'shape',shapeKind:'line',x:65,y:195,width:770,height:1,fill:'#244b42',stroke:'#244b42',strokeWidth:4},
@@ -61,8 +66,10 @@ const PAPER_TEMPLATES=[
  {id:'menu',name:'قائمة طعام',tag:'A4 عمودي · 21 × 29.7 سم',w:21,h:29.7,bg:'#211b17',gold:'#e8bd79',items:[
  {id:'mn-title',type:'text',text:'قائمة الطعام',x:70,y:70,width:760,fontSize:66,align:'center',fill:'#e8bd79',bold:true},
  {id:'mn-sub',type:'text',text:'أهلاً وسهلاً بكم',x:70,y:155,width:760,fontSize:27,align:'center',fill:'#f7ead8'},
+ {id:'mn-rule1',type:'shape',shapeKind:'line',x:80,y:245,width:740,height:1,fill:'#9b7545',stroke:'#9b7545',strokeWidth:2},
  {id:'mn-cat1',type:'text',text:'المقبلات',x:80,y:275,width:740,fontSize:36,align:'right',fill:'#e8bd79',bold:true},
  {id:'mn-items1',type:'text',text:'سلطة طازجة ........................ 1.500 ر.ع\nشوربة اليوم ........................ 1.200 ر.ع\nمقبلات مشكلة ..................... 2.500 ر.ع',x:80,y:340,width:740,fontSize:25,align:'right',fill:'#ffffff'},
+ {id:'mn-rule2',type:'shape',shapeKind:'line',x:80,y:530,width:740,height:1,fill:'#9b7545',stroke:'#9b7545',strokeWidth:2},
  {id:'mn-cat2',type:'text',text:'الأطباق الرئيسية',x:80,y:560,width:740,fontSize:36,align:'right',fill:'#e8bd79',bold:true},
  {id:'mn-items2',type:'text',text:'طبق اليوم .......................... 3.500 ر.ع\nمشاوي مشكلة ..................... 4.500 ر.ع\nطبق خاص ........................... 5.000 ر.ع',x:80,y:625,width:740,fontSize:25,align:'right',fill:'#ffffff'},
  {id:'mn-footer',type:'text',text:'نتمنى لكم وجبة شهية',x:70,y:1080,width:760,fontSize:29,align:'center',fill:'#e8bd79',bold:true}
