@@ -138,9 +138,10 @@ export async function enhancePixels(data, width, height, { auto = false, tone = 
   return data;
 }
 
-// Target size for a scale factor, capped so a weak phone does not run
-// out of memory holding several RGBA buffers at once.
-export function targetSize(srcW, srcH, factor, maxPixels = 8000000) {
+// Target size for a scale factor, capped at 4MP so a weak phone does not run
+// out of memory (8MP plus blur buffers and a PNG data-URL crashed the WebView
+// to a black screen on Hilal's phone).
+export function targetSize(srcW, srcH, factor, maxPixels = 4000000) {
   let width = Math.max(1, Math.round(srcW * factor));
   let height = Math.max(1, Math.round(srcH * factor));
   let capped = false;
