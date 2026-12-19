@@ -22,10 +22,14 @@ export async function upscaleRgbaWithSession(
   const inputPlane = TILE * TILE, outputPlane = inputPlane * 16;
   let completed = 0;
 
+  const checkpoint = async () => {
+    if (control.cancelled) { const error = new Error('Enhancement cancelled'); error.name = 'AbortError'; throw error; }
+    while (control.paused && !control.cancelled) await new Promise((resolve) => setTimeout(resolve, 40));
+    if (control.cancelled) { const error = new Error('Enhancement cancelled'); error.name = 'AbortError'; throw error; }
+  };
+
   for (const y0 of ys) for (const x0 of xs) {
-    if (control.cancelled) { const error = new Error('Enhancement cancelled'); error.name = 'AbortError'; throw error; }
-    while (control.paused && !control.cancelled) await new Promise((resolve) => setTimeout(resolve, 80));
-    if (control.cancelled) { const error = new Error('Enhancement cancelled'); error.name = 'AbortError'; throw error; }
+    await checkpoint();
     for (let y = 0; y < TILE; y++) {
       const sy = clamp(y0 + y, 0, height - 1);
       for (let x = 0; x < TILE; x++) {
@@ -36,7 +40,10 @@ export async function upscaleRgbaWithSession(
       }
     }
     const tensor = new ort.Tensor('float32', input, [1, 3, TILE, TILE]);
-    const result = await session.run({ [inputName]: tensor }), out = result[outputName];
+    const result = await session.run({ [inputName]: tensor });
+    // Pause/stop immediately after the active WASM inference returns, before copying its output.
+    await checkpoint();
+    const out = result[outputName];
     if (!out?.data || out.dims?.length !== 4 || out.dims[0] !== 1 || out.dims[1] !== 3 ||
         out.dims[2] !== TILE * 4 || out.dims[3] !== TILE * 4) throw new Error('Unexpected Real-ESRGAN output tensor');
     const left = x0 > 0 ? OVERLAP : 0, top = y0 > 0 ? OVERLAP : 0;
@@ -56,8 +63,8 @@ export async function upscaleRgbaWithSession(
       }
     }
     completed++; onProgress(completed, total);
-    // Yield every four tiles: reduce scheduling overhead while keeping the UI responsive.
-    if (completed % 4 === 0 || completed === total) await new Promise((resolve) => setTimeout(resolve, 0));
+    // Yield after every tile so Android WebView can paint progress and process pause/stop taps.
+    await new Promise((resolve) => setTimeout(resolve, 0));
   }
   return output;
 }
