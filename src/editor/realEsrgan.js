@@ -1,5 +1,3 @@
-import wasmUrl from 'onnxruntime-web/dist/ort-wasm-simd-threaded.wasm?url';
-import mjsUrl from 'onnxruntime-web/dist/ort-wasm-simd-threaded.mjs?url';
 import {upscaleRgbaWithSession} from './realEsrganCore.js';
 
 let runtimePromise;
@@ -10,7 +8,8 @@ async function getRuntime() {
     runtimePromise = import('onnxruntime-web').then((ort) => {
       ort.env.wasm.numThreads = 1;
       ort.env.wasm.simd = true;
-      ort.env.wasm.wasmPaths = {wasm: wasmUrl, mjs: mjsUrl};
+      // These files are copied from the pinned npm package into public/ by CI.
+      ort.env.wasm.wasmPaths = new URL(`${import.meta.env.BASE_URL}onnxruntime/`, window.location.origin).href;
       return ort;
     });
   }
