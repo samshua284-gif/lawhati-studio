@@ -35,3 +35,7 @@
 .retouch-actions button{font-size:10px;padding:9px 10px}
 .retouch-actions .primary{flex:1 1 145px}
 @media(max-width:600px){.retouch-modal{padding:14px}.retouch-stage{max-height:45vh;padding:4px}.retouch-compare{max-height:45vh;gap:6px;padding:5px}.retouch-actions button{flex:1 1 calc(50% - 7px);font-size:9px;padding:8px 6px}.retouch-toolbar{gap:6px}.retouch-toolbar label{font-size:10px}}
+
+.upload-placeholder{width:100%;background:transparent;font:inherit}
+.selected-image-preview{padding:12px;gap:10px}
+.selected-image-preview img{display:block;width:100%;max-height:230px;object-fit:contain;border-radius:7px;background:repeating-conic-gradient(#3a3a3a 0% 25%,#2a2a2a 0% 50%) 50%/16px 16px}
