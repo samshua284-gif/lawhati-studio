@@ -39,6 +39,7 @@ export async function upscaleRgbaWithSession(
         input[2 * inputPlane + p] = rgba[src + 2] / 255;
       }
     }
+    onProgress(completed, total, 'processing');
     const tensor = new ort.Tensor('float32', input, [1, 3, TILE, TILE]);
     const result = await session.run({ [inputName]: tensor });
     // Pause/stop immediately after the active WASM inference returns, before copying its output.
