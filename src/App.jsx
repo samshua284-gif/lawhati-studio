@@ -180,7 +180,7 @@ export default function App(){
  const saveEnhancedImage=async()=>{
   if(!active||active.type!=='image'||!active.src||!active.upscaled){setNotice('حسّن الصورة أولاً قبل حفظ النسخة المحسنة.');return;}
   try{
-   const match=active.src.match(/^data:([^;,]+)?(;base64)?,([\\s\\S]*)$/);
+   const match=active.src.match(/^data:([^;,]+)?(;base64)?,([\s\S]*)$/);
    if(!match)throw new Error('Unsupported image data');
    const mime=match[1]||'image/png';
    if(!match[2])throw new Error('Expected base64 image data');
