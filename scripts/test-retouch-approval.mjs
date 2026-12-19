@@ -74,6 +74,22 @@ assert.match(
     'approval note must be light transparent white');
 }
 
+// Compare toggle must not unmount the canvas stack: unmounting destroyed
+// the bitmap and returning to the editor showed a black preview frame
+// (Hilal, 2026-12-19). The stage stays mounted, hidden during compare,
+// and the mask overlay is redrawn on return.
+{
+  const retouch = readFileSync(join(root, 'src/editor/RetouchEditor.jsx'), 'utf8');
+  assert.match(retouch, /\{compare&&<div className="retouch-compare">/,
+    'compare view should render alongside, not instead of, the canvas stage');
+  assert.match(retouch, /<div className="retouch-stage" style=\{compare\?\{display:'none'\}:undefined\}>/,
+    'canvas stage must stay mounted and only be hidden during compare');
+  assert.doesNotMatch(retouch, /compare\?<div className="retouch-compare">/,
+    'canvas stage must not be in a ternary that unmounts it');
+  assert.match(retouch, /useEffect\(\(\)=>\{if\(!compare\)redrawMask\(\);\},\[revision,dimensions,compare\]\)/,
+    'mask overlay must be redrawn when returning from compare');
+}
+
 // Execute the actual blemish-removal function on a large synthetic image.
 globalThis.ImageData = class ImageData {
   constructor(data, width, height) { this.data = data; this.width = width; this.height = height; }
