@@ -51,3 +51,8 @@ grep -q "registerPlugin(NativeImageEnhancementPlugin.class)" "$APP_JAVA_DIR/Main
 grep -q 'android.permission.WAKE_LOCK' "$MANIFEST"
 grep -q 'registerPlugin(PublicMediaPlugin.class)' "$APP_JAVA_DIR/MainActivity.java"
 echo "Shared MediaStore, native ONNX foreground enhancement, and wake-lock plugins installed."
+
+# Stamp the package version and fixed release-signing config into the
+# generated Android project. This runs in CI even before the workflow
+# file itself can be updated to assembleRelease with signing secrets.
+node scripts/configure-android-release.mjs
