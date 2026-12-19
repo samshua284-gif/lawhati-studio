@@ -26,12 +26,9 @@ jobs:
             'https://huggingface.co/qualcomm/Real-ESRGAN-General-x4v3/resolve/0d3d26f8360fdaa24b4cfd6cce5545ba2e340bc0/Real-ESRGAN-General-x4v3.onnx' \
             --output public/models/Real-ESRGAN-General-x4v3.onnx
           echo "c176659ed7fcefdb3c1a69c00120af8a909aed9aaa350f2664751e9a6b0571c6  public/models/Real-ESRGAN-General-x4v3.onnx" | sha256sum --check
-          # Android WebView may not expose SharedArrayBuffer / cross-origin isolation.
-          # Ship the single-threaded SIMD runtime explicitly selected by realEsrgan.js.
+          # ORT 1.18.0 provides a non-threaded SIMD binary for WebViews without SharedArrayBuffer.
           cp node_modules/onnxruntime-web/dist/ort-wasm-simd.wasm public/onnxruntime/
-          cp node_modules/onnxruntime-web/dist/ort-wasm-simd.mjs public/onnxruntime/
           test -s public/onnxruntime/ort-wasm-simd.wasm
-          test -s public/onnxruntime/ort-wasm-simd.mjs
       - run: npm run build
       - uses: actions/setup-java@v4
         with:
@@ -45,8 +42,7 @@ jobs:
           set -euo pipefail
           test -s android/app/src/main/assets/public/models/Real-ESRGAN-General-x4v3.onnx
           test -s android/app/src/main/assets/public/onnxruntime/ort-wasm-simd.wasm
-          test -s android/app/src/main/assets/public/onnxruntime/ort-wasm-simd.mjs
-          echo "Model and single-threaded SIMD runtime assets are present in the Android bundle."
+          echo "Model and non-threaded SIMD runtime assets are present in the Android bundle."
       - uses: gradle/actions/setup-gradle@v4
       - name: Build debug APK
         working-directory: android
