@@ -36,9 +36,11 @@ public class NativeImageEnhancementPlugin extends Plugin {
                     @Override public void onSuccess(byte[] result) {
                         JSObject response = new JSObject();
                         response.put("rgbaBase64", Base64.encodeToString(result, Base64.NO_WRAP));
+                        call.setKeepAlive(false);
                         call.resolve(response);
                     }
-                    @Override public void onError(String message) { call.reject("تعذر التحسين الأصلي: " + message); }
+                    @Override public void onError(String message) { call.setKeepAlive(false);
+                        call.reject("تعذر التحسين الأصلي: " + message); }
                 }));
             Intent intent = new Intent(getContext(), ImageEnhancementService.class);
             intent.setAction(ImageEnhancementService.ACTION_ENHANCE);
