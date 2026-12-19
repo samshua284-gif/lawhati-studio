@@ -197,9 +197,18 @@ export default function App(){
     // Save directly into the app's public media directory. It is already an
     // existing directory, so no album lookup/creation race can block the save.
     const rootResult=await Media.getAlbumsPath();
-    const albumIdentifier=String(rootResult?.path||'').replace(/[\\/]+$/,'');
-    if(!albumIdentifier)throw new Error('Gallery storage path unavailable');
-    const saved=await Media.savePhoto({path:'data:'+mime+';base64,'+base64,albumIdentifier,fileName:baseName});
+    const albumsRoot=String(rootResult?.path||'').replace(/[\\/]+$/,'');
+    if(!albumsRoot)throw new Error('Gallery storage path unavailable');
+    const findLawhatiAlbum=response=>(response?.albums||[]).find(item=>
+     item.name==='Lawhati Studio'&&String(item.identifier||'').startsWith(albumsRoot)
+    );
+    let album=findLawhatiAlbum(await Media.getAlbums());
+    if(!album){
+     await Media.createAlbum({name:'Lawhati Studio'});
+     album=findLawhatiAlbum(await Media.getAlbums());
+    }
+    if(!album?.identifier)throw new Error('Could not locate the Lawhati Studio gallery album');
+    const saved=await Media.savePhoto({path:'data:'+mime+';base64,'+base64,albumIdentifier:album.identifier,fileName:baseName});
     if(!saved?.filePath)throw new Error('Gallery plugin did not return a saved file path');
     setNotice('تم حفظ الصورة في معرض الصور بنجاح.');
     return;
