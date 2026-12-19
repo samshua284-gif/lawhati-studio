@@ -125,7 +125,7 @@ public class ImageEnhancementService extends Service {
 
     private byte[] upscale(Task task) throws Exception {
         if (task.rgba.length != task.width * task.height * 4) throw new IllegalArgumentException("بيانات الصورة الواردة غير مكتملة.");
-        if (task.outputWidth != task.width * 4 || task.outputHeight != task.height * 4) throw new IllegalArgumentException("مقاس الصورة لا يطابق تكبير x4.");
+        if ((task.outputWidth + 3) / 4 != task.width || (task.outputHeight + 3) / 4 != task.height) throw new IllegalArgumentException("مقاس الصورة لا يطابق تكبير x4.");
         long outputBytes = (long) task.outputWidth * task.outputHeight * 4L;
         if (outputBytes <= 0 || outputBytes > 300L * 1024L * 1024L) throw new IllegalArgumentException("حجم الصورة الناتجة يتجاوز ذاكرة المعالجة الآمنة.");
         OrtSession activeSession = getSession(this);
