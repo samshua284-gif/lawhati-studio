@@ -7,6 +7,7 @@ import {Printer,ImagePlus,Type,Shapes,Layers,Download,Undo2,Redo2,Sparkles,Ruler
 import DesignCanvas from './editor/DesignCanvas.jsx';
 const PublicMedia=registerPlugin('PublicMedia');
 const EnhancementWakeLock=registerPlugin('EnhancementWakeLock');
+const NativeImageEnhancement=registerPlugin('NativeImageEnhancement');
 import {enhancePixels,targetSize} from './editor/localEnhance.js';
 import {upscaleRgbaWithRealEsrgan} from './editor/realEsrgan.js';
 const CATS=[{id:'sign',label:'لافتات ولوحات',icon:Store,material:'Flex',w:300,h:100,finish:'Satin',dpi:300},{id:'banner',label:'بنرات وإعلانات',icon:FileImage,material:'Flex',w:300,h:100,finish:'Matte',dpi:150},{id:'fabric',label:'أقمشة وملابس',icon:Shirt,material:'Polyester',w:100,h:100,finish:'حسب الخامة',dpi:150},{id:'sticker',label:'استيكر وملصقات',icon:Sticker,material:'Vinyl',w:100,h:50,finish:'Glossy',dpi:300},{id:'paper',label:'مطبوعات ورقية',icon:Printer,material:'Paper',w:21,h:29.7,finish:'Matte',dpi:300}];
@@ -86,6 +87,8 @@ const PAPER_TEMPLATES=[
 const DEFAULT=[{id:'brand',type:'text',text:'اسم المحل',x:180,y:70,width:540,fontSize:100,fontFamily:'Tahoma',align:'center',lineHeight:1.2,letterSpacing:0,fill:'#e9b94f',bold:true},{id:'sub',type:'text',text:'اكتب نشاطك التجاري هنا',x:180,y:185,width:540,fontSize:35,fontFamily:'Tahoma',align:'center',lineHeight:1.2,letterSpacing:0,fill:'#fff1d1',bold:true}];
 const initial={kind:'sign',material:'Flex',width:300,height:100,finish:'Satin',dpi:300,bleed:true,bleedMm:10,notes:''};
 const copy=x=>JSON.parse(JSON.stringify(x));
+const bytesToBase64=bytes=>{let binary='';for(let offset=0;offset<bytes.length;offset+=0x8000)binary+=String.fromCharCode(...bytes.subarray(offset,Math.min(offset+0x8000,bytes.length)));return btoa(binary);};
+const base64ToBytes=encoded=>{const binary=atob(encoded),bytes=new Uint8ClampedArray(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return bytes;};
 // Shallow snapshot for history: image data-URLs are immutable strings, so
 // sharing them avoids duplicating multi-MB strings on every edit (OOM/black screen).
 const snapshot=items=>items.map(x=>({...x}));
@@ -312,17 +315,38 @@ export default function App(){
    const sourcePixels=inputCtx.getImageData(0,0,workW,workH);
    const modelUrl=new URL(`${import.meta.env.BASE_URL}models/Real-ESRGAN-General-x4v3.onnx`,window.location.origin).href;
    setEnhanceStage('تشغيل نموذج Real-ESRGAN ومعالجة الصورة…');
-   const result=await upscaleRgbaWithRealEsrgan(
-    sourcePixels.data,workW,workH,width,height,modelUrl,
-    (done,total,phase)=>{
+   const nativeEngine=Capacitor.isNativePlatform();
+   let result;
+   if(nativeEngine){
+    setEnhanceStage('بدء خدمة Android المستقلة لتحسين الصورة…');
+    const progressListener=await NativeImageEnhancement.addListener('progress',event=>{
+     const done=Number(event?.done)||0,total=Number(event?.total)||1;
      setEnhanceTiles({done,total});
      setEnhanceProgress(Math.round(done/total*100));
-     setEnhanceStage(phase==='processing'
-      ?'جارٍ تحسين الجزء '+Math.min(done+1,total)+' من '+total+'…'
-      :'اكتمل تحسين '+done+' من '+total+' أجزاء');
-    },
-    enhanceControl.current
-   );
+     setEnhanceStage('جارٍ تحسين الجزء '+Math.min(done+1,total)+' من '+total+' عبر خدمة Android…');
+    });
+    try{
+     const response=await NativeImageEnhancement.enhance({
+      rgbaBase64:bytesToBase64(sourcePixels.data),width:workW,height:workH,
+      outputWidth:width,outputHeight:height
+     });
+     if(!response?.rgbaBase64)throw new Error('لم تُرجع خدمة Android بيانات الصورة الناتجة.');
+     result=base64ToBytes(response.rgbaBase64);
+     if(result.length!==width*height*4)throw new Error('حجم الصورة الناتجة من خدمة Android غير صحيح.');
+    }finally{await progressListener.remove();}
+   }else{
+    result=await upscaleRgbaWithRealEsrgan(
+     sourcePixels.data,workW,workH,width,height,modelUrl,
+     (done,total,phase)=>{
+      setEnhanceTiles({done,total});
+      setEnhanceProgress(Math.round(done/total*100));
+      setEnhanceStage(phase==='processing'
+       ?'جارٍ تحسين الجزء '+Math.min(done+1,total)+' من '+total+'…'
+       :'اكتمل تحسين '+done+' من '+total+' أجزاء');
+     },
+     enhanceControl.current
+    );
+   }
    if(enhanceControl.current.cancelled){const cancelled=new Error('Enhancement cancelled');cancelled.name='AbortError';throw cancelled;}
    setEnhanceProgress(98);setEnhanceStage('إنهاء الألوان والشفافية وتجهيز الصورة…');
    // Keep the previously working finalization path while isolating the new WebView responsiveness changes.
@@ -342,7 +366,7 @@ export default function App(){
    await storeEnhancedAsset(active.id,data);
    update(active.id,{
     src:data,sourceWidth:width,sourceHeight:height,upscaled:true,
-    localEnhanced:true,autoEnhanced:auto,enhancementMethod:auto?'real-esrgan-x4-wasm-auto':'real-esrgan-x4-wasm'
+    localEnhanced:true,autoEnhanced:auto,enhancementMethod:auto?(nativeEngine?'real-esrgan-x4-android-auto':'real-esrgan-x4-wasm-auto'):(nativeEngine?'real-esrgan-x4-android':'real-esrgan-x4-wasm')
    });
    setEnhanceProgress(100);setEnhanceStage('اكتمل التحسين بنجاح.');
    setNotice('اكتمل التحسين بالذكاء الاصطناعي Real-ESRGAN x4 داخل الهاتف عبر WASM إلى '+width.toLocaleString('en')+' × '+height.toLocaleString('en')+' بكسل، دون رفع الصورة إلى خادم.'+(auto?' مع ضبط تلقائي إضافي للألوان والحدّة.':'')+(capped?' خُفّض المقاس النهائي للحفاظ على ذاكرة الهاتف.':'')+' يمكنك حفظ النتيجة على الجهاز.');
