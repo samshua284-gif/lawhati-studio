@@ -152,7 +152,9 @@ const encodeCanvas=canvas=>new Promise((resolve,reject)=>{
 export default function App(){
  const [items,setItems]=useState(()=>{try{return JSON.parse(localStorage.getItem('lawhati-design'))||copy(DEFAULT)}catch{return copy(DEFAULT)}});
  const [print,setPrint]=useState(()=>{try{return JSON.parse(localStorage.getItem('lawhati-print'))||initial}catch{return initial}});
- const [selected,setSelected]=useState('brand'),[tool,setTool]=useState('text'),[bg,setBg]=useState(()=>localStorage.getItem('lawhati-background')||'#171411'),[gold,setGold]=useState(()=>localStorage.getItem('lawhati-primary-color')||'#e9b94f'),[modal,setModal]=useState(false),[notice,setNotice]=useState('');
+ const [selected,setSelected]=useState('brand'),[tool,setTool]=useState('text'),[bg,setBg]=useState(()=>localStorage.getItem('lawhati-background')||'#171411'),[gold,setGold]=useState(()=>localStorage.getItem('lawhati-primary-color')||'#e9b94f'),[modal,setModal]=useState(false),[notice,setNoticeState]=useState('');
+ const noticeTimer=useRef(null);
+ const setNotice=message=>{if(noticeTimer.current)clearTimeout(noticeTimer.current);setNoticeState(message);if(message)noticeTimer.current=setTimeout(()=>{setNoticeState('');noticeTimer.current=null;},2000);};
  const [history,setHistory]=useState([]),[future,setFuture]=useState([]),file=useRef(null),projectFile=useRef(null);
  const [templateSearch,setTemplateSearch]=useState('');
  const [company,setCompany]=useState(()=>{try{return JSON.parse(localStorage.getItem('lawhati-company'))||{name:'',address:'',phone:'',email:'',website:''}}catch{return {name:'',address:'',phone:'',email:'',website:''}}});
@@ -165,8 +167,7 @@ export default function App(){
  const [enhancedPreviewOpen,setEnhancedPreviewOpen]=useState(false),[enhancePaused,setEnhancePaused]=useState(false);
  const enhanceControl=useRef({paused:false,cancelled:false});
  const modalRef=useRef(false),noticeRef=useRef('');
- const saveNoticeTimer=useRef(null);
- const showSaveNotice=message=>{if(saveNoticeTimer.current)clearTimeout(saveNoticeTimer.current);setNotice(message);saveNoticeTimer.current=setTimeout(()=>{setNotice(current=>current===message?'':current);saveNoticeTimer.current=null;},2000);};
+ const showSaveNotice=setNotice;
  useEffect(()=>{modalRef.current=modal;},[modal]);
  useEffect(()=>{noticeRef.current=notice;},[notice]);
  useEffect(()=>{
@@ -388,7 +389,7 @@ export default function App(){
     localEnhanced:true,autoEnhanced:auto,enhancementMethod:auto?(usedNativeEngine?'real-esrgan-x4-android-auto':'real-esrgan-x4-wasm-auto'):(usedNativeEngine?'real-esrgan-x4-android':'real-esrgan-x4-wasm')
    });
    setEnhanceProgress(100);setEnhanceStage('اكتمل التحسين بنجاح.');
-   setNotice((usedNativeEngine?'اكتمل التحسين عبر خدمة Android المستقلة. ':'اكتمل التحسين بنجاح. ')+'المقاس النهائي: '+width.toLocaleString('en')+' × '+height.toLocaleString('en')+' بكسل. يمكنك معاينتها أو حفظها.');
+   setNotice('اكتمل التحسين بالذكاء الاصطناعي Real-ESRGAN x4');
   }catch(error){
    if(error?.name==='AbortError'||enhanceControl.current.cancelled){setNotice('تم إيقاف التحسين بناءً على طلبك. بقيت الصورة الأصلية دون تغيير.');}
    else{console.error('Real-ESRGAN enhancement failed',error);setNotice('تعذر تحسين الصورة: '+(error?.message||String(error))+' — لم تتغير الصورة الأصلية.');}
