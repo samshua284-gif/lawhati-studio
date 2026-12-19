@@ -181,30 +181,32 @@ export default function App(){
  const upscaleSelectedImage=async()=>{if(!active||active.type!=='image'||!active.src){setNotice('اختر صورة من قائمة الطبقات أولاً.');return;}setEnhanceLoading(true);try{const image=await loadImage(active.src);const {width,height,capped}=targetSize(image.naturalWidth,image.naturalHeight,Number(upscaleFactor));const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(image,0,0,width,height);const {data}=await encodeCanvas(canvas);update(active.id,{src:data,sourceWidth:width,sourceHeight:height,upscaled:true,enhancementMethod:'local-resampling'});setNotice('تم تكبير الصورة محلياً إلى '+width.toLocaleString('en')+' × '+height.toLocaleString('en')+' بكسل.'+(capped?' خُفّض المقاس النهائي حتى لا تنفد ذاكرة الهاتف.':'')+' هذا تكبير فقط دون ضبط إضاءة أو حدّة؛ لم تُستعد تفاصيل غير موجودة في الأصل. يمكنك الآن حفظ النسخة الناتجة على جهازك.');}catch{setNotice('تعذر تكبير الصورة. جرّب صورة أصغر أو اختر صورة أخرى.');}finally{setEnhanceLoading(false);}};
  const getEnhancedData=()=>{
   if(!active||active.type!=='image'||!active.src||!active.upscaled)throw new Error('Enhance the image before exporting');
-  const match=active.src.match(/^data:([^;,]+)?(;base64)?,([\\s\\S]*)$/);
-  if(!match||!match[2])throw new Error('Unsupported image data');
-  const mime=match[1]||'image/png';
+  // Parse the base64 data URL emitted by encodeCanvas().
+  const match=active.src.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/i);
+  if(!match)throw new Error('Unsupported image data: expected a PNG, JPEG, or WebP base64 data URL');
+  const mime=match[1].toLowerCase();
+  const base64=match[2];
   const extension=mime==='image/jpeg'?'jpg':mime==='image/webp'?'webp':'png';
   const fileName='lawhati-enhanced-'+(active.sourceWidth||'image')+'x'+(active.sourceHeight||'')+'.'+extension;
-  return {match,mime,fileName,baseName:fileName.replace(/\\.[^.]+$/,'')};
+  return {base64,mime,fileName,baseName:fileName.replace(/\.[^.]+$/,'')};
  };
  const saveEnhancedImage=async()=>{
   try{
-   const {match,fileName,baseName}=getEnhancedData();
+   const {base64,mime,fileName,baseName}=getEnhancedData();
    if(Capacitor.isNativePlatform()){
     // Save directly into the app's public media directory. It is already an
     // existing directory, so no album lookup/creation race can block the save.
     const rootResult=await Media.getAlbumsPath();
     const albumIdentifier=String(rootResult?.path||'').replace(/[\\/]+$/,'');
     if(!albumIdentifier)throw new Error('Gallery storage path unavailable');
-    const saved=await Media.savePhoto({path:active.src,albumIdentifier,fileName:baseName});
+    const saved=await Media.savePhoto({path:'data:'+mime+';base64,'+base64,albumIdentifier,fileName:baseName});
     if(!saved?.filePath)throw new Error('Gallery plugin did not return a saved file path');
     setNotice('تم حفظ الصورة في معرض الصور بنجاح.');
     return;
    }
-   const binary=atob(match[3]),bytes=new Uint8Array(binary.length);
+   const binary=atob(base64),bytes=new Uint8Array(binary.length);
    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
-   const blob=new Blob([bytes],{type:match[1]||'image/png'});
+   const blob=new Blob([bytes],{type:mime});
    const url=URL.createObjectURL(blob),a=document.createElement('a');
    a.href=url;a.download=fileName;a.style.display='none';document.body.appendChild(a);a.click();a.remove();
    setTimeout(()=>URL.revokeObjectURL(url),60000);
@@ -217,19 +219,19 @@ export default function App(){
  };
  const shareEnhancedImage=async()=>{
   try{
-   const {match,fileName}=getEnhancedData();
+   const {base64,mime,fileName}=getEnhancedData();
    if(Capacitor.isNativePlatform()){
     const cacheName='lawhati-share-'+Date.now()+'-'+fileName;
-    const saved=await Filesystem.writeFile({path:cacheName,data:match[3],directory:Directory.Cache,recursive:true});
+    const saved=await Filesystem.writeFile({path:cacheName,data:base64,directory:Directory.Cache,recursive:true});
     const fileUri=saved?.uri;
     if(!fileUri)throw new Error('Cache file URI unavailable');
     await Share.share({title:'الصورة المحسّنة',text:'الصورة المحسّنة من لوحتي',files:[fileUri],dialogTitle:'مشاركة الصورة المحسّنة'});
     setNotice('تم فتح قائمة مشاركة الصورة المحسّنة.');
     return;
    }
-   const binary=atob(match[3]),bytes=new Uint8Array(binary.length);
+   const binary=atob(base64),bytes=new Uint8Array(binary.length);
    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
-   const blob=new Blob([bytes],{type:match[1]||'image/png'}),file=new File([blob],fileName,{type:blob.type});
+   const blob=new Blob([bytes],{type:mime}),file=new File([blob],fileName,{type:blob.type});
    if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
     await navigator.share({files:[file],title:'الصورة المحسّنة',text:'الصورة المحسّنة من لوحتي'});
     setNotice('تم فتح قائمة مشاركة الصورة المحسّنة.');
