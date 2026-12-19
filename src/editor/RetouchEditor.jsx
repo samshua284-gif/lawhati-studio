@@ -28,15 +28,9 @@ function inpaint(imageData,mask,width,height){
  if(!selected)return new ImageData(output,width,height);
  const maxSelection=Math.max(12000,Math.min(40000,Math.floor(width*height*0.01)));
  if(selected>maxSelection)throw new Error('مساحة التحديد كبيرة لهذه الصورة. قلّل حجم الفرشاة أو قسّم المنطقة إلى أجزاء أصغر.');
- // Expand the repair region by two pixels so the transition is not left on
- // the exact edge of the brush stroke.
- for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(mask[y*width+x]){
-  for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
-   if(dx*dx+dy*dy>4)continue;
-   const xx=x+dx,yy=y+dy;
-   if(xx>=0&&yy>=0&&xx<width&&yy<height)repair[yy*width+xx]=1;
-  }
- }
+ // Repair only pixels explicitly painted by the user. Expanding the mask
+ // modifies untouched pixels around the blemish and can create a dark halo.
+ for(let i=0;i<mask.length;i++)if(mask[i])repair[i]=1;
  const indices=[];
  for(let i=0;i<repair.length;i++)if(repair[i])indices.push(i);
  // Diffuse color inward from the untouched boundary in simultaneous layers.
@@ -66,18 +60,12 @@ function inpaint(imageData,mask,width,height){
   for(const [p,r,g,b] of updates){const k=p*4;values[k]=r;values[k+1]=g;values[k+2]=b;filled[p]=1;}
   remaining-=updates.length;passes++;
  }
- // Blend the expanded outer ring gently; replace the actual brush selection fully.
+ // Never paint outside the user's selection: this prevents a dark transition
+ // ring from being introduced into otherwise untouched image pixels.
  for(const p of indices){
   if(!filled[p])continue;
-  const x=p%width,y=Math.floor(p/width),k=p*4;
-  let distance=3;
-  for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
-   const xx=x+dx,yy=y+dy;
-   if(xx>=0&&yy>=0&&xx<width&&yy<height&&mask[yy*width+xx])distance=Math.min(distance,Math.hypot(dx,dy));
-  }
-  const t=Math.max(0,Math.min(1,(2.5-distance)/2));
-  const blend=mask[p]?1:t*t*(3-2*t);
-  for(let ch=0;ch<3;ch++)output[k+ch]=Math.round(source[k+ch]*(1-blend)+values[k+ch]*blend);
+  const k=p*4;
+  for(let ch=0;ch<3;ch++)output[k+ch]=values[k+ch];
  }
  return new ImageData(output,width,height);
 }
