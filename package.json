@@ -1,13 +1,14 @@
 {
   "name": "lawhati-studio",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node scripts/test-retouch-approval.mjs"
+    "test": "node scripts/test-retouch-approval.mjs",
+    "configure:android": "node scripts/configure-android-release.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",
