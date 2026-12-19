@@ -1,0 +1,141 @@
+name: Validate Real-ESRGAN ONNX (isolated)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - test/real-esrgan-onnx-validation
+    paths:
+      - .github/workflows/validate-real-esrgan.yml
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download pinned ONNX model
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p model reports
+          curl --fail --location --retry 3 --retry-delay 2 \
+            'https://huggingface.co/qualcomm/Real-ESRGAN-General-x4v3/resolve/0d3d26f8360fdaa24b4cfd6cce5545ba2e340bc0/Real-ESRGAN-General-x4v3.onnx' \
+            --output model/Real-ESRGAN-General-x4v3.onnx
+          echo "Downloaded bytes: $(stat -c%s model/Real-ESRGAN-General-x4v3.onnx)"
+          echo "c176659ed7fcefdb3c1a69c00120af8a909aed9aaa350f2664751e9a6b0571c6  model/Real-ESRGAN-General-x4v3.onnx" | sha256sum --check
+
+      - name: Inspect ONNX graph and metadata
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install --disable-pip-version-check onnx==1.17.0
+          python - <<'PY'
+          import json
+          import onnx
+          from pathlib import Path
+          path = Path("model/Real-ESRGAN-General-x4v3.onnx")
+          model = onnx.load(path)
+          onnx.checker.check_model(model)
+          def dims(value):
+              return [d.dim_value if d.dim_value else (d.dim_param or None)
+                      for d in value.type.tensor_type.shape.dim]
+          inputs = [{"name": x.name, "dims": dims(x)} for x in model.graph.input]
+          outputs = [{"name": x.name, "dims": dims(x)} for x in model.graph.output]
+          report = {
+              "model": path.name,
+              "bytes": path.stat().st_size,
+              "ir_version": model.ir_version,
+              "opsets": [{"domain": x.domain, "version": x.version} for x in model.opset_import],
+              "inputs": inputs,
+              "outputs": outputs,
+              "onnx_checker": "passed"
+          }
+          Path("reports/model-metadata.json").write_text(json.dumps(report, indent=2))
+          print(json.dumps(report, indent=2))
+          assert len(inputs) == 1, f"Expected one input, got {len(inputs)}"
+          assert len(outputs) >= 1, "Model has no outputs"
+          PY
+
+      - name: Run small and tiled large-image inference with ONNX Runtime Web WASM
+        run: |
+          mkdir -p wasm-test
+          cd wasm-test
+          npm init -y
+          npm pkg set type=module
+          npm install --no-audit --no-fund onnxruntime-web@1.21.0
+          cat > validate.mjs <<'JS'
+          import * as ort from 'onnxruntime-web';
+          import fs from 'node:fs';
+
+          ort.env.wasm.numThreads = 1;
+          ort.env.wasm.simd = true;
+
+          const modelPath = '../model/Real-ESRGAN-General-x4v3.onnx';
+          const metadata = JSON.parse(fs.readFileSync('../reports/model-metadata.json', 'utf8'));
+          const dims = metadata.inputs[0].dims;
+          const fixed = (v) => Number.isInteger(v) && v > 0 ? v : null;
+          const hFixed = fixed(dims.at(-2));
+          const wFixed = fixed(dims.at(-1));
+          const tileH = hFixed ?? 128;
+          const tileW = wFixed ?? 128;
+          const session = await ort.InferenceSession.create(modelPath, {
+            executionProviders: ['wasm'],
+            graphOptimizationLevel: 'all'
+          });
+          const inputName = session.inputNames[0];
+          const outputName = session.outputNames[0];
+          const makeTensor = (h, w, seed) => {
+            const data = new Float32Array(3 * h * w);
+            for (let i = 0; i < data.length; i++) data[i] = ((i * 17 + seed) % 255) / 255;
+            return new ort.Tensor('float32', data, [1, 3, h, w]);
+          };
+          const runTile = async (h, w, seed) => {
+            const result = await session.run({ [inputName]: makeTensor(h, w, seed) });
+            const out = result[outputName];
+            if (!out || !out.dims || out.dims.length !== 4) throw new Error('Unexpected output tensor');
+            if (out.dims[0] !== 1 || out.dims[1] !== 3) {
+              throw new Error('Unexpected output layout: ' + JSON.stringify(out.dims));
+            }
+            if (out.dims[2] !== h * 4 || out.dims[3] !== w * 4) {
+              throw new Error('Expected 4x output, got ' + JSON.stringify(out.dims));
+            }
+            return { outputShape: out.dims, values: out.data.length };
+          };
+
+          const small = await runTile(tileH, tileW, 3);
+          const largeTiles = [];
+          for (let y = 0; y < 2; y++) {
+            for (let x = 0; x < 2; x++) {
+              largeTiles.push(await runTile(tileH, tileW, 11 + y * 2 + x));
+            }
+          }
+          console.log(JSON.stringify({
+            backend: 'onnxruntime-web/WASM',
+            model: metadata.model,
+            inputName,
+            outputName,
+            smallImage: { inputShape: [1, 3, tileH, tileW], ...small },
+            largeImage: {
+              simulatedInputShape: [1, 3, tileH * 2, tileW * 2],
+              tileCount: largeTiles.length,
+              tileOutputShapes: largeTiles.map(x => x.outputShape)
+            },
+            status: 'passed'
+          }, null, 2));
+          JS
+          node validate.mjs | tee ../reports/wasm-inference.json
+
+      - name: Upload model and validation report
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-esrgan-onnx-validation
+          path: |
+            model/Real-ESRGAN-General-x4v3.onnx
+            reports/
+          retention-days: 7
