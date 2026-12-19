@@ -10,7 +10,7 @@ const starts = (length) => {
 };
 
 export async function upscaleRgbaWithSession(
-  ort, session, rgba, width, height, outputWidth, outputHeight, onProgress = () => {},
+  ort, session, rgba, width, height, outputWidth, outputHeight, onProgress = () => {}, control = {},
 ) {
   if (!(rgba instanceof Uint8ClampedArray) || rgba.length !== width * height * 4) throw new Error('Invalid RGBA input buffer');
   if (Math.ceil(outputWidth / 4) !== width || Math.ceil(outputHeight / 4) !== height) throw new Error('Input dimensions must match the requested x4 output');
@@ -23,6 +23,9 @@ export async function upscaleRgbaWithSession(
   let completed = 0;
 
   for (const y0 of ys) for (const x0 of xs) {
+    if (control.cancelled) { const error = new Error('Enhancement cancelled'); error.name = 'AbortError'; throw error; }
+    while (control.paused && !control.cancelled) await new Promise((resolve) => setTimeout(resolve, 80));
+    if (control.cancelled) { const error = new Error('Enhancement cancelled'); error.name = 'AbortError'; throw error; }
     for (let y = 0; y < TILE; y++) {
       const sy = clamp(y0 + y, 0, height - 1);
       for (let x = 0; x < TILE; x++) {
