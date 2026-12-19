@@ -4,57 +4,53 @@ import {Brush,Undo2,ZoomIn,ZoomOut,Eye,Check,RotateCcw,Trash2} from 'lucide-reac
 const loadImage=src=>new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;image.src=src;});
 
 function inpaint(imageData,mask,width,height){
- // Conservative harmonic fill: keep all unmasked pixels fixed and solve only
- // inside the selected region. Jacobi buffers prevent newly filled pixels
- // from cascading across the whole mask in a single pass.
- const source=imageData.data;
- let minX=width,minY=height,maxX=-1,maxY=-1;
- for(let i=0;i<mask.length;i++)if(mask[i]){
-  const x=i%width,y=Math.floor(i/width);
-  minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);
- }
- if(maxX<0)return new ImageData(new Uint8ClampedArray(source),width,height);
- // A one-pixel expansion softens brush-edge seams without flooding a large area.
- const region=new Uint8Array(mask);
- for(let y=Math.max(1,minY-1);y<=Math.min(height-2,maxY+1);y++)for(let x=Math.max(1,minX-1);x<=Math.min(width-2,maxX+1);x++){
-  const p=y*width+x;
-  if(mask[p]||mask[p-1]||mask[p+1]||mask[p-width]||mask[p+width])region[p]=1;
- }
- let left=width,top=height,right=0,bottom=0,area=0;
- for(let y=Math.max(1,minY-1);y<=Math.min(height-2,maxY+1);y++)for(let x=Math.max(1,minX-1);x<=Math.min(width-2,maxX+1);x++)if(region[y*width+x]){
-  left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y);area++;
- }
- if(!area)return new ImageData(new Uint8ClampedArray(source),width,height);
- const current=new Float32Array(source.length),next=new Float32Array(source.length);
- current.set(source);next.set(source);
- // Small blemishes converge quickly; cap work for mobile devices.
- const span=Math.max(right-left+1,bottom-top+1);
- const iterations=Math.min(320,Math.max(80,span*2));
- for(let round=0;round<iterations;round++){
-  next.set(current);
-  let maxDelta=0;
-  for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++){
-   const p=y*width+x;if(!region[p])continue;
-   const q=p*4;
-   for(let ch=0;ch<3;ch++){
-    const value=(current[(p-1)*4+ch]+current[(p+1)*4+ch]+current[(p-width)*4+ch]+current[(p+width)*4+ch])*.25;
-    maxDelta=Math.max(maxDelta,Math.abs(value-current[q+ch]));
-    next[q+ch]=value;
+ // Exemplar-based local texture cloning for small blemishes. Unlike averaging
+ // the whole selection, each masked pixel borrows a real nearby texture sample
+ // whose surrounding 7x7 neighbourhood best matches the unmasked context.
+ const source=imageData.data,output=new Uint8ClampedArray(source),patch=3,search=22;
+ let selected=0;
+ for(let i=0;i<mask.length;i++)if(mask[i])selected++;
+ if(!selected)return new ImageData(output,width,height);
+ // Keep this first version focused on small defects; broad selections need
+ // semantic inpainting and should not be replaced by a synthetic flat patch.
+ if(selected>12000)throw new Error('التحديد واسع جداً؛ استخدم فرشاة أصغر لإزالة عيب موضعي.');
+ const donorMap=new Int32Array(mask.length);donorMap.fill(-1);
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+  const target=y*width+x;if(!mask[target])continue;
+  let best=-1,bestScore=Infinity;
+  const y0=Math.max(patch,y-search),y1=Math.min(height-patch-1,y+search);
+  const x0=Math.max(patch,x-search),x1=Math.min(width-patch-1,x+search);
+  for(let cy=y0;cy<=y1;cy++)for(let cx=x0;cx<=x1;cx++){
+   const candidate=cy*width+cx;if(mask[candidate])continue;
+   let score=0,samples=0,valid=true;
+   for(let dy=-patch;dy<=patch&&valid;dy++)for(let dx=-patch;dx<=patch;dx++){
+    const ti=(y+dy)*width+x+dx,ci=(cy+dy)*width+cx+dx;
+    if(mask[ci]){valid=false;break;}
+    if(mask[ti])continue;
+    const a=ti*4,b=ci*4;
+    const dr=source[a]-source[b],dg=source[a+1]-source[b+1],db=source[a+2]-source[b+2];
+    score+=dr*dr+dg*dg+db*db;samples++;
    }
+   if(!valid||!samples)continue;
+   score/=samples;
+   // Prefer spatially coherent donors for neighbouring pixels to reduce seams.
+   if(x>0&&donorMap[target-1]>=0){const d=donorMap[target-1];score+=((cx-(d%width)-1)**2+(cy-Math.floor(d/width))**2)*18;}
+   if(y>0&&donorMap[target-width]>=0){const d=donorMap[target-width];score+=((cx-(d%width))**2+(cy-Math.floor(d/width)-1)**2)*18;}
+   const distance=(cx-x)**2+(cy-y)**2;
+   score+=distance*1.8;
+   if(score<bestScore){bestScore=score;best=candidate;}
   }
-  current.set(next);
-  if(round>24&&maxDelta<.08)break;
- }
- const output=new Uint8ClampedArray(source);
- // Feather only the very edge of the painted mask to avoid a hard cut.
- for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++){
-  const p=y*width+x;if(!region[p])continue;
-  const q=p*4;
-  const selected=mask[p]?1:0;
-  let edge=0;
-  if(!selected)edge=.48;
-  const amount=selected?1:edge;
-  for(let ch=0;ch<3;ch++)output[q+ch]=Math.round(source[q+ch]*(1-amount)+current[q+ch]*amount);
+  if(best<0){
+   // Conservative fallback: nearest clean pixel, only when no complete donor patch exists.
+   let nearest=-1,dist=Infinity;
+   for(let radius=1;radius<=search&&nearest<0;radius++)for(let dy=-radius;dy<=radius;dy++)for(let dx=-radius;dx<=radius;dx++){
+    if(Math.max(Math.abs(dx),Math.abs(dy))!==radius)continue;
+    const cx=x+dx,cy=y+dy;if(cx<0||cy<0||cx>=width||cy>=height)continue;
+    const p=cy*width+cx;if(!mask[p]&&dx*dx+dy*dy<dist){nearest=p;dist=dx*dx+dy*dy;}
+   }
+   best=nearest;
+  }
+  if(best>=0){donorMap[target]=best;const a=target*4,b=best*4;output[a]=source[b];output[a+1]=source[b+1];output[a+2]=source[b+2];}
  }
  return new ImageData(output,width,height);
 }
