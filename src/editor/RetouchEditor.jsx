@@ -22,66 +22,60 @@ const canvasToDataUrl=canvas=>new Promise((resolve,reject)=>{
 });
 
 function inpaint(imageData,mask,width,height){
- const source=imageData.data,output=new Uint8ClampedArray(source),patch=3,search=20;
+ const source=imageData.data,output=new Uint8ClampedArray(source),repair=new Uint8Array(mask.length);
  let selected=0;
  for(let i=0;i<mask.length;i++)if(mask[i])selected++;
  if(!selected)return new ImageData(output,width,height);
  if(selected>12000)throw new Error('التحديد واسع جداً؛ استخدم فرشاة أصغر لإزالة عيب موضعي.');
- const repair=new Uint8Array(mask);
- // Extend the repair boundary slightly to avoid a hard dark seam around the brush.
+ // Expand the repair region by two pixels so the transition is not left on
+ // the exact edge of the brush stroke.
  for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(mask[y*width+x]){
-  for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++){
-   if(dx*dx+dy*dy>9)continue;
+  for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+   if(dx*dx+dy*dy>4)continue;
    const xx=x+dx,yy=y+dy;
    if(xx>=0&&yy>=0&&xx<width&&yy<height)repair[yy*width+xx]=1;
   }
  }
- const donorMap=new Int32Array(mask.length);donorMap.fill(-1);
- for(let y=0;y<height;y++)for(let x=0;x<width;x++){
-  const target=y*width+x;if(!repair[target])continue;
-  let best=-1,bestScore=Infinity;
-  if(x>=patch&&y>=patch&&x<width-patch&&y<height-patch){
-   const y0=Math.max(patch,y-search),y1=Math.min(height-patch-1,y+search);
-   const x0=Math.max(patch,x-search),x1=Math.min(width-patch-1,x+search);
-   for(let cy=y0;cy<=y1;cy++)for(let cx=x0;cx<=x1;cx++){
-    const candidate=cy*width+cx;if(repair[candidate])continue;
-    let score=0,samples=0,valid=true;
-    for(let dy=-patch;dy<=patch&&valid;dy++)for(let dx=-patch;dx<=patch;dx++){
-     const ti=(y+dy)*width+x+dx,ci=(cy+dy)*width+cx+dx;
-     if(repair[ci]){valid=false;break;}
-     if(mask[ti])continue;
-     const a=ti*4,b=ci*4,dr=source[a]-source[b],dg=source[a+1]-source[b+1],db=source[a+2]-source[b+2];
-     score+=dr*dr+dg*dg+db*db;samples++;
-    }
-    if(!valid||!samples)continue;
-    score/=samples;
-    if(x>0&&donorMap[target-1]>=0){const d=donorMap[target-1];score+=((cx-(d%width)-1)**2+(cy-Math.floor(d/width))**2)*18;}
-    if(y>0&&donorMap[target-width]>=0){const d=donorMap[target-width];score+=((cx-(d%width))**2+(cy-Math.floor(d/width)-1)**2)*18;}
-    score+=((cx-x)**2+(cy-y)**2)*1.8;
-    if(score<bestScore){bestScore=score;best=candidate;}
+ const indices=[];
+ for(let i=0;i<repair.length;i++)if(repair[i])indices.push(i);
+ // Diffuse color inward from the untouched boundary in simultaneous layers.
+ // Unlike single-pixel donor copying, this cannot introduce an isolated dark
+ // donor pixel or a sharp patch boundary beside the repaired blemish.
+ const filled=new Uint8Array(mask.length),values=new Uint8ClampedArray(source);
+ for(let i=0;i<repair.length;i++)if(!repair[i])filled[i]=1;
+ let remaining=indices.length,passes=0;
+ while(remaining>0&&passes<Math.max(width,height)){
+  const updates=[];
+  for(const p of indices){
+   if(filled[p])continue;
+   const x=p%width,y=Math.floor(p/width);
+   let r=0,g=0,b=0,total=0;
+   for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+    if(!dx&&!dy)continue;
+    const xx=x+dx,yy=y+dy;
+    if(xx<0||yy<0||xx>=width||yy>=height)continue;
+    const q=yy*width+xx;
+    if(!filled[q])continue;
+    const weight=(dx===0||dy===0)?1:0.7071,k=q*4;
+    r+=values[k]*weight;g+=values[k+1]*weight;b+=values[k+2]*weight;total+=weight;
    }
+   if(total>0)updates.push([p,Math.round(r/total),Math.round(g/total),Math.round(b/total)]);
   }
-  if(best<0){
-   let nearest=-1,dist=Infinity;
-   for(let radius=1;radius<=search&&nearest<0;radius++)for(let dy=-radius;dy<=radius;dy++)for(let dx=-radius;dx<=radius;dx++){
-    if(Math.max(Math.abs(dx),Math.abs(dy))!==radius)continue;
-    const cx=x+dx,cy=y+dy;if(cx<0||cy<0||cx>=width||cy>=height)continue;
-    const p=cy*width+cx;if(!repair[p]&&dx*dx+dy*dy<dist){nearest=p;dist=dx*dx+dy*dy;}
-   }
-   best=nearest;
+  if(!updates.length)break;
+  for(const [p,r,g,b] of updates){const k=p*4;values[k]=r;values[k+1]=g;values[k+2]=b;filled[p]=1;}
+  remaining-=updates.length;passes++;
+ }
+ // Blend the expanded outer ring gently; replace the actual brush selection fully.
+ for(const p of indices){
+  if(!filled[p])continue;
+  const x=p%width,y=Math.floor(p/width),k=p*4;
+  let distance=3;
+  for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+   const xx=x+dx,yy=y+dy;
+   if(xx>=0&&yy>=0&&xx<width&&yy<height&&mask[yy*width+xx])distance=Math.min(distance,Math.hypot(dx,dy));
   }
-  if(best>=0){
-   donorMap[target]=best;const a=target*4,b=best*4;let blend=1;
-   if(!mask[target]){
-    let distance=4;
-    for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++){
-     const xx=x+dx,yy=y+dy;
-     if(xx>=0&&yy>=0&&xx<width&&yy<height&&mask[yy*width+xx])distance=Math.min(distance,Math.hypot(dx,dy));
-    }
-    blend=Math.max(0.2,0.72*(1-distance/4));
-   }
-   for(let ch=0;ch<3;ch++)output[a+ch]=Math.round(source[a+ch]*(1-blend)+source[b+ch]*blend);
-  }
+  const blend=mask[p]?1:Math.max(0,Math.min(1,(3-distance)/2));
+  for(let ch=0;ch<3;ch++)output[k+ch]=Math.round(source[k+ch]*(1-blend)+values[k+ch]*blend);
  }
  return new ImageData(output,width,height);
 }
