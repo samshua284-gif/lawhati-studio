@@ -316,6 +316,7 @@ export default function App(){
    const modelUrl=new URL(`${import.meta.env.BASE_URL}models/Real-ESRGAN-General-x4v3.onnx`,window.location.origin).href;
    setEnhanceStage('تشغيل نموذج Real-ESRGAN ومعالجة الصورة…');
    const nativeEngine=Capacitor.isNativePlatform();
+   let usedNativeEngine=nativeEngine;
    let result;
    if(nativeEngine){
     setEnhanceStage('بدء خدمة Android المستقلة لتحسين الصورة…');
@@ -325,6 +326,7 @@ export default function App(){
      setEnhanceProgress(Math.round(done/total*100));
      setEnhanceStage('جارٍ تحسين الجزء '+Math.min(done+1,total)+' من '+total+' عبر خدمة Android…');
     });
+    let nativeError=null;
     try{
      const response=await NativeImageEnhancement.enhance({
       rgbaBase64:bytesToBase64(sourcePixels.data),width:workW,height:workH,
@@ -333,7 +335,24 @@ export default function App(){
      if(!response?.rgbaBase64)throw new Error('لم تُرجع خدمة Android بيانات الصورة الناتجة.');
      result=base64ToBytes(response.rgbaBase64);
      if(result.length!==width*height*4)throw new Error('حجم الصورة الناتجة من خدمة Android غير صحيح.');
-    }finally{await progressListener.remove();}
+    }catch(error){nativeError=error;}
+    finally{await progressListener.remove();}
+    if(nativeError){
+     console.warn('Native foreground enhancement unavailable; falling back to WebView ONNX inference',nativeError);
+     usedNativeEngine=false;
+     setEnhanceStage('تعذر تشغيل خدمة Android؛ تتم متابعة التحسين بالمحرك الاحتياطي…');
+     result=await upscaleRgbaWithRealEsrgan(
+      sourcePixels.data,workW,workH,width,height,modelUrl,
+      (done,total,phase)=>{
+       setEnhanceTiles({done,total});
+       setEnhanceProgress(Math.round(done/total*100));
+       setEnhanceStage(phase==='processing'
+        ?'جارٍ تحسين الجزء '+Math.min(done+1,total)+' من '+total+'…'
+        :'اكتمل تحسين '+done+' من '+total+' أجزاء');
+      },
+      enhanceControl.current
+     );
+    }
    }else{
     result=await upscaleRgbaWithRealEsrgan(
      sourcePixels.data,workW,workH,width,height,modelUrl,
@@ -366,7 +385,7 @@ export default function App(){
    await storeEnhancedAsset(active.id,data);
    update(active.id,{
     src:data,sourceWidth:width,sourceHeight:height,upscaled:true,
-    localEnhanced:true,autoEnhanced:auto,enhancementMethod:auto?(nativeEngine?'real-esrgan-x4-android-auto':'real-esrgan-x4-wasm-auto'):(nativeEngine?'real-esrgan-x4-android':'real-esrgan-x4-wasm')
+    localEnhanced:true,autoEnhanced:auto,enhancementMethod:auto?(usedNativeEngine?'real-esrgan-x4-android-auto':'real-esrgan-x4-wasm-auto'):(usedNativeEngine?'real-esrgan-x4-android':'real-esrgan-x4-wasm')
    });
    setEnhanceProgress(100);setEnhanceStage('اكتمل التحسين بنجاح.');
    setNotice('اكتمل التحسين بالذكاء الاصطناعي Real-ESRGAN x4 داخل الهاتف عبر WASM إلى '+width.toLocaleString('en')+' × '+height.toLocaleString('en')+' بكسل، دون رفع الصورة إلى خادم.'+(auto?' مع ضبط تلقائي إضافي للألوان والحدّة.':'')+(capped?' خُفّض المقاس النهائي للحفاظ على ذاكرة الهاتف.':'')+' يمكنك حفظ النتيجة على الجهاز.');
