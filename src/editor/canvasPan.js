@@ -127,7 +127,8 @@ export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect) {
 // migrates on open: geometry becomes the centred contain rect of
 // the photo's (white-margin-trimmed) content aspect, the cover
 // flags are dropped, and frameContain marks it so an orientation
-// change re-contains it in the new frame. Deliberately dragging or
+// change re-contains it in the new frame. Dragging it slides it
+// along the frame's slack and the new place is kept (0.2.21);
 // resizing it clears frameContain (DesignCanvas patch), after
 // which it is an ordinary placed image, still clamped wholly
 // inside the frame (0.2.14 rules unchanged).
@@ -226,12 +227,45 @@ export function clampImageItem(item, canvasHeight) {
     if (aspect) {
       const rect = containRectInFrame(aspect.width, aspect.height, 900, canvasHeight);
       const trim = item.contentTrim || item.coverTrim;
-      if (item.frameContain && !item.coverFrame && !item.coverTrim && !item.coverBg
-        && item.x === rect.x && item.y === rect.y
-        && item.width === rect.width && item.height === rect.height) return item;
+      // 0.2.21, Hilal: «نجح الأمر لكن شد الصوره للاسفل في العمودي
+      // واليسار او اليمين للأفقي لايعمل». The contained photo must
+      // SLIDE along the frame's long axis (down/up vertical,
+      // left/right horizontal) and stay where he puts it. 0.2.20
+      // re-centred it on every clamp, so any drag was undone.
+      // Only a migrating cover design (0.2.15-0.2.19 flags) starts
+      // centred; a frame-contained photo keeps its position,
+      // clamped to the slack on each axis. When the frame changes
+      // (orientation), the position keeps its fraction of the old
+      // slack, so bottom stays bottom / left stays left, clamped
+      // wholly inside the new frame.
+      const migrating = !!(item.coverFrame || item.coverTrim || item.coverBg);
+      let { x, y } = rect;
+      if (!migrating) {
+        const frac = (pos, size, frame) => {
+          const slack = frame - size;
+          return slack > 0.5 ? Math.max(0, Math.min(1, (Number(pos) || 0) / slack)) : 0.5;
+        };
+        x = frac(item.x, item.width, 900) * Math.max(0, 900 - rect.width);
+        // Old frame height is stored on the item; without it
+        // (0.2.20 saves) a width-flush photo's y fraction is
+        // unknowable, so it re-centres on that axis once.
+        const oldH = Number(item.containFrameHeight) || 0;
+        y = (oldH ? frac(item.y, item.height, oldH)
+          : item.width >= 899.5 ? 0.5 : frac(item.y, item.height, canvasHeight))
+          * Math.max(0, canvasHeight - rect.height);
+        // Same frame, same size: keep the exact stored position.
+        if (item.width === rect.width && item.height === rect.height) {
+          const p = clampImageWithinFrame(item.x, item.y, rect.width, rect.height, 900, canvasHeight);
+          x = p.x; y = p.y;
+        }
+      }
+      if (item.frameContain && !migrating
+        && item.x === x && item.y === y
+        && item.width === rect.width && item.height === rect.height
+        && item.containFrameHeight === canvasHeight) return item;
       return {
-        ...item, ...rect,
-        frameContain: true,
+        ...item, x, y, width: rect.width, height: rect.height,
+        frameContain: true, containFrameHeight: canvasHeight,
         contentTrim: trim,
         coverFrame: undefined, coverTrim: undefined, coverBg: undefined,
       };

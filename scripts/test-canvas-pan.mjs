@@ -39,9 +39,9 @@ assert.deepEqual(dragCanvasScroll({ left: -170, top: 210 }, -drag, 0), { left: -
 // via Konva), native touch scrolling disabled while zoomed so it cannot
 // fight/invert the grab, and the helper drives the scroll assignment.
 assert.match(canvas, /if\(!panMode\)\{if\(onStage\)setSelected\(null\);return;\}/, 'outside pan mode a stage press only deselects');
-assert.match(canvas, /touchAction:zoom>1\?'none':'auto'/, 'native scroll off while zoomed');
+assert.match(canvas, /touchAction:'none'/, 'native scroll never steals canvas touch drag (zoom pan and element slide)');
 assert.match(canvas, /const next=dragCanvasScroll\(pan,dx,dy,\{maxLeft:w\.scrollWidth-w\.clientWidth,maxTop:w\.scrollHeight-w\.clientHeight,rtl:getComputedStyle\(w\)\.direction==='rtl'\}\);w\.scrollLeft=next\.left;w\.scrollTop=next\.top;/, 'scroll follows grab helper with frame-edge bounds');
-assert.match(canvas, /onDragMove:clampDrag/, 'image drag is clamped at frame edges while moving');
+assert.doesNotMatch(canvas, /onDragMove:clampDrag/, 'no mid-drag x/y reset fighting Konva drag offset; dragBoundFunc bounds every move');
 
 // --- Frame-edge clamp: over-drag stops exactly at the edge ---
 // Hilal: «ضبط الصوره على ان لاتتحرك من بعد حواف الاطار». At 200% the
@@ -286,8 +286,10 @@ assert.doesNotMatch(app, /xMidYMid slice/, 'export never slice-crops the photo')
 assert.match(app, /imageExportViewBox\(x\)/, 'SVG export whole trimmed photo');
 assert.match(app, /imageExportViewBox\(item\)/, 'PDF bleed whole trimmed photo');
 assert.match(app, /preserveAspectRatio="xMidYMid meet"/, 'export contains, whole photo');
-assert.match(canvas, /frameContain:undefined,coverFrame:undefined/,
-  'deliberate move/resize releases frame-contain');
+assert.match(canvas, /\('width' in p\|\|'height' in p\)\)merged=\{\.\.\.merged,frameContain:undefined/,
+  'resize releases frame-contain; drag keeps it so the slid place survives');
+assert.match(canvas, /touchAction:'none'/,
+  'touch drag on the photo is not stolen by native scrolling');
 
 // Handle drags keep the photo's natural aspect (Hilal's video:
 // bottom handle stretched his face vertically, black below).
@@ -331,5 +333,66 @@ assert.match(canvas, /frameContain:undefined,coverFrame:undefined/,
 assert.match(canvas, /keepRatio=\{selectedItem\?\.type==='image'\}/, 'transformer keeps image ratio');
 assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,canvasHeight,selectedAspect\)/,
   'every handle aspect-locked for images');
+
+// --- 0.2.21 contained photo slides along the long axis ---
+// Hilal: «نجح الأمر لكن شد الصوره للاسفل في العمودي واليسار او
+// اليمين للأفقي لايعمل». Simulate the touch drag exactly as the
+// editor does it: Konva dragBoundFunc bounds each move (absolute
+// stage px), dragEnd patches x/y keeping frameContain, then every
+// commit/save/reopen passes clampImageItem — the slid place must
+// survive all of it, stop at the edges, aspect unchanged.
+{
+  const trim = { x: 0, y: 0.046, width: 1, height: 0.908 };
+  const base = { id: 'img1', type: 'image', frameContain: true, contentTrim: trim,
+    sourceWidth: 652, sourceHeight: 1000, src: 'data:image/jpeg;base64,PHOTO' };
+  const scale = 0.16; // fitted vertical board on a phone
+  const dragTo = (item, boardH, dx, dy) => {
+    // Finger moves in stage px; Konva proposes item pos + delta.
+    const proposed = { x: (item.x + dx) * scale, y: (item.y + dy) * scale };
+    const bounded = dragBoundPosition(proposed, scale, item.width, item.height, boardH);
+    const patched = { ...item, x: bounded.x / scale, y: bounded.y / scale };
+    return clampImageItem(patched, boardH); // commit clamp
+  };
+  // Vertical board 900x2700: photo 900 wide, slack only in y.
+  const v0 = clampImageItem({ ...base, x: 0, y: 0, width: 900, height: 1253 }, 2700);
+  const vSlack = 2700 - v0.height;
+  assert.ok(vSlack > 1000, 'vertical: long-axis slack exists');
+  const vDown = dragTo(v0, 2700, 0, vSlack); // pull to bottom edge
+  assert.ok(Math.abs(vDown.y - vSlack) < 1e-6, `vertical: slides down to bottom edge (y=${vDown.y})`);
+  assert.ok(Math.abs(vDown.y + vDown.height - 2700) < 1e-6, 'vertical: flush with bottom, not outside');
+  const vOver = dragTo(vDown, 2700, 0, 5000); // over-drag
+  assert.ok(Math.abs(vOver.y - vSlack) < 1e-6, 'vertical: over-drag stops at bottom edge');
+  const vUp = dragTo(vOver, 2700, 0, -5000);
+  assert.equal(vUp.y, 0, 'vertical: slides back up to top edge');
+  assert.ok(Math.abs(vDown.width / vDown.height - 652 / 908) < 1e-9, 'vertical: aspect unchanged');
+  // Save/reopen (JSON round-trip + clamp on load) keeps the place.
+  const reopened = clampImageItem(JSON.parse(JSON.stringify(vDown)), 2700);
+  assert.deepEqual({ x: reopened.x, y: reopened.y }, { x: vDown.x, y: vDown.y },
+    'vertical: slid place survives save/reopen');
+  // Horizontal board 900x300: photo 300 tall, slack only in x.
+  const h0 = clampImageItem({ ...base, x: 0, y: 0, width: 215, height: 300 }, 300);
+  const hSlack = 900 - h0.width;
+  assert.ok(hSlack > 600, 'horizontal: long-axis slack exists');
+  const hRight = dragTo(h0, 300, hSlack, 0);
+  assert.ok(Math.abs(hRight.x - hSlack) < 1e-6, `horizontal: slides right to edge (x=${hRight.x})`);
+  const hOver = dragTo(hRight, 300, 5000, 0);
+  assert.ok(Math.abs(hOver.x - hSlack) < 1e-6, 'horizontal: over-drag stops at right edge');
+  const hLeft = dragTo(hOver, 300, -5000, 0);
+  assert.equal(hLeft.x, 0, 'horizontal: slides left to edge');
+  assert.ok(Math.abs(hRight.width / hRight.height - 652 / 908) < 1e-9, 'horizontal: aspect unchanged');
+  const hReopened = clampImageItem(JSON.parse(JSON.stringify(hRight)), 300);
+  assert.equal(hReopened.x, hRight.x, 'horizontal: slid place survives save/reopen');
+  // Orientation change: clamped wholly inside the new frame,
+  // same shape, end-of-slack stays end-of-slack.
+  const flipped = clampImageItem(vDown, 300);
+  assert.ok(flipped.x >= 0 && flipped.y >= 0 && flipped.x + flipped.width <= 900 + 1e-9
+    && flipped.y + flipped.height <= 300 + 1e-9, 'orientation: wholly inside new frame');
+  assert.ok(Math.abs(flipped.width / flipped.height - 652 / 908) < 1e-9, 'orientation: aspect kept');
+  const flippedBack = clampImageItem(hRight, 2700);
+  assert.ok(flippedBack.y + flippedBack.height <= 2700 + 1e-9 && flippedBack.x === 0,
+    'orientation back: clamped inside vertical frame');
+  // Export geometry is the slid place (App.jsx draws x/y meet).
+  assert.match(app, /x="'\+x\.x\+'" y="'\+x\.y\+'"/, 'export draws photo at its slid x/y');
+}
 
 console.log('canvas grab-pan direction tests passed');
