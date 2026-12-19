@@ -10,3 +10,7 @@
 .template-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.template-card{display:flex;flex-direction:column;gap:6px;text-align:right;padding:8px;background:#211f20;border:1px solid #51452f;border-radius:10px;color:#eee5d7;min-width:0}.template-card>strong{font-size:11px}.template-card>small{font-size:9px;color:#a99d89}.template-preview{height:94px;border:1px solid;border-radius:7px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:8px;text-align:center;overflow:hidden}.template-preview b{font-size:15px;white-space:nowrap}.template-preview small{font-size:8px;color:#fff1d1;white-space:nowrap}.template-preview i{width:38%;height:3px;border-radius:4px}
 
 .company-logo-preview{display:flex;align-items:center;gap:12px;padding:8px;margin:8px 0;background:#191718;border:1px solid #51452f;border-radius:8px}.company-logo-preview img{width:64px;height:64px;object-fit:contain;background:#fff;border-radius:6px;padding:4px}.company-logo-preview .text-btn{color:#e7c66d;background:transparent;border:0;cursor:pointer}
+
+/* Keep a lightweight activity cue visible while a WASM tile is being processed. */
+.enhance-spinner{display:inline-block;flex:0 0 14px;width:14px;height:14px;border:2px solid #d6a84f55;border-top-color:#d6a84f;border-radius:50%;animation:enhance-spin .8s linear infinite;will-change:transform}@keyframes enhance-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.enhance-spinner{animation-duration:2s}}
