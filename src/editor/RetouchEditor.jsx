@@ -82,7 +82,7 @@ function inpaint(imageData,mask,width,height){
  return new ImageData(output,width,height);
 }
 
-export default function RetouchEditor({src,originalSrc,onApply,onClose}){
+export default function RetouchEditor({src,originalSrc,imageId,onApply,onClose}){
  const imageCanvas=useRef(null),maskCanvas=useRef(null),maskRef=useRef(null),historyRef=useRef([]);
  const [dimensions,setDimensions]=useState({w:0,h:0,fit:1});
  const [brushSize,setBrushSize]=useState(22),[zoom,setZoom]=useState(1),[hasMask,setHasMask]=useState(false),[busy,setBusy]=useState(false),[compare,setCompare]=useState(false),[revision,setRevision]=useState(0),[currentSrc,setCurrentSrc]=useState(src),[operationError,setOperationError]=useState('');
@@ -114,7 +114,7 @@ export default function RetouchEditor({src,originalSrc,onApply,onClose}){
   ctx.putImageData(current,left,top);setCurrentSrc(await canvasToDataUrl(c));clearSelection();
  }catch(error){console.error('Restore original details failed',error);}finally{setBusy(false)}};
 
- const applyResult=async()=>{if(busy)return;const result=currentSrc;if(!result||typeof result!=='string'||!result.startsWith('data:image/')){setOperationError('لا توجد نتيجة صورة صالحة للاعتماد.');return;}setBusy(true);setOperationError('');try{const applied=await onApply(result);if(applied!==true)throw new Error('تعذر تطبيق النتيجة على مساحة العمل.');}catch(error){console.error('Could not apply retouch result',error);setOperationError(error?.message||'تعذر اعتماد النتيجة.');setBusy(false);}};
+ const applyResult=async()=>{if(busy)return;const result=currentSrc;if(!result||typeof result!=='string'||!result.startsWith('data:image/')){setOperationError('لا توجد نتيجة صورة صالحة للاعتماد.');return;}setBusy(true);setOperationError('');try{const applied=await onApply(result,imageId);if(applied!==true)throw new Error('تعذر تطبيق النتيجة على مساحة العمل.');}catch(error){console.error('Could not apply retouch result',error);setOperationError(error?.message||'تعذر اعتماد النتيجة.');setBusy(false);}};
  const restoreOriginal=async()=>{if(!originalSrc||busy)return;setBusy(true);try{const img=await loadImage(originalSrc),c=imageCanvas.current,m=maskCanvas.current,w=img.naturalWidth,h=img.naturalHeight;c.width=m.width=w;c.height=m.height=h;c.getContext('2d').drawImage(img,0,0);maskRef.current=new Uint8Array(w*h);historyRef.current=[];setDimensions(d=>({...d,w,h,fit:Math.min(Math.max(240,Math.min(window.innerWidth-64,900))/w,Math.max(240,window.innerHeight*.48)/h,1)}));setCurrentSrc(originalSrc);setHasMask(false);setRevision(v=>v+1);}catch(error){console.error(error)}finally{setBusy(false)}};
  return <div className="retouch-editor" onClick={e=>e.stopPropagation()}>
   <div className="retouch-toolbar"><label><Brush size={15}/> حجم الفرشاة <b>{brushSize}px</b></label><input aria-label="حجم الفرشاة" type="range" min="4" max="100" step="2" value={brushSize} onChange={e=>setBrushSize(+e.target.value)}/><button type="button" onClick={()=>setZoom(z=>Math.max(.5,z-.25))} disabled={zoom<=.5}><ZoomOut size={15}/></button><span>{Math.round(zoom*100)}٪</span><button type="button" onClick={()=>setZoom(z=>Math.min(4,z+.25))} disabled={zoom>=4}><ZoomIn size={15}/></button></div>
