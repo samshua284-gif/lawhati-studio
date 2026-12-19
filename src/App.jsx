@@ -327,7 +327,7 @@ export default function App(){
  const loadImage=src=>new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;image.src=src;});
 
  const restorePreRetouchImage=async()=>{if(!active||!active.preRetouchAvailable)return;try{const previous=await getEnhancedAsset(active.id+'-pre-retouch');if(!previous){setNotice('تعذر العثور على النسخة المحسنة قبل تعديل العيب.');return;}await storeEnhancedAsset(active.id,previous);update(active.id,{src:previous,srcDropped:false,preRetouchAvailable:false});setNotice('تمت إعادة الصورة المحسنة قبل تعديل العيب.');}catch(error){console.error('Could not restore pre-retouch image',error);setNotice('تعذر استعادة الصورة المحسنة السابقة.');}};
-const applyRetouchResult=async data=>{if(!active||active.type!=='image'||!active.upscaled)return false;const imageId=active.id,previousSrc=active.src,originalSrc=active.enhancedOriginalSrc||active.src,hadBackup=!!active.preRetouchAvailable;try{if(!hadBackup)await storeEnhancedAsset(imageId+'-pre-retouch',previousSrc);await storeEnhancedAsset(imageId,data);setHistory([]);setFuture([]);setItems(current=>current.map(item=>item.id===imageId?{...item,src:data,enhancedOriginalSrc:originalSrc,srcDropped:false,preRetouchAvailable:true}:item));setRetouchOpen(false);setPreviewZoom(1);setEnhancedPreviewOpen(true);setNotice('تم اعتماد التعديلات على الصورة. يمكنك استعادة النسخة المحسنة السابقة من المعاينة.');return true;}catch(error){console.error('Could not save retouched image',error);setNotice('تعذر حفظ التعديل؛ بقيت الصورة السابقة دون تغيير.');return false;}};
+const applyRetouchResult=async data=>{if(!active||active.type!=='image'||!active.upscaled||typeof data!=='string'||!data.startsWith('data:image/'))return false;const imageId=active.id,previousSrc=active.src,originalSrc=active.enhancedOriginalSrc||active.src,hadBackup=!!active.preRetouchAvailable;setHistory([]);setFuture([]);setItems(current=>current.map(item=>item.id===imageId?{...item,src:data,enhancedOriginalSrc:originalSrc,srcDropped:false,preRetouchAvailable:true}:item));setRetouchOpen(false);setPreviewZoom(1);setEnhancedPreviewOpen(true);setNotice('تم تطبيق النتيجة على الصورة. حفظها في الاستوديو أو مشاركتها اختياري ويمكنك المتابعة دون ذلك.');Promise.resolve().then(async()=>{try{if(!hadBackup)await storeEnhancedAsset(imageId+'-pre-retouch',previousSrc);await storeEnhancedAsset(imageId,data);}catch(error){console.warn('Optional retouch persistence unavailable; current result remains applied',error);}});return true;};
 
  const enhanceOnDevice=async(auto=false)=>{
   if(!active||active.type!=='image'||!active.src||enhanceLoading)return;
@@ -420,8 +420,9 @@ const applyRetouchResult=async data=>{if(!active||active.type!=='image'||!active
    if(!outputCtx)throw new Error('Output canvas is unavailable');
    outputCtx.putImageData(new ImageData(result,width,height),0,0);
    const {data}=await encodeCanvas(outputCanvas);
-   await storeEnhancedAsset(active.id+'-original',active.src);
-   await storeEnhancedAsset(active.id,data);
+   // Image persistence is best-effort only; it must never block the enhancement result.
+   const enhancedImageId=active.id,sourceForBackup=active.src;
+   Promise.resolve().then(async()=>{try{await storeEnhancedAsset(enhancedImageId+'-original',sourceForBackup);await storeEnhancedAsset(enhancedImageId,data);}catch(storageError){console.warn('Optional enhanced-image persistence unavailable; result remains in the current session',storageError);}});
    update(active.id,{
     src:data,enhancedOriginalSrc:active.src,sourceWidth:width,sourceHeight:height,upscaled:true,
     localEnhanced:true,autoEnhanced:auto,enhancementMethod:auto?(usedNativeEngine?'real-esrgan-x4-android-auto':'real-esrgan-x4-wasm-auto'):(usedNativeEngine?'real-esrgan-x4-android':'real-esrgan-x4-wasm')
