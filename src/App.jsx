@@ -177,7 +177,7 @@ export default function App(){
  const saveEnhancedImage=()=>{
   if(!active||active.type!=='image'||!active.src||!active.upscaled){setNotice('حسّن الصورة أولاً قبل حفظ النسخة المحسنة.');return;}
   try{
-   const match=active.src.match(/^data:([^;,]+)?(;base64)?,([\\s\\S]*)$/);
+   const match=active.src.match(/^data:([^;,]+)?(;base64)?,([\s\S]*)$/);
    if(!match)throw new Error('Unsupported image data');
    const mime=match[1]||'image/png',binary=match[2]?atob(match[3]):decodeURIComponent(match[3]);
    const bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
