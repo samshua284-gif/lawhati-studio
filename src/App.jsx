@@ -88,12 +88,31 @@ const copy=x=>JSON.parse(JSON.stringify(x));
 // sharing them avoids duplicating multi-MB strings on every edit (OOM/black screen).
 const snapshot=items=>items.map(x=>({...x}));
 const safeSet=(k,v)=>{try{localStorage.setItem(k,v);return true;}catch{return false;}};
+const openEnhancedStore=()=>new Promise((resolve,reject)=>{
+ if(!('indexedDB'in window)){reject(new Error('Persistent image storage is unavailable'));return;}
+ const request=indexedDB.open('lawhati-enhanced-assets',1);
+ request.onupgradeneeded=()=>{const db=request.result;if(!db.objectStoreNames.contains('images'))db.createObjectStore('images');};
+ request.onsuccess=()=>resolve(request.result);
+ request.onerror=()=>reject(request.error||new Error('Could not open image storage'));
+});
+const storeEnhancedAsset=async(id,data)=>{
+ const db=await openEnhancedStore();
+ try{await new Promise((resolve,reject)=>{const tx=db.transaction('images','readwrite');tx.objectStore('images').put(data,id);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('Image storage aborted'));});}
+ finally{db.close();}
+};
+const restoreEnhancedAssets=async()=>{
+ const db=await openEnhancedStore();
+ try{return await new Promise((resolve,reject)=>{const tx=db.transaction('images','readonly'),request=tx.objectStore('images').getAllKeys(),values=tx.objectStore('images').getAll();tx.oncomplete=()=>resolve(request.result.map((key,i)=>[key,values.result[i]]));tx.onerror=()=>reject(tx.error);});}
+ finally{db.close();}
+};
+
 // Persist the design without huge image payloads: localStorage quota is ~5MB,
 // and a quota throw inside an effect used to unmount the whole app (black screen).
 const persistDesign=items=>{
  const slim=items.map(x=>{
   if(x.type!=='image')return x;
   const y={...x};
+  if(y.upscaled&&typeof y.src==='string'&&y.src.length>300000){y.src='';y.srcDropped=true;}
   if(typeof y.originalSrc==='string'&&y.originalSrc.length>300000)delete y.originalSrc;
   if(typeof y.src==='string'&&y.src.length>1500000&&typeof y.originalSrc==='string')y.src=y.originalSrc;
   return y;
@@ -156,6 +175,25 @@ export default function App(){
  useEffect(()=>{const up=()=>setOnline(true),down=()=>setOnline(false);window.addEventListener('online',up);window.addEventListener('offline',down);return()=>{window.removeEventListener('online',up);window.removeEventListener('offline',down)}},[]);
  useEffect(()=>{safeSet('lawhati-quality',quality);},[quality]);
  useEffect(()=>{persistDesign(items);},[items]);
+ useEffect(()=>{
+  let cancelled=false;
+  restoreEnhancedAssets().then(entries=>{
+   if(cancelled||!entries.length)return;
+   setItems(current=>{
+    const saved=new Map(entries);
+    let changed=false;
+    const restored=current.map(item=>{
+     const data=saved.get(item.id);
+     if(item.type==='image'&&item.upscaled&&data&&(!item.src||item.srcDropped)){
+      changed=true;return {...item,src:data,srcDropped:false};
+     }
+     return item;
+    });
+    return changed?restored:current;
+   });
+  }).catch(error=>console.warn('Enhanced image restore skipped',error));
+  return()=>{cancelled=true;};
+ },[]);
  useEffect(()=>{safeSet('lawhati-print',JSON.stringify(print));},[print]);
  useEffect(()=>{safeSet('lawhati-background',bg);},[bg]);
  useEffect(()=>{safeSet('lawhati-primary-color',gold);},[gold]);
@@ -193,6 +231,9 @@ export default function App(){
  const saveEnhancedImage=async()=>{
   try{
    const {base64,mime,fileName,baseName}=getEnhancedData();
+   const uniqueSuffix=Date.now()+'-'+Math.random().toString(36).slice(2,8);
+   const uniqueFileName=fileName.replace(/(\\.[^.]+)$/,'-'+uniqueSuffix+'$1');
+   const uniqueBaseName=baseName+'-'+uniqueSuffix;
    if(Capacitor.isNativePlatform()){
     // Save directly into the app's public media directory. It is already an
     // existing directory, so no album lookup/creation race can block the save.
@@ -302,6 +343,7 @@ export default function App(){
    if(!outputCtx)throw new Error('Output canvas is unavailable');
    outputCtx.putImageData(new ImageData(result,width,height),0,0);
    const {data}=await encodeCanvas(outputCanvas);
+   await storeEnhancedAsset(active.id,data);
    update(active.id,{
     src:data,sourceWidth:width,sourceHeight:height,upscaled:true,
     localEnhanced:true,autoEnhanced:auto,enhancementMethod:auto?'real-esrgan-x4-wasm-auto':'real-esrgan-x4-wasm'
