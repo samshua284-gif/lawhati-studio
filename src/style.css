@@ -12,7 +12,7 @@
 .company-logo-preview{display:flex;align-items:center;gap:12px;padding:8px;margin:8px 0;background:#191718;border:1px solid #51452f;border-radius:8px}.company-logo-preview img{width:64px;height:64px;object-fit:contain;background:#fff;border-radius:6px;padding:4px}.company-logo-preview .text-btn{color:#e7c66d;background:transparent;border:0;cursor:pointer}
 
 /* Keep a lightweight activity cue visible while a WASM tile is being processed. */
-.enhance-paused{display:inline-flex;flex:0 0 14px;width:14px;height:14px;align-items:center;justify-content:center;color:#d6a84f}.enhance-spinner{display:inline-block;flex:0 0 14px;width:14px;height:14px;border:2px solid #d6a84f55;border-top-color:#d6a84f;border-radius:50%;animation:enhance-spin .8s linear infinite;will-change:transform}@keyframes enhance-spin{to{transform:rotate(360deg)}}
+.delete-element-btn{color:#ffb3a3!important;border-color:#7a3a2e!important;background:#3a211c!important;font-weight:800}.enhance-paused{display:inline-flex;flex:0 0 14px;width:14px;height:14px;align-items:center;justify-content:center;color:#d6a84f}.enhance-spinner{display:inline-block;flex:0 0 14px;width:14px;height:14px;border:2px solid #d6a84f55;border-top-color:#d6a84f;border-radius:50%;animation:enhance-spin .8s linear infinite;will-change:transform}@keyframes enhance-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.enhance-spinner{animation-duration:2s}}
 
 .notice-toast{position:fixed;z-index:20;top:calc(env(safe-area-inset-top,0px) + 12px);left:50%;transform:translateX(-50%);width:min(92vw,520px);margin:0;box-shadow:0 12px 36px #0009}

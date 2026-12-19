@@ -7,7 +7,7 @@
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node scripts/test-retouch-approval.mjs && node scripts/test-inpaint.mjs && node scripts/test-selected-image-preview.mjs && node scripts/test-print-resolution.mjs && node scripts/test-retouch-pan-spinner.mjs",
+    "test": "node scripts/test-retouch-approval.mjs && node scripts/test-inpaint.mjs && node scripts/test-selected-image-preview.mjs && node scripts/test-print-resolution.mjs && node scripts/test-retouch-pan-spinner.mjs && node scripts/test-delete-element.mjs",
     "configure:android": "node scripts/configure-android-release.mjs"
   },
   "dependencies": {
