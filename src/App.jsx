@@ -1,4 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
+import {Capacitor} from '@capacitor/core';
+import {Directory,Filesystem} from '@capacitor/filesystem';
+import {Share} from '@capacitor/share';
 import {Printer,ImagePlus,Type,Shapes,Layers,Download,Undo2,Redo2,Sparkles,Ruler,Palette,Check,Store,Shirt,Sticker,FileImage,Trash2,Copy,Plus,MoveUp,MoveDown,Save,MapPin,ExternalLink} from 'lucide-react';
 import DesignCanvas from './editor/DesignCanvas.jsx';
 import {enhancePixels,targetSize} from './editor/localEnhance.js';
@@ -174,22 +177,36 @@ export default function App(){
  const addShape=(shapeKind='rectangle')=>{const id='shape'+Date.now();const base={id,type:'shape',shapeKind,x:350,y:90,width:200,height:120,fill:gold,stroke:'#f5dfaa',strokeWidth:2,opacity:1};commit([...items,base]);setSelected(id);setTool('shapes');};
  const addImage=f=>{if(!f)return;const rd=new FileReader();rd.onload=()=>{const probe=new Image();probe.onload=()=>{const id='img'+Date.now();commit([...items,{id,type:'image',src:rd.result,x:300,y:60,width:280,height:180,sourceWidth:probe.naturalWidth,sourceHeight:probe.naturalHeight}]);setSelected(id);setTool('images')};probe.onerror=()=>setNotice('تعذر قراءة أبعاد الصورة؛ جرّب ملف صورة آخر.');probe.src=rd.result};rd.onerror=()=>setNotice('تعذر فتح ملف الصورة.');rd.readAsDataURL(f)};
  const upscaleSelectedImage=async()=>{if(!active||active.type!=='image'||!active.src){setNotice('اختر صورة من قائمة الطبقات أولاً.');return;}setEnhanceLoading(true);try{const image=await loadImage(active.src);const {width,height,capped}=targetSize(image.naturalWidth,image.naturalHeight,Number(upscaleFactor));const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(image,0,0,width,height);const {data}=await encodeCanvas(canvas);update(active.id,{src:data,sourceWidth:width,sourceHeight:height,upscaled:true,enhancementMethod:'local-resampling'});setNotice('تم تكبير الصورة محلياً إلى '+width.toLocaleString('en')+' × '+height.toLocaleString('en')+' بكسل.'+(capped?' خُفّض المقاس النهائي حتى لا تنفد ذاكرة الهاتف.':'')+' هذا تكبير فقط دون ضبط إضاءة أو حدّة؛ لم تُستعد تفاصيل غير موجودة في الأصل. يمكنك الآن حفظ النسخة الناتجة على جهازك.');}catch{setNotice('تعذر تكبير الصورة. جرّب صورة أصغر أو اختر صورة أخرى.');}finally{setEnhanceLoading(false);}};
- const saveEnhancedImage=()=>{
+ const saveEnhancedImage=async()=>{
   if(!active||active.type!=='image'||!active.src||!active.upscaled){setNotice('حسّن الصورة أولاً قبل حفظ النسخة المحسنة.');return;}
   try{
-   const match=active.src.match(/^data:([^;,]+)?(;base64)?,([\s\S]*)$/);
+   const match=active.src.match(/^data:([^;,]+)?(;base64)?,([\\s\\S]*)$/);
    if(!match)throw new Error('Unsupported image data');
-   const mime=match[1]||'image/png',binary=match[2]?atob(match[3]):decodeURIComponent(match[3]);
-   const bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
-   const fileName='lawhati-enhanced-'+(active.sourceWidth||'image')+'x'+(active.sourceHeight||'')+(mime==='image/jpeg'?'.jpg':'.png');
-   const blob=new Blob([bytes],{type:mime}),file=new File([blob],fileName,{type:mime});
-   if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
-    navigator.share({files:[file],title:'الصورة المحسّنة',text:'الصورة المحسّنة من لوحتي'}).then(()=>setNotice('اكتملت المشاركة. اختر الحفظ في الصور أو الملفات من قائمة Android إذا كان الخيار متاحاً.')).catch(error=>{if(error?.name!=='AbortError')setNotice('تعذرت المشاركة؛ جرّب المعاينة ثم اضغط مطولاً على الصورة للحفظ.');});
+   const mime=match[1]||'image/png';
+   if(!match[2])throw new Error('Expected base64 image data');
+   const fileName='lawhati-enhanced-'+(active.sourceWidth||'image')+'x'+(active.sourceHeight||'')+(mime==='image/jpeg'?'.jpg':mime==='image/webp'?'.webp':'.png');
+   if(Capacitor.isNativePlatform()){
+    const saved=await Filesystem.writeFile({path:fileName,data:match[3],directory:Directory.Cache,recursive:true});
+    if(!saved?.uri)throw new Error('Native file URI unavailable');
+    await Share.share({title:'الصورة المحسّنة',text:'الصورة المحسّنة من لوحتي',files:[saved.uri],dialogTitle:'حفظ أو مشاركة الصورة المحسّنة'});
+    setNotice('تم تجهيز الصورة وفتح قائمة المشاركة في Android. اختر تطبيق الصور أو الملفات أو Drive لحفظها.');
     return;
    }
-   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=fileName;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
-   setNotice('بدأ تنزيل الصورة. إذا لم يظهر التنزيل على Android، افتح المعاينة واضغط مطولاً على الصورة ثم اختر حفظ الصورة.');
-  }catch(error){console.error('Enhanced image export failed',error);setNotice('تعذر تجهيز ملف الصورة. افتح المعاينة واضغط مطولاً على الصورة ثم اختر حفظ الصورة.');}
+   const binary=atob(match[3]),bytes=new Uint8Array(binary.length);
+   for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+   const blob=new Blob([bytes],{type:mime}),file=new File([blob],fileName,{type:mime});
+   if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
+    await navigator.share({files:[file],title:'الصورة المحسّنة',text:'الصورة المحسّنة من لوحتي'});
+    setNotice('اكتملت المشاركة. اختر تطبيقاً لحفظ الصورة أو إرسالها.');
+    return;
+   }
+   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=fileName;a.style.display='none';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+   setNotice('بدأ تنزيل الصورة. إذا لم يظهر التنزيل، افتح المعاينة واضغط مطولاً على الصورة ثم اختر حفظ الصورة.');
+  }catch(error){
+   if(error?.name==='AbortError'||String(error?.message||'').toLowerCase().includes('cancel')){setNotice('أُلغيت المشاركة ولم يتم حفظ الملف.');return;}
+   console.error('Enhanced image export failed',error);
+   setNotice('تعذر حفظ أو مشاركة الصورة. حاول مرة أخرى، أو اضغط مطولاً على الصورة داخل المعاينة واختر حفظ الصورة.');
+  }
  };
  const loadImage=src=>new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;image.src=src;});
 
