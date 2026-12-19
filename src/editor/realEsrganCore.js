@@ -39,7 +39,11 @@ export async function upscaleRgbaWithSession(
         input[2 * inputPlane + p] = rgba[src + 2] / 255;
       }
     }
-    if (completed % 4 === 0 || completed === total - 1) onProgress(completed, total, 'processing');
+    // Report the tile about to run, then yield once so Android WebView can
+    // paint the status before the synchronous WASM inference begins.
+    onProgress(completed, total, 'processing');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await checkpoint();
     const tensor = new ort.Tensor('float32', input, [1, 3, TILE, TILE]);
     const result = await session.run({ [inputName]: tensor });
     // Pause/stop immediately after the active WASM inference returns, before copying its output.
@@ -70,7 +74,7 @@ export async function upscaleRgbaWithSession(
       }
     }
     completed++;
-    if (completed % 4 === 0 || completed === total) onProgress(completed, total);
+    onProgress(completed, total, 'completed');
     // Yield after every tile so Android WebView can paint progress and process pause/stop taps.
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
