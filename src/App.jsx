@@ -247,7 +247,7 @@ export default function App(){
   if(!active||active.type!=='image'||!active.src||enhanceLoading)return;
   enhanceControl.current={paused:false,cancelled:false};setEnhancePaused(false);
   setEnhanceLoading(true);setEnhanceProgress(0);setEnhanceStage('تجهيز الصورة وتهيئة محرك الذكاء الاصطناعي…');setEnhanceTiles({done:0,total:0});
-  let inputCanvas=null,outputCanvas=null,alphaCanvas=null;
+  let inputCanvas=null,outputCanvas=null;
   try{
    await new Promise(r=>setTimeout(r,30));
    const image=await loadImage(active.src);
@@ -264,23 +264,28 @@ export default function App(){
    setEnhanceStage('تشغيل نموذج Real-ESRGAN ومعالجة الصورة…');
    const result=await upscaleRgbaWithRealEsrgan(
     sourcePixels.data,workW,workH,width,height,modelUrl,
-    (done,total,phase)=>{setEnhanceTiles({done,total});setEnhanceProgress(Math.round(done/total*100));setEnhanceStage(phase==='processing'?'جارٍ تحسين الجزء '+(done+1)+' من '+total+'…':'اكتمل تحسين الجزء '+done+' من '+total);},
+    (done,total,phase)=>{setEnhanceTiles({done,total});setEnhanceProgress(Math.round(done/total*100));setEnhanceStage(phase==='processing'?'جارٍ تحسين الصورة؛ اكتمل '+done+' من '+total+' أجزاء…':'اكتمل تحسين '+done+' من '+total+' أجزاء');},
     enhanceControl.current
    );
    if(enhanceControl.current.cancelled){const cancelled=new Error('Enhancement cancelled');cancelled.name='AbortError';throw cancelled;}
    setEnhanceProgress(98);setEnhanceStage('إنهاء الألوان والشفافية وتجهيز الصورة…');
-   // Preserve transparency in source logos and PNG artwork.
-   alphaCanvas=document.createElement('canvas');alphaCanvas.width=width;alphaCanvas.height=height;
-   const alphaCtx=alphaCanvas.getContext('2d',{willReadFrequently:true});
-   if(!alphaCtx)throw new Error('Alpha canvas is unavailable');
-   alphaCtx.drawImage(image,0,0,width,height);
-   const alpha=alphaCtx.getImageData(0,0,width,height).data;
-   for(let i=3;i<result.length;i+=4)result[i]=alpha[i];
+   // Optional finishing pass remains asynchronous and yields to WebView.
    if(auto)await enhancePixels(result,width,height,{auto:true,tone:true,sharpen:0.2});
+   if(enhanceControl.current.cancelled){const cancelled=new Error('Enhancement cancelled');cancelled.name='AbortError';throw cancelled;}
    outputCanvas=document.createElement('canvas');outputCanvas.width=width;outputCanvas.height=height;
    const outputCtx=outputCanvas.getContext('2d');
    if(!outputCtx)throw new Error('Output canvas is unavailable');
-   outputCtx.putImageData(new ImageData(result,width,height),0,0);
+   // Prefer asynchronous bitmap upload; fall back for older Android WebViews.
+   if(typeof createImageBitmap==='function'){
+    try{
+     const bitmap=await createImageBitmap(new ImageData(result,width,height));
+     outputCtx.drawImage(bitmap,0,0);bitmap.close?.();
+    }catch{outputCtx.putImageData(new ImageData(result,width,height),0,0);}
+   }else outputCtx.putImageData(new ImageData(result,width,height),0,0);
+   // Preserve source transparency without reading and looping over a second full-size RGBA buffer.
+   outputCtx.globalCompositeOperation='destination-in';
+   outputCtx.drawImage(image,0,0,width,height);
+   outputCtx.globalCompositeOperation='source-over';
    const {data}=await encodeCanvas(outputCanvas);
    if(enhanceControl.current.cancelled){const cancelled=new Error('Enhancement cancelled');cancelled.name='AbortError';throw cancelled;}
    update(active.id,{
@@ -295,7 +300,7 @@ export default function App(){
   }finally{
    if(inputCanvas){inputCanvas.width=0;inputCanvas.height=0;}
    if(outputCanvas){outputCanvas.width=0;outputCanvas.height=0;}
-   if(alphaCanvas){alphaCanvas.width=0;alphaCanvas.height=0;}
+
    setEnhanceLoading(false);setEnhancePaused(false);enhanceControl.current={paused:false,cancelled:false};
    setEnhanceStage('');
   }
