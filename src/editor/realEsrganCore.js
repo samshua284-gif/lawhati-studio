@@ -53,7 +53,8 @@ export async function upscaleRgbaWithSession(
       }
     }
     completed++; onProgress(completed, total);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // Yield every four tiles: reduce scheduling overhead while keeping the UI responsive.
+    if (completed % 4 === 0 || completed === total) await new Promise((resolve) => setTimeout(resolve, 0));
   }
   return output;
 }
