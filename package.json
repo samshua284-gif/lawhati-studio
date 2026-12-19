@@ -16,7 +16,7 @@
     "react-konva": "^18.2.10",
     "@capacitor/core": "^6.2.0",
     "@capacitor/android": "^6.2.0",
-    "onnxruntime-web": "1.21.0"
+    "onnxruntime-web": "1.18.0"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",
