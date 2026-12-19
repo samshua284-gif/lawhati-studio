@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Stage, Layer, Rect, Text, Image as KImage, Transformer, Ellipse, RegularPolygon, Star, Line, Arrow } from 'react-konva';
 import { fitCanvas } from './canvasFit.js';
-import { dragCanvasScroll, clampImageWithinFrame } from './canvasPan.js';
+import { dragCanvasScroll, clampImageWithinFrame, dragBoundPosition, boundTransformBox } from './canvasPan.js';
 
 function useImage(src) {
   const [loaded,setLoaded]=useState({src:null,image:null});
@@ -17,38 +17,68 @@ function useImage(src) {
   },[src]);
   return loaded.src===src?loaded.image:null;
 }
-function VectorShape({item,onPick,onPatch}) {const common={id:item.id,x:item.x,y:item.y,width:item.width,height:item.height,fill:item.fill||'#e9b94f',fillLinearGradientColorStops:item.gradientStops||undefined,fillLinearGradientStartPoint:item.gradientStops?(item.gradientStart||[0,0]):undefined,fillLinearGradientEndPoint:item.gradientStops?(item.gradientEnd||[item.width,item.height]):undefined,stroke:item.stroke||undefined,strokeWidth:item.strokeWidth||0,shadowColor:item.shadowColor||'#000000',shadowBlur:item.shadowBlur||0,shadowOffsetX:0,shadowOffsetY:Math.round((item.shadowBlur||0)/2),shadowEnabled:(item.shadowBlur||0)>0,opacity:item.opacity??1,rotation:item.rotation||0,locked:!!item.locked,draggable:!item.locked,onClick:onPick,onTap:onPick,onDragEnd:e=>onPatch({x:e.target.x(),y:e.target.y()}),onTransformEnd:e=>{const n=e.target;onPatch({x:n.x(),y:n.y(),width:Math.max(8,n.width()*n.scaleX()),height:Math.max(8,n.height()*n.scaleY()),rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}};if(item.shapeKind==='ellipse')return <Ellipse {...common} radiusX={item.width/2} radiusY={item.height/2}/>;if(item.shapeKind==='triangle')return <RegularPolygon {...common} sides={3} radius={Math.min(item.width,item.height)/1.45}/>;if(item.shapeKind==='star')return <Star {...common} numPoints={5} innerRadius={Math.min(item.width,item.height)*.22} outerRadius={Math.min(item.width,item.height)*.48}/>;if(item.shapeKind==='line')return <Line {...common} points={[0,0,item.width,item.height]} fill="none"/>;if(item.shapeKind==='arrow')return <Arrow {...common} points={[0,0,item.width,item.height]} fill={item.fill||'#e9b94f'} pointerLength={14} pointerWidth={14}/>;return <Rect {...common} cornerRadius={item.radius||0}/>;}
-function Picture({item,selected,onPick,onPatch,canvasHeight=300}) {
+function VectorShape({item,onPick,onPatch,canDrag}) {const common={id:item.id,x:item.x,y:item.y,width:item.width,height:item.height,fill:item.fill||'#e9b94f',fillLinearGradientColorStops:item.gradientStops||undefined,fillLinearGradientStartPoint:item.gradientStops?(item.gradientStart||[0,0]):undefined,fillLinearGradientEndPoint:item.gradientStops?(item.gradientEnd||[item.width,item.height]):undefined,stroke:item.stroke||undefined,strokeWidth:item.strokeWidth||0,shadowColor:item.shadowColor||'#000000',shadowBlur:item.shadowBlur||0,shadowOffsetX:0,shadowOffsetY:Math.round((item.shadowBlur||0)/2),shadowEnabled:(item.shadowBlur||0)>0,opacity:item.opacity??1,rotation:item.rotation||0,locked:!!item.locked,draggable:canDrag&&!item.locked,onClick:onPick,onTap:onPick,onDragEnd:e=>onPatch({x:e.target.x(),y:e.target.y()}),onTransformEnd:e=>{const n=e.target;onPatch({x:n.x(),y:n.y(),width:Math.max(8,n.width()*n.scaleX()),height:Math.max(8,n.height()*n.scaleY()),rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}};if(item.shapeKind==='ellipse')return <Ellipse {...common} radiusX={item.width/2} radiusY={item.height/2}/>;if(item.shapeKind==='triangle')return <RegularPolygon {...common} sides={3} radius={Math.min(item.width,item.height)/1.45}/>;if(item.shapeKind==='star')return <Star {...common} numPoints={5} innerRadius={Math.min(item.width,item.height)*.22} outerRadius={Math.min(item.width,item.height)*.48}/>;if(item.shapeKind==='line')return <Line {...common} points={[0,0,item.width,item.height]} fill="none"/>;if(item.shapeKind==='arrow')return <Arrow {...common} points={[0,0,item.width,item.height]} fill={item.fill||'#e9b94f'} pointerLength={14} pointerWidth={14}/>;return <Rect {...common} cornerRadius={item.radius||0}/>;}
+function Picture({item,selected,onPick,onPatch,canvasHeight=300,scale=1,canDrag}) {
   const image=useImage(item.src);
-  // The image stops at the board frame edges while dragging (Hilal:
-  // «ضبط الصوره على ان لاتتحرك من بعد حواف الاطار»).
+  // Display position is clamped into the board frame, so even a design
+  // saved by an older version with the image outside the frame shows it
+  // back inside immediately (Hilal 0.2.12: «الصوره تخرج من حواف الإطار
+  // وتبتعد خارجا»).
+  const pos=clampImageWithinFrame(item.x,item.y,item.width,item.height,900,canvasHeight);
+  // Konva-native bound: applied before the position is set, in absolute
+  // stage pixels, so the image stops at every frame edge mid-drag and
+  // an oversized image slides only until its far edge meets the frame
+  // edge — no gap, no white strip.
+  const bound=absPos=>dragBoundPosition(absPos,scale,item.width,item.height,canvasHeight);
   const clampDrag=e=>{const n=e.target,p=clampImageWithinFrame(n.x(),n.y(),item.width,item.height,900,canvasHeight);n.x(p.x);n.y(p.y);};
-  return image?<KImage id={item.id} image={image} x={item.x} y={item.y} width={item.width} height={item.height} opacity={item.opacity??1} stroke={item.stroke||undefined} strokeWidth={item.strokeWidth||0} shadowColor={item.shadowColor||'#000000'} shadowBlur={item.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((item.shadowBlur||0)/2)} shadowEnabled={(item.shadowBlur||0)>0} rotation={item.rotation||0} locked={!!item.locked} draggable={!item.locked}
+  return image?<KImage id={item.id} image={image} x={pos.x} y={pos.y} width={item.width} height={item.height} opacity={item.opacity??1} stroke={item.stroke||undefined} strokeWidth={item.strokeWidth||0} shadowColor={item.shadowColor||'#000000'} shadowBlur={item.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((item.shadowBlur||0)/2)} shadowEnabled={(item.shadowBlur||0)>0} rotation={item.rotation||0} locked={!!item.locked} draggable={canDrag&&!item.locked} dragBoundFunc={bound}
     onClick={onPick} onTap={onPick} onDragMove={clampDrag} onDragEnd={e=>{clampDrag(e);onPatch({x:e.target.x(),y:e.target.y()});}}
-    onTransformEnd={e=>{const n=e.target;onPatch({x:n.x(),y:n.y(),width:Math.max(20,n.width()*n.scaleX()),height:Math.max(20,n.height()*n.scaleY()),rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}}/>:null;
+    onTransformEnd={e=>{const n=e.target,width=Math.max(20,n.width()*n.scaleX()),height=Math.max(20,n.height()*n.scaleY()),p=clampImageWithinFrame(n.x(),n.y(),width,height,900,canvasHeight);onPatch({x:p.x,y:p.y,width,height,rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}}/>:null;
 }
 export default function DesignCanvas({items,onCommit,selected,setSelected,background='#171411',canvasHeight=300}) {
- const stageRef=useRef(null),trRef=useRef(null),wrapRef=useRef(null),panRef=useRef(null),[frame,setFrame]=useState({w:900,h:520}),[zoom,setZoom]=useState(1);
+ const stageRef=useRef(null),trRef=useRef(null),wrapRef=useRef(null),panRef=useRef(null),[frame,setFrame]=useState({w:900,h:520}),[zoom,setZoom]=useState(1),[mode,setMode]=useState('move');
  useEffect(()=>{window.__lawhatiStage=stageRef.current;return()=>{if(window.__lawhatiStage===stageRef.current)delete window.__lawhatiStage};},[]);
  useEffect(()=>{const resize=()=>setFrame({w:Math.max(280,Math.min(900,window.innerWidth<700?window.innerWidth-78:window.innerWidth-470)),h:Math.max(260,Math.min(660,window.innerHeight*.55))});resize();window.addEventListener('resize',resize);return()=>window.removeEventListener('resize',resize);},[]);
  useEffect(()=>{setZoom(1);},[canvasHeight]);
- useEffect(()=>{const stage=stageRef.current;if(!stage||!trRef.current)return;const node=stage.findOne('#'+selected);trRef.current.nodes(node&&!node.attrs.locked?[node]:[]);trRef.current.getLayer()?.batchDraw();},[selected,items]);
+ // Two clearly separated gestures (0.2.13). Hilal, zoomed in, dragged to
+ // reach the bottom of the frame and the image element itself was
+ // dragged down with him, so the remaining bottom never appeared:
+ // «عند تريد ان تصل الى أسفل الإطار الصوره تتحرك معك للاسفل ولا ترى
+ // الجزء السفلي الباقي». Zooming in therefore switches to view-pan
+ // mode («تحريك العرض»): dragging anywhere — including on the image —
+ // moves the viewport over the enlarged board and reveals the rest,
+ // while every element stays exactly where it is inside the board.
+ // «تحريك العنصر» is the explicit other mode for moving/resizing an
+ // element, bounded at the frame edges. Back at 100% the whole board
+ // is visible, so element-move is the mode again.
+ useEffect(()=>{setMode(zoom>1?'pan':'move');},[zoom]);
+ const panMode=mode==='pan'&&zoom>1;
+ useEffect(()=>{const stage=stageRef.current;if(!stage||!trRef.current)return;const node=panMode?null:stage.findOne('#'+selected);trRef.current.nodes(node&&!node.attrs.locked?[node]:[]);trRef.current.getLayer()?.batchDraw();},[selected,items,panMode]);
  // Fit the whole board inside the preview frame in both directions
  // (0.2.11): a vertical board used to scale to screen width and stretch
  // far beyond the screen. Zoom enlarges from that fitted size.
  const fit=fitCanvas(frame.w,frame.h,canvasHeight), scale=fit.scale*zoom;
- const patch=(id,p)=>{const next=items.map(x=>x.id===id?{...x,...p}:x);if(next.some((x,i)=>JSON.stringify(x)!==JSON.stringify(items[i])))onCommit(next);};
- // Grab-pan (0.2.12): dragging the board frame/background at zoom>1 moves
- // the board WITH the finger (native scrolling moved it against the
- // finger — Hilal: drag down, image went up). Dragging an element still
- // moves that element via Konva; only a press on the stage itself pans.
+ const patch=(id,p)=>{const next=items.map(x=>{if(x.id!==id)return x;const merged={...x,...p};if(merged.type==='image'){const c=clampImageWithinFrame(merged.x,merged.y,merged.width,merged.height,900,canvasHeight);merged.x=c.x;merged.y=c.y;}return merged;});if(next.some((x,i)=>JSON.stringify(x)!==JSON.stringify(items[i])))onCommit(next);};
+ // Grab-pan the viewport: dragging moves the board WITH the finger
+ // (native scrolling moved it against the finger), clamped at the
+ // frame edges so over-drag stops exactly at the edge and the bottom
+ // of the board can be reached and seen whole. In pan mode the press
+ // may land on any element — elements are not draggable then, so the
+ // image cannot be pulled out of place while revealing the rest.
  const evtPoint=e=>{const t=e.evt?.touches?.[0]||e.evt?.changedTouches?.[0];return t?{x:t.clientX,y:t.clientY}:{x:e.evt?.clientX??0,y:e.evt?.clientY??0};};
- const startPan=e=>{if(e.target!==e.target.getStage())return;if(zoom<=1){setSelected(null);return;}const p=evtPoint(e),w=wrapRef.current;panRef.current={startX:p.x,startY:p.y,left:w?w.scrollLeft:0,top:w?w.scrollTop:0,moved:false};};
+ const startPan=e=>{const onStage=e.target===e.target.getStage();if(!panMode){if(onStage)setSelected(null);return;}const p=evtPoint(e),w=wrapRef.current;panRef.current={startX:p.x,startY:p.y,left:w?w.scrollLeft:0,top:w?w.scrollTop:0,moved:false,onStage};};
  const movePan=e=>{const pan=panRef.current,w=wrapRef.current;if(!pan||!w)return;const dx=e.clientX-pan.startX,dy=e.clientY-pan.startY;if(Math.abs(dx)+Math.abs(dy)>4)pan.moved=true;const next=dragCanvasScroll(pan,dx,dy,{maxLeft:w.scrollWidth-w.clientWidth,maxTop:w.scrollHeight-w.clientHeight,rtl:getComputedStyle(w).direction==='rtl'});w.scrollLeft=next.left;w.scrollTop=next.top;};
- const endPan=()=>{const pan=panRef.current;panRef.current=null;if(pan&&!pan.moved)setSelected(null);};
- return <div><div style={{display:'flex',justifyContent:'center',alignItems:'center',gap:12,marginBottom:8}}><button type="button" className="secondary" aria-label="تصغير اللوحة" disabled={zoom<=1} onClick={()=>setZoom(z=>Math.max(1,Math.round((z-.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>−</button><b style={{minWidth:52,textAlign:'center',fontSize:12}}>{Math.round(zoom*100)}٪</b><button type="button" className="secondary" aria-label="تكبير اللوحة" disabled={zoom>=4} onClick={()=>setZoom(z=>Math.min(4,Math.round((z+.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>+</button></div><div ref={wrapRef} className="konva-wrap" onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} style={{overflow:'auto',justifyContent:zoom>1?'flex-start':'center',maxHeight:frame.h+16,touchAction:zoom>1?'none':'auto',cursor:zoom>1?'grab':'default'}}><Stage ref={stageRef} width={Math.round(900*scale)} height={Math.round(canvasHeight*scale)} scaleX={scale} scaleY={scale} onMouseDown={startPan} onTouchStart={startPan}>
- <Layer><Rect width={900} height={canvasHeight} fill={background} listening={false}/><Rect x={10} y={10} width={880} height={canvasHeight-20} stroke="#e9b94f" strokeWidth={5} cornerRadius={15} listening={false}/>
- {items.filter(it=>!it.hidden).map(it=>it.type==='image'?<Picture key={it.id} item={it} selected={selected===it.id} canvasHeight={canvasHeight} onPick={()=>setSelected(it.id)} onPatch={p=>patch(it.id,p)}/>:it.type==='shape'?<VectorShape key={it.id} item={it} onPick={()=>setSelected(it.id)} onPatch={p=>patch(it.id,p)}/>:<Text key={it.id} id={it.id} x={it.x} y={it.y} width={it.width} text={it.text} fontSize={it.fontSize} fontFamily={it.fontFamily||'Tahoma'} fontStyle={it.bold?'bold':'normal'} lineHeight={it.lineHeight||1.2} letterSpacing={it.letterSpacing||0} fill={it.fill} opacity={it.opacity??1} stroke={it.stroke||undefined} strokeWidth={it.strokeWidth||0} shadowColor={it.shadowColor||'#000000'} shadowBlur={it.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((it.shadowBlur||0)/2)} shadowEnabled={(it.shadowBlur||0)>0} rotation={it.rotation||0} locked={!!it.locked} align={it.align||'center'} draggable={!it.locked} onClick={()=>setSelected(it.id)} onTap={()=>setSelected(it.id)} onDragEnd={e=>patch(it.id,{x:e.target.x(),y:e.target.y()})} onTransformEnd={e=>{const n=e.target;patch(it.id,{x:n.x(),y:n.y(),width:Math.max(50,n.width()*n.scaleX()),fontSize:Math.max(12,n.fontSize()*n.scaleY()),rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}}/>)}
- <Transformer ref={trRef} rotateEnabled borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill="#171411"/>
+ const endPan=()=>{const pan=panRef.current;panRef.current=null;if(pan&&!pan.moved&&pan.onStage)setSelected(null);};
+ const modeBtn=(value,label,disabled)=><button type="button" className="secondary" aria-pressed={mode===value} disabled={disabled} onClick={()=>setMode(value)} style={{minWidth:44,fontSize:12,lineHeight:1.4,padding:'6px 10px',...(mode===value?{background:'#e9b94f',color:'#171411',fontWeight:'bold'}:{})}}>{label}</button>;
+ return <div><div style={{display:'flex',justifyContent:'center',alignItems:'center',gap:12,marginBottom:8,flexWrap:'wrap'}}><button type="button" className="secondary" aria-label="تصغير اللوحة" disabled={zoom<=1} onClick={()=>setZoom(z=>Math.max(1,Math.round((z-.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>−</button><b style={{minWidth:52,textAlign:'center',fontSize:12}}>{Math.round(zoom*100)}٪</b><button type="button" className="secondary" aria-label="تكبير اللوحة" disabled={zoom>=4} onClick={()=>setZoom(z=>Math.min(4,Math.round((z+.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>+</button>{modeBtn('pan','تحريك العرض',zoom<=1)}{modeBtn('move','تحريك العنصر',false)}</div><div ref={wrapRef} className="konva-wrap" onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} style={{overflow:'auto',justifyContent:zoom>1?'flex-start':'center',maxHeight:frame.h+16,touchAction:zoom>1?'none':'auto',cursor:panMode?'grab':'default'}}><Stage ref={stageRef} width={Math.round(900*scale)} height={Math.round(canvasHeight*scale)} scaleX={scale} scaleY={scale} onMouseDown={startPan} onTouchStart={startPan}>
+ {/* Items are clipped to the board frame: nothing renders outside it,
+     whatever a stored position says. The gold frame lives on the layer
+     above the items, so a moving image can never cover/hide it
+     (Hilal: «الصوره تتحرك والاطار يختفي»). */}
+ <Layer clipX={0} clipY={0} clipWidth={900} clipHeight={canvasHeight}><Rect width={900} height={canvasHeight} fill={background} listening={false}/>
+ {items.filter(it=>!it.hidden).map(it=>it.type==='image'?<Picture key={it.id} item={it} selected={selected===it.id} canvasHeight={canvasHeight} scale={scale} canDrag={!panMode} onPick={()=>setSelected(it.id)} onPatch={p=>patch(it.id,p)}/>:it.type==='shape'?<VectorShape key={it.id} item={it} canDrag={!panMode} onPick={()=>setSelected(it.id)} onPatch={p=>patch(it.id,p)}/>:<Text key={it.id} id={it.id} x={it.x} y={it.y} width={it.width} text={it.text} fontSize={it.fontSize} fontFamily={it.fontFamily||'Tahoma'} fontStyle={it.bold?'bold':'normal'} lineHeight={it.lineHeight||1.2} letterSpacing={it.letterSpacing||0} fill={it.fill} opacity={it.opacity??1} stroke={it.stroke||undefined} strokeWidth={it.strokeWidth||0} shadowColor={it.shadowColor||'#000000'} shadowBlur={it.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((it.shadowBlur||0)/2)} shadowEnabled={(it.shadowBlur||0)>0} rotation={it.rotation||0} locked={!!it.locked} align={it.align||'center'} draggable={!panMode&&!it.locked} onClick={()=>setSelected(it.id)} onTap={()=>setSelected(it.id)} onDragEnd={e=>patch(it.id,{x:e.target.x(),y:e.target.y()})} onTransformEnd={e=>{const n=e.target;patch(it.id,{x:n.x(),y:n.y(),width:Math.max(50,n.width()*n.scaleX()),fontSize:Math.max(12,n.fontSize()*n.scaleY()),rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}}/>)}
+ </Layer>
+ <Layer><Rect x={10} y={10} width={880} height={canvasHeight-20} stroke="#e9b94f" strokeWidth={5} cornerRadius={15} listening={false}/>
+ <Transformer ref={trRef} rotateEnabled borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill="#171411" boundBoxFunc={(oldBox,newBox)=>boundTransformBox(oldBox,newBox,scale,canvasHeight)}/>
  </Layer></Stage></div></div>;
 }

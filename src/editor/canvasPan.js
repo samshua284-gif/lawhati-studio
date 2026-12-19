@@ -46,3 +46,49 @@ export function clampImageWithinFrame(x, y, width, height, frameWidth, frameHeig
     y: clampAxis(y, height, frameHeight),
   };
 }
+
+// 0.2.13 field failure of the 0.2.12 clamp: Hilal at 125% zoom tried to
+// reach the bottom of the frame — «عند تريد ان تصل الى أسفل الإطار الصوره
+// تتحرك معك للاسفل ولا ترى الجزء السفلي الباقي». The zoomed board is
+// mostly covered by the image element itself, so his drag grabbed the
+// ELEMENT and dragged it out of the frame instead of panning the view;
+// the onDragMove clamp also fought Konva's drag offset, and the
+// transformer anchors had no bound at all. The fix separates the two
+// gestures (view-pan mode vs element-move mode in DesignCanvas) and
+// bounds every element path with Konva's own hooks:
+// - dragBoundFunc receives/returns ABSOLUTE stage pixels, so convert
+//   through the stage scale, clamp in logical board coordinates, and
+//   convert back. Konva applies it before setting the position, so the
+//   image can never be drawn outside the frame mid-drag.
+// - boundBoxFunc receives the transformer's new box in absolute pixels;
+//   clamp its position the same way so resizing cannot push the image
+//   out or leave a white gap.
+export function dragBoundPosition(pos, scale, width, height, canvasHeight) {
+  const s = Number(scale) > 0 ? Number(scale) : 1;
+  const p = clampImageWithinFrame(pos.x / s, pos.y / s, width, height, 900, canvasHeight);
+  return { x: p.x * s, y: p.y * s };
+}
+
+export function boundTransformBox(oldBox, newBox, scale, canvasHeight) {
+  const s = Number(scale) > 0 ? Number(scale) : 1;
+  const p = clampImageWithinFrame(
+    newBox.x / s, newBox.y / s,
+    Math.abs(newBox.width) / s, Math.abs(newBox.height) / s,
+    900, canvasHeight,
+  );
+  return { ...newBox, x: p.x * s, y: p.y * s };
+}
+
+// Clamp a stored image item (any commit path: drag, transform, align,
+// keyboard, import, orientation) so its saved position can never sit
+// outside the frame leaving a gap. Oversized images slide only until
+// their far edge meets the frame edge (cover, no white strip).
+export function clampImageItem(item, canvasHeight) {
+  if (!item || item.type !== 'image') return item;
+  const p = clampImageWithinFrame(
+    Number(item.x) || 0, Number(item.y) || 0,
+    Number(item.width) || 0, Number(item.height) || 0,
+    900, canvasHeight,
+  );
+  return p.x === item.x && p.y === item.y ? item : { ...item, x: p.x, y: p.y };
+}

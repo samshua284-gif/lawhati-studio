@@ -7,7 +7,8 @@
 // scrollTop by dy (board moves down by dy), and likewise horizontally.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { dragCanvasScroll, clampImageWithinFrame } from '../src/editor/canvasPan.js';
+import { dragCanvasScroll, clampImageWithinFrame, dragBoundPosition, boundTransformBox, clampImageItem } from '../src/editor/canvasPan.js';
+import { fitCanvas } from '../src/editor/canvasFit.js';
 import { dragRetouchPan } from '../src/editor/retouchPan.js';
 
 const root = new URL('..', import.meta.url).pathname;
@@ -37,7 +38,7 @@ assert.deepEqual(dragCanvasScroll({ left: -170, top: 210 }, -drag, 0), { left: -
 // Wiring: pan only from a press on the stage itself (elements still drag
 // via Konva), native touch scrolling disabled while zoomed so it cannot
 // fight/invert the grab, and the helper drives the scroll assignment.
-assert.match(canvas, /if\(e\.target!==e\.target\.getStage\(\)\)return;/, 'pan starts only on board background/frame');
+assert.match(canvas, /if\(!panMode\)\{if\(onStage\)setSelected\(null\);return;\}/, 'outside pan mode a stage press only deselects');
 assert.match(canvas, /touchAction:zoom>1\?'none':'auto'/, 'native scroll off while zoomed');
 assert.match(canvas, /const next=dragCanvasScroll\(pan,dx,dy,\{maxLeft:w\.scrollWidth-w\.clientWidth,maxTop:w\.scrollHeight-w\.clientHeight,rtl:getComputedStyle\(w\)\.direction==='rtl'\}\);w\.scrollLeft=next\.left;w\.scrollTop=next\.top;/, 'scroll follows grab helper with frame-edge bounds');
 assert.match(canvas, /onDragMove=\{clampDrag\}/, 'image drag is clamped at frame edges while moving');
@@ -78,5 +79,89 @@ assert.deepEqual(dragRetouchPan({ x: 0, y: 0 }, 0, 60, content, viewport), { x: 
 assert.deepEqual(dragRetouchPan({ x: 0, y: 0 }, 0, -60, content, viewport), { x: 0, y: -60 }, 'retouch drag up follows up');
 assert.deepEqual(dragRetouchPan({ x: 0, y: 0 }, 60, 0, content, viewport), { x: 60, y: 0 }, 'retouch drag right follows right');
 assert.deepEqual(dragRetouchPan({ x: 0, y: 0 }, -60, 0, content, viewport), { x: -60, y: 0 }, 'retouch drag left follows left');
+
+
+// --- 0.2.13 real path: zoom in, drag to reach the bottom ---
+// Hilal at 125%: «عند تريد ان تصل الى أسفل الإطار الصوره تتحرك معك
+// للاسفل ولا ترى الجزء السفلي الباقي» — his drag grabbed the image
+// element (it covers the zoomed board) and pulled it out of the frame
+// instead of panning the viewport. Reproduce his path on a vertical
+// 100x300 board (logical 900x2700) fitted into a 342x456 phone frame,
+// at 125% and 200%: repeated upward grab-drags (board follows finger)
+// must reveal the remaining bottom until the board's bottom edge is
+// exactly visible, while the image item never moves inside the board.
+const app = readFileSync(`${root}src/App.jsx`, 'utf8');
+for (const zoom of [1.25, 2]) {
+  const fit = fitCanvas(342, 456, 2700);
+  const stageH = Math.round(2700 * fit.scale * zoom);
+  const clientH = 456, maxTop = stageH - clientH;
+  assert.ok(maxTop > 0, `zoom ${zoom}: board overflows, bottom initially hidden`);
+  const item = { id: 'img', type: 'image', x: 0, y: 0, width: 900, height: 2700 };
+  let scroll = { left: 0, top: 0 };
+  for (let i = 0; i < 40 && scroll.top < maxTop; i++) {
+    // One grab-drag: finger moves up 60px from press point.
+    scroll = dragCanvasScroll(scroll, 0, -60, { maxLeft: 0, maxTop, rtl: true });
+  }
+  assert.equal(scroll.top, maxTop, `zoom ${zoom}: pan reaches the bottom edge`);
+  assert.equal(scroll.top + clientH, stageH, `zoom ${zoom}: bottom of board fully visible, no gap beyond`);
+  assert.deepEqual(clampImageItem(item, 2700), item, `zoom ${zoom}: image item unmoved inside board while panning`);
+  // Over-drag further: stops exactly at the edge, board not lost.
+  assert.equal(dragCanvasScroll(scroll, 0, -9999, { maxLeft: 0, maxTop, rtl: true }).top, maxTop, `zoom ${zoom}: over-drag stops at bottom edge`);
+}
+// Horizontal 300x100 board (logical 900x300) at 125%/200%: same sideways.
+for (const zoom of [1.25, 2]) {
+  const fit = fitCanvas(342, 456, 300);
+  const stageW = Math.round(900 * fit.scale * zoom);
+  const maxLeft = stageW - 342;
+  assert.ok(maxLeft > 0, `horizontal zoom ${zoom}: board overflows sideways`);
+  let scroll = { left: 0, top: 0 };
+  for (let i = 0; i < 40 && scroll.left > -maxLeft; i++) {
+    scroll = dragCanvasScroll(scroll, 60, 0, { maxLeft, maxTop: 0, rtl: true }); // RTL: board starts at right, grab-drag right reveals the hidden left part
+  }
+  assert.equal(scroll.left, -maxLeft, `horizontal zoom ${zoom}: pan reaches far edge`);
+}
+
+// --- Element-move mode: strong drags of the image itself ---
+// Konva dragBoundFunc works in absolute stage pixels. Large portrait
+// image 900x1200 on the 300x100 board (900x300), dragged hard in all
+// four directions at 125% and 200%: never leaves a gap, never exits.
+for (const zoom of [1.25, 2]) {
+  const scale = fitCanvas(342, 456, 300).scale * zoom;
+  const down = dragBoundPosition({ x: 0, y: 99999 }, scale, 900, 1200, 300);
+  assert.equal(down.y, 0, `zoom ${zoom}: drag down hard, image top stays at frame top (no white strip)`);
+  const up = dragBoundPosition({ x: 0, y: -99999 }, scale, 900, 1200, 300);
+  assert.equal(Math.round(up.y / scale), -900, `zoom ${zoom}: drag up hard, image bottom meets frame bottom`);
+  assert.equal(down.x, 0, `zoom ${zoom}: full-width image cannot slide sideways`);
+  const small = dragBoundPosition({ x: 99999, y: 99999 }, scale, 280, 180, 300);
+  assert.deepEqual({ x: Math.round(small.x / scale), y: Math.round(small.y / scale) }, { x: 620, y: 120 }, `zoom ${zoom}: small image stops at right/bottom edges`);
+  const smallNeg = dragBoundPosition({ x: -99999, y: -99999 }, scale, 280, 180, 300);
+  assert.deepEqual(smallNeg, { x: 0, y: 0 }, `zoom ${zoom}: small image stops at left/top edges`);
+}
+// Transformer resize cannot push the box out or leave a gap either.
+{
+  const scale = fitCanvas(342, 456, 300).scale * 1.25;
+  const box = boundTransformBox({}, { x: 0, y: 99999, width: 900 * scale, height: 1200 * scale, rotation: 0 }, scale, 300);
+  assert.equal(box.y, 0, 'transform: oversized image box cannot drop below frame top');
+  const box2 = boundTransformBox({}, { x: 99999, y: 99999, width: 280 * scale, height: 180 * scale, rotation: 0 }, scale, 300);
+  assert.deepEqual({ x: Math.round(box2.x / scale), y: Math.round(box2.y / scale) }, { x: 620, y: 120 }, 'transform: box stops at right/bottom edges');
+}
+// A design saved by 0.2.12 with the image below the frame is clamped
+// back inside on every commit path.
+assert.deepEqual(clampImageItem({ type: 'image', x: 0, y: 300, width: 900, height: 1200 }, 300).y, 0, 'saved outside image clamped back inside');
+assert.deepEqual(clampImageItem({ type: 'text', x: 0, y: 9999 }, 300).y, 9999, 'text items untouched by image clamp');
+
+// --- Wiring: modes separated, clip, frame on top ---
+assert.match(canvas, /تحريك العرض/, 'view-pan mode button labelled');
+assert.match(canvas, /تحريك العنصر/, 'element-move mode button labelled');
+assert.match(canvas, /useEffect\(\(\)=>\{setMode\(zoom>1\?'pan':'move'\);\},\[zoom\]\);/, 'zooming in switches to view-pan, 100% back to element-move');
+assert.match(canvas, /canDrag=\{!panMode\}/, 'elements not draggable in pan mode (image cannot be pulled out)');
+assert.match(canvas, /draggable=\{!panMode&&!it\.locked\}/, 'text not draggable in pan mode');
+assert.match(canvas, /const node=panMode\?null:stage\.findOne/, 'transformer hidden in pan mode');
+assert.match(canvas, /clipX=\{0\} clipY=\{0\} clipWidth=\{900\} clipHeight=\{canvasHeight\}/, 'items clipped to board frame');
+assert.ok(canvas.indexOf('clipWidth={900}') < canvas.indexOf('stroke="#e9b94f" strokeWidth={5}'), 'gold frame drawn after (above) items, never hidden behind image');
+assert.match(canvas, /dragBoundFunc=\{bound\}/, 'image drag bounded by Konva dragBoundFunc');
+assert.match(canvas, /boundBoxFunc=\{\(oldBox,newBox\)=>boundTransformBox\(oldBox,newBox,scale,canvasHeight\)\}/, 'transformer box bounded at frame edges');
+assert.match(app, /setItems\(clampImages\(next,h\)\)/, 'every commit clamps stored image positions');
+assert.match(app, /setItems\(clampImages\(next\)\)/, 'property updates clamp stored image positions');
 
 console.log('canvas grab-pan direction tests passed');
