@@ -82,7 +82,7 @@ assert.match(
   const retouch = readFileSync(join(root, 'src/editor/RetouchEditor.jsx'), 'utf8');
   assert.match(retouch, /\{compare&&<div className="retouch-compare">/,
     'compare view should render alongside, not instead of, the canvas stage');
-  assert.match(retouch, /<div className="retouch-stage" style=\{compare\?\{display:'none'\}:undefined\}>/,
+  assert.match(retouch, /<div ref=\{stageRef\} className="retouch-stage" style=\{compare\?\{display:'none'\}:\{height:/,
     'canvas stage must stay mounted and only be hidden during compare');
   assert.doesNotMatch(retouch, /compare\?<div className="retouch-compare">/,
     'canvas stage must not be in a ternary that unmounts it');

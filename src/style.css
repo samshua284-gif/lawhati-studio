@@ -12,7 +12,7 @@
 .company-logo-preview{display:flex;align-items:center;gap:12px;padding:8px;margin:8px 0;background:#191718;border:1px solid #51452f;border-radius:8px}.company-logo-preview img{width:64px;height:64px;object-fit:contain;background:#fff;border-radius:6px;padding:4px}.company-logo-preview .text-btn{color:#e7c66d;background:transparent;border:0;cursor:pointer}
 
 /* Keep a lightweight activity cue visible while a WASM tile is being processed. */
-.enhance-spinner{display:inline-block;flex:0 0 14px;width:14px;height:14px;border:2px solid #d6a84f55;border-top-color:#d6a84f;border-radius:50%;animation:enhance-spin .8s linear infinite;will-change:transform}@keyframes enhance-spin{to{transform:rotate(360deg)}}
+.enhance-paused{display:inline-flex;flex:0 0 14px;width:14px;height:14px;align-items:center;justify-content:center;color:#d6a84f}.enhance-spinner{display:inline-block;flex:0 0 14px;width:14px;height:14px;border:2px solid #d6a84f55;border-top-color:#d6a84f;border-radius:50%;animation:enhance-spin .8s linear infinite;will-change:transform}@keyframes enhance-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.enhance-spinner{animation-duration:2s}}
 
 .notice-toast{position:fixed;z-index:20;top:calc(env(safe-area-inset-top,0px) + 12px);left:50%;transform:translateX(-50%);width:min(92vw,520px);margin:0;box-shadow:0 12px 36px #0009}
@@ -24,8 +24,8 @@
 .retouch-toolbar input[type=range]{flex:1;min-width:90px;accent-color:#d5a747}
 .retouch-toolbar button,.retouch-actions button{display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .retouch-toolbar button{background:#302a20;border:1px solid #65502d;color:#f1d28b;border-radius:7px;padding:7px}
-.retouch-stage{width:100%;max-height:52vh;overflow:auto;display:flex;align-items:flex-start;justify-content:center;background:#100f10;border-radius:10px;padding:8px}
-.retouch-canvas-stack{position:relative;flex:0 0 auto;line-height:0}
+.retouch-stage{position:relative;width:100%;max-height:52vh;overflow:hidden;background:#100f10;border-radius:10px}
+.retouch-canvas-stack{position:absolute;left:50%;top:50%;line-height:0}.retouch-mode-btn[aria-pressed="true"]{background:#d5a747;border-color:#d5a747;color:#21170a;font-weight:800}.retouch-mode-hint{color:#cbbd9d;font-size:11px;line-height:1.7;margin:0}
 .retouch-canvas-stack canvas{position:absolute;inset:0;display:block;max-width:none}
 .retouch-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;background:#100f10;padding:9px;border-radius:10px;max-height:52vh;overflow:auto}
 .retouch-compare>div{display:grid;align-content:start;gap:6px;min-width:0;color:#e8d8b8;font-size:11px}
