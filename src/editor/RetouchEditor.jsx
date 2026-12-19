@@ -75,7 +75,8 @@ function inpaint(imageData,mask,width,height){
    const xx=x+dx,yy=y+dy;
    if(xx>=0&&yy>=0&&xx<width&&yy<height&&mask[yy*width+xx])distance=Math.min(distance,Math.hypot(dx,dy));
   }
-  const blend=mask[p]?1:Math.max(0,Math.min(1,(3-distance)/2));
+  const t=Math.max(0,Math.min(1,(2.5-distance)/2));
+  const blend=mask[p]?1:t*t*(3-2*t);
   for(let ch=0;ch<3;ch++)output[k+ch]=Math.round(source[k+ch]*(1-blend)+values[k+ch]*blend);
  }
  return new ImageData(output,width,height);
