@@ -264,7 +264,7 @@ export default function App(){
    setEnhanceStage('تشغيل نموذج Real-ESRGAN ومعالجة الصورة…');
    const result=await upscaleRgbaWithRealEsrgan(
     sourcePixels.data,workW,workH,width,height,modelUrl,
-    (done,total)=>{setEnhanceTiles({done,total});setEnhanceProgress(Math.round(done/total*100));setEnhanceStage('تحسين تفاصيل الصورة: الجزء '+done+' من '+total);},
+    (done,total,phase)=>{setEnhanceTiles({done,total});setEnhanceProgress(Math.round(done/total*100));setEnhanceStage(phase==='processing'?'جارٍ تحسين الجزء '+(done+1)+' من '+total+'…':'اكتمل تحسين الجزء '+done+' من '+total);},
     enhanceControl.current
    );
    if(enhanceControl.current.cancelled){const cancelled=new Error('Enhancement cancelled');cancelled.name='AbortError';throw cancelled;}
