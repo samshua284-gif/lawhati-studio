@@ -6,6 +6,7 @@ import {Share} from '@capacitor/share';
 import {Printer,ImagePlus,Type,Shapes,Layers,Download,Undo2,Redo2,Sparkles,Ruler,Palette,Check,Store,Shirt,Sticker,FileImage,Trash2,Copy,Plus,MoveUp,MoveDown,Save,MapPin,ExternalLink,Share2} from 'lucide-react';
 import DesignCanvas from './editor/DesignCanvas.jsx';
 const PublicMedia=registerPlugin('PublicMedia');
+const EnhancementWakeLock=registerPlugin('EnhancementWakeLock');
 import {enhancePixels,targetSize} from './editor/localEnhance.js';
 import {upscaleRgbaWithRealEsrgan} from './editor/realEsrgan.js';
 const CATS=[{id:'sign',label:'لافتات ولوحات',icon:Store,material:'Flex',w:300,h:100,finish:'Satin',dpi:300},{id:'banner',label:'بنرات وإعلانات',icon:FileImage,material:'Flex',w:300,h:100,finish:'Matte',dpi:150},{id:'fabric',label:'أقمشة وملابس',icon:Shirt,material:'Polyester',w:100,h:100,finish:'حسب الخامة',dpi:150},{id:'sticker',label:'استيكر وملصقات',icon:Sticker,material:'Vinyl',w:100,h:50,finish:'Glossy',dpi:300},{id:'paper',label:'مطبوعات ورقية',icon:Printer,material:'Paper',w:21,h:29.7,finish:'Matte',dpi:300}];
@@ -292,8 +293,12 @@ export default function App(){
   if(!active||active.type!=='image'||!active.src||enhanceLoading)return;
   enhanceControl.current={paused:false,cancelled:false};setEnhancePaused(false);
   setEnhanceLoading(true);setEnhanceProgress(0);setEnhanceStage('تجهيز الصورة وتهيئة محرك الذكاء الاصطناعي…');setEnhanceTiles({done:0,total:0});
-  let inputCanvas=null,outputCanvas=null,alphaCanvas=null;
+  let inputCanvas=null,outputCanvas=null,alphaCanvas=null,wakeLockHeld=false;
   try{
+   if(Capacitor.isNativePlatform()){
+    try{await EnhancementWakeLock.acquire();wakeLockHeld=true;}
+    catch(wakeError){console.warn('Could not acquire Android enhancement wake lock',wakeError);}
+   }
    await new Promise(r=>setTimeout(r,30));
    const image=await loadImage(active.src);
    const srcW=image.naturalWidth,srcH=image.naturalHeight;
@@ -348,6 +353,7 @@ export default function App(){
    if(inputCanvas){inputCanvas.width=0;inputCanvas.height=0;}
    if(outputCanvas){outputCanvas.width=0;outputCanvas.height=0;}
    if(alphaCanvas){alphaCanvas.width=0;alphaCanvas.height=0;}
+   if(wakeLockHeld){try{await EnhancementWakeLock.release();}catch(wakeError){console.warn('Could not release Android enhancement wake lock',wakeError);}}
 
    setEnhanceLoading(false);setEnhancePaused(false);enhanceControl.current={paused:false,cancelled:false};
    setEnhanceStage('');
