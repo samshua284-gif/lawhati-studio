@@ -14,7 +14,7 @@ import {upscaleRgbaWithRealEsrgan} from './editor/realEsrgan.js';
 import {gradeImageResolution,resolutionGuidance} from './editor/printResolution.js';
 import {deleteSelectedItem} from './editor/deleteItem.js';
 import {boardOrientation,setBoardOrientation} from './editor/boardOrientation.js';
-import {clampImageItem} from './editor/canvasPan.js';
+import {clampImageItem,coverViewBox} from './editor/canvasPan.js';
 import {isVerticalText,setTextOrientation,textVisualBox} from './editor/textOrientation.js';
 const CATS=[{id:'sign',label:'لافتات ولوحات',icon:Store,material:'Flex',w:300,h:100,finish:'Satin',dpi:300},{id:'banner',label:'بنرات وإعلانات',icon:FileImage,material:'Flex',w:300,h:100,finish:'Matte',dpi:150},{id:'fabric',label:'أقمشة وملابس',icon:Shirt,material:'Polyester',w:100,h:100,finish:'حسب الخامة',dpi:150},{id:'sticker',label:'استيكر وملصقات',icon:Sticker,material:'Vinyl',w:100,h:50,finish:'Glossy',dpi:300},{id:'paper',label:'مطبوعات ورقية',icon:Printer,material:'Paper',w:21,h:29.7,finish:'Matte',dpi:300}];
 const TEMPLATES=[
@@ -483,6 +483,8 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
     const tspans=lines.map((line,j)=>'<tspan x="'+tx+'" dy="'+(j===0?0:step)+'">'+esc(line)+'</tspan>').join('');
     return '<text x="'+tx+'" y="'+(x.y+(x.fontSize||24))+'" text-anchor="'+anchor+'" font-family="'+esc(x.fontFamily||'Tahoma,Arial,sans-serif')+'" font-size="'+(x.fontSize||24)+'" font-weight="'+(x.bold?'700':'400')+'" letter-spacing="'+(x.letterSpacing||0)+'" opacity="'+opacity+'" fill="'+esc(x.fill||'#000000')+'"'+(x.stroke&&x.strokeWidth?' stroke="'+esc(x.stroke)+'" stroke-width="'+x.strokeWidth+'" paint-order="stroke"':'')+filter+rotate+'>'+tspans+'</text>';
    }
+   const vb=coverViewBox(x,900,canvasHeight);
+   if(vb)return '<svg x="'+x.x+'" y="'+x.y+'" width="'+x.width+'" height="'+x.height+'" viewBox="'+vb+'" preserveAspectRatio="xMidYMid slice" opacity="'+opacity+'"'+filter+rotate+'><image href="'+esc(x.src)+'" x="0" y="0" width="'+x.sourceWidth+'" height="'+x.sourceHeight+'" preserveAspectRatio="none"/></svg>';
    return '<image href="'+esc(x.src)+'" x="'+x.x+'" y="'+x.y+'" width="'+x.width+'" height="'+x.height+'" opacity="'+opacity+'"'+filter+rotate+' preserveAspectRatio="'+(x.coverFrame?'xMidYMid slice':'none')+'"/>';
   }).join('');
   const physical=physicalSize&&Number.isFinite(Number(print.width))&&Number(print.width)>0&&Number.isFinite(Number(print.height))&&Number(print.height)>0;
@@ -507,7 +509,9 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
    const reachesEdge=x<=0||y<=0||x+w>=900||y+h>=canvasHeight;
    if(!reachesEdge)return '';
    const cx=x+w/2,cy=y+h/2,rotate=item.rotation?' transform="rotate('+Number(item.rotation)+' '+cx+' '+cy+')"':'';
-   return '<image href="'+escBleed(item.src)+'" x="'+(x+bleedX)+'" y="'+(y+bleedY)+'" width="'+w+'" height="'+h+'" opacity="'+(Number.isFinite(item.opacity)?Math.max(0,Math.min(1,item.opacity)):1)+'"'+rotate+' preserveAspectRatio="'+(item.coverFrame?'xMidYMid slice':'none')+'"/>';
+   const vb=coverViewBox(item,900,canvasHeight),op=Number.isFinite(item.opacity)?Math.max(0,Math.min(1,item.opacity)):1;
+   if(vb)return '<svg x="'+(x+bleedX)+'" y="'+(y+bleedY)+'" width="'+w+'" height="'+h+'" viewBox="'+vb+'" preserveAspectRatio="xMidYMid slice" opacity="'+op+'"'+rotate+'><image href="'+escBleed(item.src)+'" x="0" y="0" width="'+item.sourceWidth+'" height="'+item.sourceHeight+'" preserveAspectRatio="none"/></svg>';
+   return '<image href="'+escBleed(item.src)+'" x="'+(x+bleedX)+'" y="'+(y+bleedY)+'" width="'+w+'" height="'+h+'" opacity="'+op+'"'+rotate+' preserveAspectRatio="'+(item.coverFrame?'xMidYMid slice':'none')+'"/>';
   }).join('');
   const svg='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="'+viewW+'" height="'+viewH+'" viewBox="0 0 '+viewW+' '+viewH+'"><rect width="'+viewW+'" height="'+viewH+'" fill="'+escBleed(bg)+'"/>'+imageBleed+ nestedSvg+cropMarks+'</svg>';
   const html='<!doctype html><html lang="ar"><head><meta charset="utf-8"><title>Lawhati print</title><style>@page{size:'+pageW+'cm '+pageH+'cm;margin:0}html,body{margin:0;padding:0;width:'+pageW+'cm;height:'+pageH+'cm}.sheet{position:relative;width:'+pageW+'cm;height:'+pageH+'cm;overflow:hidden}svg{width:'+pageW+'cm;height:'+pageH+'cm;display:block;print-color-adjust:exact;-webkit-print-color-adjust:exact}</style></head><body><main class="sheet">'+svg+'</main></body></html>';

@@ -1,7 +1,27 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Stage, Layer, Rect, Text, Image as KImage, Transformer, Ellipse, RegularPolygon, Star, Line, Arrow } from 'react-konva';
 import { fitCanvas } from './canvasFit.js';
-import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, dragBoundPosition, boundTransformBox, clampImageItem, coverCrop, COVER_FILL_RATIO } from './canvasPan.js';
+import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, dragBoundPosition, boundTransformBox, clampImageItem, coverCropInRegion, trimWhiteMargins, isFrameFillingGeometry } from './canvasPan.js';
+
+// 0.2.17: near-white margin bands baked into the photo's own edges
+// (Hilal's horizontal board: white strips above/below the gold
+// frame, none at the sides) survive a plain cover crop, because the
+// crop only trims the excess axis. Analyse a downscaled copy once
+// per image and return the content box in natural pixels, so the
+// cover crop starts inside the white margin. Any failure (tainted
+// canvas, decode error) falls back to the whole image.
+function contentRegion(image) {
+  const whole={x:0,y:0,width:image.naturalWidth,height:image.naturalHeight};
+  try{
+    const k=Math.min(1,256/Math.max(image.naturalWidth,image.naturalHeight));
+    const w=Math.max(2,Math.round(image.naturalWidth*k)),h=Math.max(2,Math.round(image.naturalHeight*k));
+    const c=document.createElement('canvas');c.width=w;c.height=h;
+    const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0,w,h);
+    const t=trimWhiteMargins(ctx.getImageData(0,0,w,h).data,w,h);
+    if(t.x===0&&t.y===0&&t.width===w&&t.height===h)return whole;
+    return {x:t.x/k,y:t.y/k,width:t.width/k,height:t.height/k};
+  }catch{return whole;}
+}
 
 function useImage(src) {
   const [loaded,setLoaded]=useState({src:null,image:null});
@@ -29,7 +49,16 @@ function Picture({item,selected,onPick,onPatch,canvasHeight=300,scale=1,canDrag}
   // 0.2.15 cover fill: a frame-filling image fills the frame edge to
   // edge with a symmetric crop of the excess (one scale both axes, no
   // stretch), so no white strip of the photo's own edge remains.
-  const crop=fitted.coverFrame&&image?coverCrop(image.naturalWidth,image.naturalHeight,900,canvasHeight):null;
+  const region=useMemo(()=>fitted.coverFrame&&image?contentRegion(image):null,[fitted.coverFrame,image]);
+  const crop=region?coverCropInRegion(region,900,canvasHeight):null;
+  // Remember the trimmed content box (as fractions of the source) on
+  // the item so SVG/PDF export crops the same white margin away.
+  useEffect(()=>{
+    if(!region||!image)return;
+    const trim={x:region.x/image.naturalWidth,y:region.y/image.naturalHeight,width:region.width/image.naturalWidth,height:region.height/image.naturalHeight};
+    const old=item.coverTrim;
+    if(!old||Math.abs(old.x-trim.x)>.002||Math.abs(old.y-trim.y)>.002||Math.abs(old.width-trim.width)>.002||Math.abs(old.height-trim.height)>.002)onPatch({coverTrim:trim});
+  },[region]);
   // Konva-native bound: applied before the position is set, in absolute
   // stage pixels, so the image stops at every frame edge mid-drag and
   // an oversized image slides only until its far edge meets the frame
@@ -70,7 +99,7 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  // far beyond the screen. Zoom enlarges from that fitted size.
  const fit=fitCanvas(frame.w,frame.h,canvasHeight), scale=fit.scale*zoom;
  const patch=(id,p)=>{const next=items.map(x=>{if(x.id!==id)return x;let merged={...x,...p};if(merged.type==='image'){// Explicitly resizing below frame-filling releases the cover fill, so a cover image can still be shrunk deliberately at 100%.
- if(('width' in p||'height' in p)&&(merged.width<COVER_FILL_RATIO*900||merged.height<COVER_FILL_RATIO*canvasHeight))merged={...merged,coverFrame:false};
+ if(('width' in p||'height' in p)&&!isFrameFillingGeometry(merged.width,merged.height,canvasHeight))merged={...merged,coverFrame:false};
  merged=clampImageItem(merged,canvasHeight);}return merged;});if(next.some((x,i)=>JSON.stringify(x)!==JSON.stringify(items[i])))onCommit(next);};
  // Grab-pan the viewport: dragging moves the board WITH the finger
  // (native scrolling moved it against the finger), clamped at the

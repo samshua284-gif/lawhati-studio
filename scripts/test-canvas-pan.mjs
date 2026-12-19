@@ -7,7 +7,7 @@
 // scrollTop by dy (board moves down by dy), and likewise horizontally.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, dragBoundPosition, boundTransformBox, clampImageItem, coverCrop, isFrameFillingImage } from '../src/editor/canvasPan.js';
+import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, dragBoundPosition, boundTransformBox, clampImageItem, coverCrop, coverCropInRegion, coverViewBox, trimWhiteMargins, isFrameFillingImage } from '../src/editor/canvasPan.js';
 import { fitCanvas } from '../src/editor/canvasFit.js';
 import { dragRetouchPan } from '../src/editor/retouchPan.js';
 
@@ -248,9 +248,64 @@ for (const [boardH, stored, srcW, srcH] of [
 // Wiring: Konva crop props in the canvas, slice in SVG/PDF export,
 // explicit shrink releases cover.
 assert.match(canvas, /cropX=\{crop\?crop\.cropX:undefined\}/, 'cover crop applied in Konva image');
-assert.match(canvas, /coverCrop\(image\.naturalWidth,image\.naturalHeight,900,canvasHeight\)/, 'crop from natural photo size');
+assert.match(canvas, /coverCropInRegion\(region,900,canvasHeight\)/, 'cover crop inside white-margin-trimmed region');
 assert.match(canvas, /coverFrame:false/, 'explicit shrink releases cover fill');
 assert.match(app, /x\.coverFrame\?'xMidYMid slice':'none'/, 'SVG export cover-crops symmetrically');
 assert.match(app, /item\.coverFrame\?'xMidYMid slice':'none'/, 'PDF bleed image cover-crops symmetrically');
+
+// --- 0.2.17 white strips on the horizontal board only ---
+// Hilal installed 0.2.16 and reported «ما زالت حواف الصوره ظاهره»,
+// «في الافقي فقط». Screenshot measurement: blue photo content spans
+// ~91% of the 300-high frame centred, pure-white bands above/below
+// the gold frame, none at the sides — white margin baked into the
+// photo itself, which a plain cover crop cannot remove on the
+// horizontal board (it only trims the excess axis; on the vertical
+// board it cuts top/bottom, so vertical was fine). Reproduce his
+// case: saved design opened, horizontal 300x100 board, photo
+// 1200x380 with 17px white bands top/bottom (~4.5% each).
+{
+  const W = 1200, H = 380, band = 17;
+  const data = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4;
+    const white = y < band || y >= H - band;
+    data[i] = white ? 255 : 150; data[i + 1] = white ? 255 : 170;
+    data[i + 2] = white ? 255 : 205; data[i + 3] = 255;
+  }
+  const region = trimWhiteMargins(data, W, H);
+  assert.deepEqual(region, { x: 0, y: band, width: W, height: H - 2 * band },
+    'baked white top/bottom bands trimmed, sides untouched');
+  const crop = coverCropInRegion(region, 900, 300);
+  assert.ok(crop.cropY >= band && crop.cropY + crop.cropHeight <= H - band,
+    `cover crop lies wholly inside blue content (y ${crop.cropY.toFixed(1)}..${(crop.cropY + crop.cropHeight).toFixed(1)}), no white strip reaches the frame`);
+  assert.ok(Math.abs(crop.cropWidth / crop.cropHeight - 3) < 1e-9, 'crop aspect equals horizontal frame, no stretch');
+  // His saved geometry (full width, ~91% height) covers at load.
+  for (const height of [276]) {
+    const opened = clampImageItem({ type: 'image', x: 0, y: (300 - height) / 2, width: 900, height }, 300);
+    assert.deepEqual(
+      { x: opened.x, y: opened.y, width: opened.width, height: opened.height, coverFrame: opened.coverFrame },
+      { x: 0, y: 0, width: 900, height: 300, coverFrame: true },
+      `saved horizontal image height ${height} fills frame edge to edge at open`);
+  }
+  // Vertical board unchanged: same photo covers, crop inside content.
+  const vCrop = coverCropInRegion(region, 900, 2700);
+  assert.ok(vCrop.cropY >= band && vCrop.cropY + vCrop.cropHeight <= H - band, 'vertical crop also inside content');
+  // Small logo with white margins is still never blown up.
+  const logo = { type: 'image', x: 300, y: 60, width: 280, height: 180 };
+  assert.deepEqual(clampImageItem(logo, 300), logo, 'small logo untouched by 0.2.17 fill');
+  // All-white image is left whole; trim capped at 25% per side.
+  const allWhite = new Uint8ClampedArray(40 * 40 * 4).fill(255);
+  assert.deepEqual(trimWhiteMargins(allWhite, 40, 40), { x: 0, y: 0, width: 40, height: 40 }, 'all-white image left whole');
+  // Export viewBox drops the same white bands.
+  const vb = coverViewBox(
+    { type: 'image', coverFrame: true, sourceWidth: W, sourceHeight: H,
+      coverTrim: { x: 0, y: band / H, width: 1, height: (H - 2 * band) / H } }, 900, 300);
+  const [vx, vy, vw, vh] = vb.split(' ').map(Number);
+  assert.ok(vy >= band && vy + vh <= H - band && Math.abs(vw / vh - 3) < 1e-9,
+    'SVG/PDF export viewBox inside blue content, frame aspect');
+}
+assert.match(canvas, /trimWhiteMargins\(ctx\.getImageData/, 'editor analyses photo white margins');
+assert.match(app, /coverViewBox\(x,900,canvasHeight\)/, 'SVG export uses trimmed cover viewBox');
+assert.match(app, /coverViewBox\(item,900,canvasHeight\)/, 'PDF bleed uses trimmed cover viewBox');
 
 console.log('canvas grab-pan direction tests passed');

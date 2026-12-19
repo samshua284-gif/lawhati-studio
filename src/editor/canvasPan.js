@@ -116,11 +116,81 @@ export function boundTransformBox(oldBox, newBox, scale, canvasHeight) {
 // so zoom-out returns it to exactly that place, and every commit
 // path (including load of his current design) applies it at once.
 export const COVER_FILL_RATIO = 0.85;
+// 0.2.17: Hilal's horizontal board still showed white strips after
+// 0.2.16 («ما زالت حواف الصوره ظاهره», «في الافقي فقط»). Measuring
+// his screenshot: the photo's blue content spans ~91% of the frame
+// height centred, with pure-white bands above/below the gold frame
+// and none at the sides — the white is baked into the photo itself
+// (a white margin around the printed photo), so the symmetric cover
+// crop, which only trims the excess axis, left the top/bottom white
+// bands untouched. On the vertical board the cover crop cuts
+// top/bottom heavily, which is why only the horizontal board showed
+// it. Fix: near-white margin bands baked into the photo's own edges
+// are trimmed before the cover crop (trimWhiteMargins +
+// coverCropInRegion below). The 85%-on-both-axes frame-filling rule
+// is unchanged, so a deliberately placed smaller image keeps its
+// exact place (0.2.14 spec).
+export function isFrameFillingGeometry(width, height, canvasHeight) {
+  return width >= COVER_FILL_RATIO * 900 && height >= COVER_FILL_RATIO * canvasHeight;
+}
 
 export function isFrameFillingImage(item, canvasHeight) {
   if (!item || item.type !== 'image') return false;
   const f = fitImageWithinFrame(item.x, item.y, item.width, item.height, 900, canvasHeight);
-  return f.width >= COVER_FILL_RATIO * 900 && f.height >= COVER_FILL_RATIO * canvasHeight;
+  return isFrameFillingGeometry(f.width, f.height, canvasHeight);
+}
+
+// Find the content box of an image after trimming near-white margin
+// bands baked into its own edges (e.g. a photo of a printed photo on
+// white paper). A row/column counts as margin when at least 99.5% of
+// its pixels are near-white (>=240 on every channel, opaque). At
+// most 25% is trimmed from any side, and an all-white image is left
+// whole. Input is an RGBA pixel array (ImageData.data) of a possibly
+// downscaled copy; the returned box is in that copy's pixels.
+export function trimWhiteMargins(data, width, height) {
+  const whole = { x: 0, y: 0, width, height };
+  if (!data || width < 2 || height < 2) return whole;
+  const isWhite = (i) => data[i] >= 240 && data[i + 1] >= 240 && data[i + 2] >= 240 && data[i + 3] >= 250;
+  const rowWhite = (y) => {
+    let white = 0;
+    for (let x = 0; x < width; x++) if (isWhite((y * width + x) * 4)) white++;
+    return white >= width * 0.995;
+  };
+  const colWhite = (x, y0, y1) => {
+    let white = 0;
+    for (let y = y0; y < y1; y++) if (isWhite((y * width + x) * 4)) white++;
+    return white >= (y1 - y0) * 0.995;
+  };
+  const maxTrimY = Math.floor(height * 0.25);
+  const maxTrimX = Math.floor(width * 0.25);
+  let top = 0;
+  while (top < maxTrimY && rowWhite(top)) top++;
+  let bottom = height;
+  while (bottom > height - maxTrimY && bottom > top && rowWhite(bottom - 1)) bottom--;
+  let left = 0;
+  while (left < maxTrimX && colWhite(left, top, bottom)) left++;
+  let right = width;
+  while (right > width - maxTrimX && right > left && colWhite(right - 1, top, bottom)) right--;
+  if (right - left < 2 || bottom - top < 2) return whole;
+  // Trim hit the cap on every side and the remaining border is still
+  // white: an all-white (or nearly so) image — leave it whole.
+  if (top >= maxTrimY && bottom <= height - maxTrimY && left >= maxTrimX && right <= width - maxTrimX && rowWhite(top)) return whole;
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+// Centered cover crop inside a sub-region of the source (the
+// white-margin-trimmed content box), in source pixels.
+export function coverCropInRegion(region, frameWidth, frameHeight) {
+  const scale = Math.max(frameWidth / region.width, frameHeight / region.height);
+  const cropWidth = frameWidth / scale;
+  const cropHeight = frameHeight / scale;
+  return {
+    cropX: region.x + (region.width - cropWidth) / 2,
+    cropY: region.y + (region.height - cropHeight) / 2,
+    cropWidth,
+    cropHeight,
+    scale,
+  };
 }
 
 // Centered cover crop of a source image into the frame: one scale
@@ -139,6 +209,22 @@ export function coverCrop(sourceWidth, sourceHeight, frameWidth, frameHeight) {
     scale,
     croppedFraction: 1 - (cropWidth * cropHeight) / (sw * sh),
   };
+}
+
+// SVG viewBox (source pixels) for a cover image in export: the
+// white-margin-trimmed content box cover-cropped to the frame
+// aspect, so print export drops the same baked white bands the
+// editor does. Null when the item has no usable trim/source size,
+// in which case export falls back to preserveAspectRatio slice.
+export function coverViewBox(item, frameWidth, frameHeight) {
+  const sw = Number(item?.sourceWidth) || 0;
+  const sh = Number(item?.sourceHeight) || 0;
+  const t = item?.coverTrim;
+  if (!item?.coverFrame || !t || sw < 2 || sh < 2) return null;
+  const region = { x: t.x * sw, y: t.y * sh, width: t.width * sw, height: t.height * sh };
+  if (!(region.width > 1 && region.height > 1)) return null;
+  const c = coverCropInRegion(region, frameWidth, frameHeight);
+  return `${c.cropX} ${c.cropY} ${c.cropWidth} ${c.cropHeight}`;
 }
 
 // Clamp a stored image item (any commit path: drag, transform, align,
