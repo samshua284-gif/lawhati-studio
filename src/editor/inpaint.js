@@ -301,7 +301,7 @@ function* patchSteps(source, output, repair, width, height, bbox, selected, patc
 // luminance to the median of the known neighbours on the same row (legs and
 // bright ground together), smoothed vertically, feathered from the mask
 // edge so no hard step appears. Texture from the fill is preserved.
-function* tonalCorrectSteps(source, output, repair, width, height, bbox, scale = 1) {
+function* tonalCorrectSteps(source, output, repair, width, height, bbox, scale = 1, featherDiv = 3) {
   const { minX, minY, maxX, maxY } = bbox;
   const bw = maxX - minX + 1, bh = maxY - minY + 1;
   if (bw < 16 || bh < 16) return;
@@ -347,7 +347,7 @@ function* tonalCorrectSteps(source, output, repair, width, height, bbox, scale =
   // Wide feather (0.2.9): an 8px feather left a visible rectangle edge on
   // Hilal's box; spreading the correction over half the narrow side makes
   // it a gradient with no edge to see.
-  const featherR = Math.max(6, Math.min(bw, bh) / 3);
+  const featherR = Math.max(6, Math.min(bw, bh) / featherDiv);
   for (let y = minY; y <= maxY; y++) {
     const d = delta[y - minY];
     if (Math.abs(d) < 0.5) continue;
@@ -514,6 +514,44 @@ function* poissonBlendSteps(source, output, repair, width, height, bbox) {
   }
 }
 
+// Cord continuation (0.2.10): Hilal clarified «ما زال الحمار يُرى قيده
+// يتدلى من قدمه» — the hanging cord shape itself was still visible, its
+// dark tip entering the box from above where his rectangle started below
+// the attachment. For a tall narrow selection, follow dark pixels
+// continuing above/below the box within its central columns and add them
+// (dilated sideways) to the repair mask, so the whole cord is erased, not
+// just the part inside the rectangle. Bright ground rows stop the scan.
+function extendDarkContinuation(source, repair, width, height, bbox) {
+  const { minX, maxX } = bbox;
+  let { minY, maxY } = bbox;
+  const bw = maxX - minX + 1, bh = maxY - minY + 1;
+  const lumAt = (x, y) => { const k = (y * width + x) * 4; return 0.299 * source[k] + 0.587 * source[k + 1] + 0.114 * source[k + 2]; };
+  const cx0 = minX + Math.round(bw * 0.2), cx1 = maxX - Math.round(bw * 0.2);
+  const scan = (dir) => {
+    let empty = 0;
+    for (let step = 1; step <= Math.round(bh / 2); step++) {
+      const y = dir < 0 ? minY - step : maxY + step;
+      if (y < 0 || y >= height) break;
+      const refs = [];
+      for (let x = Math.max(0, minX - bw); x < minX; x++) refs.push(lumAt(x, y));
+      for (let x = maxX + 1; x <= Math.min(width - 1, maxX + bw); x++) refs.push(lumAt(x, y));
+      refs.sort((a, b) => a - b);
+      const med = refs.length ? refs[refs.length >> 1] : 200;
+      const dark = [];
+      for (let x = cx0; x <= cx1; x++) if (lumAt(x, y) < med - 45) dark.push(x);
+      if (dark.length >= Math.max(2, (cx1 - cx0 + 1) * 0.12)) {
+        empty = 0;
+        for (const x of dark) for (let dx = -3; dx <= 3; dx++) {
+          const xx = x + dx;
+          if (xx >= minX && xx <= maxX) repair[y * width + xx] = 1;
+        }
+        if (dir < 0) bbox.minY = Math.min(bbox.minY, y); else bbox.maxY = Math.max(bbox.maxY, y);
+      } else if (++empty >= 3) break;
+    }
+  };
+  scan(-1); scan(1);
+}
+
 // Generator core: yields progress fractions in [0,1], returns ImageData.
 function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   const source = imageData.data;
@@ -546,7 +584,12 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   }
   minX = Math.max(0, minX - radius - 1); minY = Math.max(0, minY - radius - 1);
   maxX = Math.min(width - 1, maxX + radius + 1); maxY = Math.min(height - 1, maxY + radius + 1);
-  const bw = maxX - minX + 1, bh = maxY - minY + 1;
+  let bw = maxX - minX + 1, bh = maxY - minY + 1;
+  if (Math.max(bw, bh) / Math.max(1, Math.min(bw, bh)) >= 1.8 && Math.min(bw, bh) >= 24 && opts.extendCord !== false) {
+    const ext = { minX, minY, maxX, maxY };
+    extendDarkContinuation(source, repair, width, height, ext);
+    minY = ext.minY; maxY = ext.maxY; bw = maxX - minX + 1; bh = maxY - minY + 1;
+  }
 
   // Structured large selection (shadow bands / texture crossing the mask):
   // exemplar patch fill instead of the harmonic average that left Hilal's
@@ -721,7 +764,7 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
     // at 670px, +7.2 -> +3.5 at 1170px), texture 0.9, grain 0.55 sigma.
     const tonalIters = narrowLong ? (opts.tonalIters ?? 2) : 1;
     for (let t = 0; t < tonalIters; t++)
-      yield* tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, narrowLong ? (opts.tonalScale ?? 0.6) : 1);
+      yield* tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, narrowLong ? (opts.tonalScale ?? 0.6) : 1, opts.featherDiv ?? (narrowLong ? 6 : 3));
     if (narrowLong) {
       yield* textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, opts.textureAmp ?? 0.9, opts.texture2d ?? false);
       yield* grainSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, opts.grain ?? 0.55);
