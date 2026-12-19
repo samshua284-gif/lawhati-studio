@@ -22,53 +22,66 @@ const canvasToDataUrl=canvas=>new Promise((resolve,reject)=>{
 });
 
 function inpaint(imageData,mask,width,height){
- // Exemplar-based local texture cloning for small blemishes. Unlike averaging
- // the whole selection, each masked pixel borrows a real nearby texture sample
- // whose surrounding 7x7 neighbourhood best matches the unmasked context.
- const source=imageData.data,output=new Uint8ClampedArray(source),patch=3,search=22;
+ const source=imageData.data,output=new Uint8ClampedArray(source),patch=3,search=20;
  let selected=0;
  for(let i=0;i<mask.length;i++)if(mask[i])selected++;
  if(!selected)return new ImageData(output,width,height);
- // Keep this first version focused on small defects; broad selections need
- // semantic inpainting and should not be replaced by a synthetic flat patch.
  if(selected>12000)throw new Error('التحديد واسع جداً؛ استخدم فرشاة أصغر لإزالة عيب موضعي.');
+ const repair=new Uint8Array(mask);
+ // Extend the repair boundary slightly to avoid a hard dark seam around the brush.
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(mask[y*width+x]){
+  for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++){
+   if(dx*dx+dy*dy>9)continue;
+   const xx=x+dx,yy=y+dy;
+   if(xx>=0&&yy>=0&&xx<width&&yy<height)repair[yy*width+xx]=1;
+  }
+ }
  const donorMap=new Int32Array(mask.length);donorMap.fill(-1);
  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
-  const target=y*width+x;if(!mask[target])continue;
+  const target=y*width+x;if(!repair[target])continue;
   let best=-1,bestScore=Infinity;
-  const y0=Math.max(patch,y-search),y1=Math.min(height-patch-1,y+search);
-  const x0=Math.max(patch,x-search),x1=Math.min(width-patch-1,x+search);
-  for(let cy=y0;cy<=y1;cy++)for(let cx=x0;cx<=x1;cx++){
-   const candidate=cy*width+cx;if(mask[candidate])continue;
-   let score=0,samples=0,valid=true;
-   for(let dy=-patch;dy<=patch&&valid;dy++)for(let dx=-patch;dx<=patch;dx++){
-    const ti=(y+dy)*width+x+dx,ci=(cy+dy)*width+cx+dx;
-    if(mask[ci]){valid=false;break;}
-    if(mask[ti])continue;
-    const a=ti*4,b=ci*4;
-    const dr=source[a]-source[b],dg=source[a+1]-source[b+1],db=source[a+2]-source[b+2];
-    score+=dr*dr+dg*dg+db*db;samples++;
+  if(x>=patch&&y>=patch&&x<width-patch&&y<height-patch){
+   const y0=Math.max(patch,y-search),y1=Math.min(height-patch-1,y+search);
+   const x0=Math.max(patch,x-search),x1=Math.min(width-patch-1,x+search);
+   for(let cy=y0;cy<=y1;cy++)for(let cx=x0;cx<=x1;cx++){
+    const candidate=cy*width+cx;if(repair[candidate])continue;
+    let score=0,samples=0,valid=true;
+    for(let dy=-patch;dy<=patch&&valid;dy++)for(let dx=-patch;dx<=patch;dx++){
+     const ti=(y+dy)*width+x+dx,ci=(cy+dy)*width+cx+dx;
+     if(repair[ci]){valid=false;break;}
+     if(mask[ti])continue;
+     const a=ti*4,b=ci*4,dr=source[a]-source[b],dg=source[a+1]-source[b+1],db=source[a+2]-source[b+2];
+     score+=dr*dr+dg*dg+db*db;samples++;
+    }
+    if(!valid||!samples)continue;
+    score/=samples;
+    if(x>0&&donorMap[target-1]>=0){const d=donorMap[target-1];score+=((cx-(d%width)-1)**2+(cy-Math.floor(d/width))**2)*18;}
+    if(y>0&&donorMap[target-width]>=0){const d=donorMap[target-width];score+=((cx-(d%width))**2+(cy-Math.floor(d/width)-1)**2)*18;}
+    score+=((cx-x)**2+(cy-y)**2)*1.8;
+    if(score<bestScore){bestScore=score;best=candidate;}
    }
-   if(!valid||!samples)continue;
-   score/=samples;
-   // Prefer spatially coherent donors for neighbouring pixels to reduce seams.
-   if(x>0&&donorMap[target-1]>=0){const d=donorMap[target-1];score+=((cx-(d%width)-1)**2+(cy-Math.floor(d/width))**2)*18;}
-   if(y>0&&donorMap[target-width]>=0){const d=donorMap[target-width];score+=((cx-(d%width))**2+(cy-Math.floor(d/width)-1)**2)*18;}
-   const distance=(cx-x)**2+(cy-y)**2;
-   score+=distance*1.8;
-   if(score<bestScore){bestScore=score;best=candidate;}
   }
   if(best<0){
-   // Conservative fallback: nearest clean pixel, only when no complete donor patch exists.
    let nearest=-1,dist=Infinity;
    for(let radius=1;radius<=search&&nearest<0;radius++)for(let dy=-radius;dy<=radius;dy++)for(let dx=-radius;dx<=radius;dx++){
     if(Math.max(Math.abs(dx),Math.abs(dy))!==radius)continue;
     const cx=x+dx,cy=y+dy;if(cx<0||cy<0||cx>=width||cy>=height)continue;
-    const p=cy*width+cx;if(!mask[p]&&dx*dx+dy*dy<dist){nearest=p;dist=dx*dx+dy*dy;}
+    const p=cy*width+cx;if(!repair[p]&&dx*dx+dy*dy<dist){nearest=p;dist=dx*dx+dy*dy;}
    }
    best=nearest;
   }
-  if(best>=0){donorMap[target]=best;const a=target*4,b=best*4;output[a]=source[b];output[a+1]=source[b+1];output[a+2]=source[b+2];}
+  if(best>=0){
+   donorMap[target]=best;const a=target*4,b=best*4;let blend=1;
+   if(!mask[target]){
+    let distance=4;
+    for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++){
+     const xx=x+dx,yy=y+dy;
+     if(xx>=0&&yy>=0&&xx<width&&yy<height&&mask[yy*width+xx])distance=Math.min(distance,Math.hypot(dx,dy));
+    }
+    blend=Math.max(0.2,0.72*(1-distance/4));
+   }
+   for(let ch=0;ch<3;ch++)output[a+ch]=Math.round(source[a+ch]*(1-blend)+source[b+ch]*blend);
+  }
  }
  return new ImageData(output,width,height);
 }
@@ -105,7 +118,7 @@ export default function RetouchEditor({src,originalSrc,onApply,onClose}){
   ctx.putImageData(current,left,top);setCurrentSrc(await canvasToDataUrl(c));clearSelection();
  }catch(error){console.error('Restore original details failed',error);}finally{setBusy(false)}};
 
- const applyResult=async()=>{if(busy)return;const result=currentSrc;setBusy(true);try{const c=imageCanvas.current,m=maskCanvas.current;if(c){c.width=1;c.height=1;}if(m){m.width=1;m.height=1;}const saved=await onApply(result);if(saved===false){const img=await loadImage(result);if(c&&m){c.width=m.width=img.naturalWidth;c.height=m.height=img.naturalHeight;c.getContext('2d').drawImage(img,0,0);m.width=img.naturalWidth;m.height=img.naturalHeight;}}}catch(error){console.error('Could not apply retouch result',error);}finally{setBusy(false)}};
+ const applyResult=async()=>{if(busy)return;const result=currentSrc;if(!result||typeof result!=='string'){console.error('Retouch result is empty');return;}setBusy(true);try{await loadImage(result);const saved=await onApply(result);if(saved===false)throw new Error('تعذر حفظ الصورة المعدلة؛ بقيت الصورة السابقة دون تغيير.');}catch(error){console.error('Could not apply retouch result',error);setBusy(false);}};
  const restoreOriginal=async()=>{if(!originalSrc||busy)return;setBusy(true);try{const img=await loadImage(originalSrc),c=imageCanvas.current,m=maskCanvas.current,w=img.naturalWidth,h=img.naturalHeight;c.width=m.width=w;c.height=m.height=h;c.getContext('2d').drawImage(img,0,0);maskRef.current=new Uint8Array(w*h);historyRef.current=[];setDimensions(d=>({...d,w,h,fit:Math.min(Math.max(240,Math.min(window.innerWidth-64,900))/w,Math.max(240,window.innerHeight*.48)/h,1)}));setCurrentSrc(originalSrc);setHasMask(false);setRevision(v=>v+1);}catch(error){console.error(error)}finally{setBusy(false)}};
  return <div className="retouch-editor" onClick={e=>e.stopPropagation()}>
   <div className="retouch-toolbar"><label><Brush size={15}/> حجم الفرشاة <b>{brushSize}px</b></label><input aria-label="حجم الفرشاة" type="range" min="4" max="100" step="2" value={brushSize} onChange={e=>setBrushSize(+e.target.value)}/><button type="button" onClick={()=>setZoom(z=>Math.max(.5,z-.25))} disabled={zoom<=.5}><ZoomOut size={15}/></button><span>{Math.round(zoom*100)}٪</span><button type="button" onClick={()=>setZoom(z=>Math.min(4,z+.25))} disabled={zoom>=4}><ZoomIn size={15}/></button></div>
