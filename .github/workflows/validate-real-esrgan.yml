@@ -68,64 +68,62 @@ jobs:
           cd wasm-test
           npm init -y
           npm pkg set type=module
-          npm install --no-audit --no-fund onnxruntime-web@1.21.0
+          npm install --no-audit --no-fund onnxruntime-web@1.21.0 pngjs@7.0.0
           cat > validate.mjs <<'JS'
           import * as ort from 'onnxruntime-web';
           import fs from 'node:fs';
+          import {PNG} from 'pngjs';
+          import {upscaleRgbaWithSession} from '../src/editor/realEsrganCore.js';
 
           ort.env.wasm.numThreads = 1;
           ort.env.wasm.simd = true;
-
           const modelPath = '../model/Real-ESRGAN-General-x4v3.onnx';
-          const metadata = JSON.parse(fs.readFileSync('../reports/model-metadata.json', 'utf8'));
-          const dims = metadata.inputs[0].dims;
-          const fixed = (v) => Number.isInteger(v) && v > 0 ? v : null;
-          const hFixed = fixed(dims.at(-2));
-          const wFixed = fixed(dims.at(-1));
-          const tileH = hFixed ?? 128;
-          const tileW = wFixed ?? 128;
           const session = await ort.InferenceSession.create(modelPath, {
-            executionProviders: ['wasm'],
-            graphOptimizationLevel: 'all'
+            executionProviders: ['wasm'], graphOptimizationLevel: 'all'
           });
-          const inputName = session.inputNames[0];
-          const outputName = session.outputNames[0];
-          const makeTensor = (h, w, seed) => {
-            const data = new Float32Array(3 * h * w);
-            for (let i = 0; i < data.length; i++) data[i] = ((i * 17 + seed) % 255) / 255;
-            return new ort.Tensor('float32', data, [1, 3, h, w]);
-          };
-          const runTile = async (h, w, seed) => {
-            const result = await session.run({ [inputName]: makeTensor(h, w, seed) });
-            const out = result[outputName];
-            if (!out || !out.dims || out.dims.length !== 4) throw new Error('Unexpected output tensor');
-            if (out.dims[0] !== 1 || out.dims[1] !== 3) {
-              throw new Error('Unexpected output layout: ' + JSON.stringify(out.dims));
-            }
-            if (out.dims[2] !== h * 4 || out.dims[3] !== w * 4) {
-              throw new Error('Expected 4x output, got ' + JSON.stringify(out.dims));
-            }
-            return { outputShape: out.dims, values: out.data.length };
-          };
 
-          const small = await runTile(tileH, tileW, 3);
-          const largeTiles = [];
-          for (let y = 0; y < 2; y++) {
-            for (let x = 0; x < 2; x++) {
-              largeTiles.push(await runTile(tileH, tileW, 11 + y * 2 + x));
+          function makePng(path, width, height, seed) {
+            const png = new PNG({width, height});
+            for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+              const i = (y * width + x) * 4;
+              png.data[i] = (x * 3 + y + seed) % 256;
+              png.data[i + 1] = (y * 5 + seed * 7) % 256;
+              png.data[i + 2] = ((x ^ y) * 2 + seed) % 256;
+              png.data[i + 3] = 255;
             }
+            fs.writeFileSync(path, PNG.sync.write(png));
           }
+
+          async function runImage(path, width, height) {
+            makePng(path, width, height, width + height);
+            const decoded = PNG.sync.read(fs.readFileSync(path));
+            const rgba = new Uint8ClampedArray(decoded.data);
+            let completed = 0, total = 0;
+            const outputWidth = width * 4, outputHeight = height * 4;
+            const output = await upscaleRgbaWithSession(
+              ort, session, rgba, width, height, outputWidth, outputHeight,
+              (done, count) => { completed = done; total = count; }
+            );
+            if (output.length !== outputWidth * outputHeight * 4) throw new Error('Incorrect output buffer size');
+            let nonZero = 0;
+            for (let i = 0; i < output.length; i += 4) {
+              if (output[i] || output[i + 1] || output[i + 2]) nonZero++;
+              if (![output[i], output[i + 1], output[i + 2]].every(Number.isFinite)) throw new Error('Non-finite output pixel');
+            }
+            if (!nonZero || completed !== total) throw new Error('Incomplete or empty image output');
+            const rendered = new PNG({width: outputWidth, height: outputHeight});
+            rendered.data = Buffer.from(output);
+            fs.writeFileSync(path.replace('.png', '-upscaled.png'), PNG.sync.write(rendered));
+            return {input: [width, height], output: [outputWidth, outputHeight], tiles: completed, tileCount: total, nonZeroPixels: nonZero};
+          }
+
+          const small = await runImage('../reports/test-small.png', 96, 80);
+          const large = await runImage('../reports/test-large.png', 256, 192);
           console.log(JSON.stringify({
             backend: 'onnxruntime-web/WASM',
-            model: metadata.model,
-            inputName,
-            outputName,
-            smallImage: { inputShape: [1, 3, tileH, tileW], ...small },
-            largeImage: {
-              simulatedInputShape: [1, 3, tileH * 2, tileW * 2],
-              tileCount: largeTiles.length,
-              tileOutputShapes: largeTiles.map(x => x.outputShape)
-            },
+            model: 'Real-ESRGAN-General-x4v3.onnx',
+            smallRealPng: small,
+            largeRealPng: large,
             status: 'passed'
           }, null, 2));
           JS
