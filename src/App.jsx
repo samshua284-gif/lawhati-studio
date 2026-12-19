@@ -269,25 +269,20 @@ export default function App(){
    );
    if(enhanceControl.current.cancelled){const cancelled=new Error('Enhancement cancelled');cancelled.name='AbortError';throw cancelled;}
    setEnhanceProgress(98);setEnhanceStage('إنهاء الألوان والشفافية وتجهيز الصورة…');
-   // Optional finishing pass remains asynchronous and yields to WebView.
+   // Keep the previously working finalization path while isolating the new WebView responsiveness changes.
+   // Preserve transparency in source logos and PNG artwork.
+   const alphaCanvas=document.createElement('canvas');alphaCanvas.width=width;alphaCanvas.height=height;
+   const alphaCtx=alphaCanvas.getContext('2d',{willReadFrequently:true});
+   if(!alphaCtx)throw new Error('Alpha canvas is unavailable');
+   alphaCtx.drawImage(image,0,0,width,height);
+   const alpha=alphaCtx.getImageData(0,0,width,height).data;
+   for(let i=3;i<result.length;i+=4)result[i]=alpha[i];
    if(auto)await enhancePixels(result,width,height,{auto:true,tone:true,sharpen:0.2});
-   if(enhanceControl.current.cancelled){const cancelled=new Error('Enhancement cancelled');cancelled.name='AbortError';throw cancelled;}
    outputCanvas=document.createElement('canvas');outputCanvas.width=width;outputCanvas.height=height;
    const outputCtx=outputCanvas.getContext('2d');
    if(!outputCtx)throw new Error('Output canvas is unavailable');
-   // Prefer asynchronous bitmap upload; fall back for older Android WebViews.
-   if(typeof createImageBitmap==='function'){
-    try{
-     const bitmap=await createImageBitmap(new ImageData(result,width,height));
-     outputCtx.drawImage(bitmap,0,0);bitmap.close?.();
-    }catch{outputCtx.putImageData(new ImageData(result,width,height),0,0);}
-   }else outputCtx.putImageData(new ImageData(result,width,height),0,0);
-   // Preserve source transparency without reading and looping over a second full-size RGBA buffer.
-   outputCtx.globalCompositeOperation='destination-in';
-   outputCtx.drawImage(image,0,0,width,height);
-   outputCtx.globalCompositeOperation='source-over';
+   outputCtx.putImageData(new ImageData(result,width,height),0,0);
    const {data}=await encodeCanvas(outputCanvas);
-   if(enhanceControl.current.cancelled){const cancelled=new Error('Enhancement cancelled');cancelled.name='AbortError';throw cancelled;}
    update(active.id,{
     src:data,sourceWidth:width,sourceHeight:height,upscaled:true,
     localEnhanced:true,autoEnhanced:auto,enhancementMethod:auto?'real-esrgan-x4-wasm-auto':'real-esrgan-x4-wasm'
@@ -296,10 +291,11 @@ export default function App(){
    setNotice('اكتمل التحسين بالذكاء الاصطناعي Real-ESRGAN x4 داخل الهاتف عبر WASM إلى '+width.toLocaleString('en')+' × '+height.toLocaleString('en')+' بكسل، دون رفع الصورة إلى خادم.'+(auto?' مع ضبط تلقائي إضافي للألوان والحدّة.':'')+(capped?' خُفّض المقاس النهائي للحفاظ على ذاكرة الهاتف.':'')+' يمكنك حفظ النتيجة على الجهاز.');
   }catch(error){
    if(error?.name==='AbortError'||enhanceControl.current.cancelled){setNotice('تم إيقاف التحسين بناءً على طلبك. بقيت الصورة الأصلية دون تغيير.');}
-   else{console.error('Real-ESRGAN enhancement failed',error);setNotice('تعذر تشغيل تحسين الذكاء الاصطناعي على هذه الصورة. لم تتغير الصورة الأصلية؛ جرّب صورة أصغر أو أعد المحاولة.');}
+   else{console.error('Real-ESRGAN enhancement failed',error);setNotice('تعذر تحسين الصورة: '+(error?.message||String(error))+' — لم تتغير الصورة الأصلية.');}
   }finally{
    if(inputCanvas){inputCanvas.width=0;inputCanvas.height=0;}
    if(outputCanvas){outputCanvas.width=0;outputCanvas.height=0;}
+   if(typeof alphaCanvas!=='undefined'&&alphaCanvas){alphaCanvas.width=0;alphaCanvas.height=0;}
 
    setEnhanceLoading(false);setEnhancePaused(false);enhanceControl.current={paused:false,cancelled:false};
    setEnhanceStage('');
