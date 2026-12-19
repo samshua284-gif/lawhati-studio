@@ -388,7 +388,7 @@ export default function App(){
     localEnhanced:true,autoEnhanced:auto,enhancementMethod:auto?(usedNativeEngine?'real-esrgan-x4-android-auto':'real-esrgan-x4-wasm-auto'):(usedNativeEngine?'real-esrgan-x4-android':'real-esrgan-x4-wasm')
    });
    setEnhanceProgress(100);setEnhanceStage('اكتمل التحسين بنجاح.');
-   setNotice('اكتمل تحسين الصورة بنجاح بالذكاء الاصطناعي. المقاس النهائي: '+width.toLocaleString('en')+' × '+height.toLocaleString('en')+' بكسل. يمكنك الآن معاينتها أو حفظها.');
+   setNotice((usedNativeEngine?'اكتمل التحسين عبر خدمة Android المستقلة. ':'اكتمل التحسين بنجاح. ')+'المقاس النهائي: '+width.toLocaleString('en')+' × '+height.toLocaleString('en')+' بكسل. يمكنك معاينتها أو حفظها.');
   }catch(error){
    if(error?.name==='AbortError'||enhanceControl.current.cancelled){setNotice('تم إيقاف التحسين بناءً على طلبك. بقيت الصورة الأصلية دون تغيير.');}
    else{console.error('Real-ESRGAN enhancement failed',error);setNotice('تعذر تحسين الصورة: '+(error?.message||String(error))+' — لم تتغير الصورة الأصلية.');}
