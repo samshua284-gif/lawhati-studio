@@ -7,7 +7,7 @@
 // scrollTop by dy (board moves down by dy), and likewise horizontally.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { dragCanvasScroll, clampImageWithinFrame, dragBoundPosition, boundTransformBox, clampImageItem } from '../src/editor/canvasPan.js';
+import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, dragBoundPosition, boundTransformBox, clampImageItem } from '../src/editor/canvasPan.js';
 import { fitCanvas } from '../src/editor/canvasFit.js';
 import { dragRetouchPan } from '../src/editor/retouchPan.js';
 
@@ -66,9 +66,9 @@ assert.deepEqual(clampImageWithinFrame(500, 100, 600, 800, 900, 2700), { x: 300,
 assert.deepEqual(clampImageWithinFrame(100, -80, 600, 800, 900, 2700), { x: 100, y: 0 }, 'image stops at top edge');
 assert.deepEqual(clampImageWithinFrame(100, 2500, 600, 800, 900, 2700), { x: 100, y: 1900 }, 'image stops at bottom edge');
 assert.deepEqual(clampImageWithinFrame(150, 900, 600, 800, 900, 2700), { x: 150, y: 900 }, 'inside position unchanged');
-// Image larger than frame: slides only until far edge meets frame edge.
-assert.deepEqual(clampImageWithinFrame(50, 50, 1200, 3000, 900, 2700), { x: 0, y: 0 }, 'oversized image cannot leave a gap at start');
-assert.deepEqual(clampImageWithinFrame(-999, -999, 1200, 3000, 900, 2700), { x: -300, y: -300 }, 'oversized image stops at far edges');
+// 0.2.14: oversized image is fitted wholly inside, never partly out.
+assert.deepEqual(clampImageWithinFrame(50, 50, 1200, 3000, 900, 2700), { x: 0, y: 0 }, 'oversized image position clamped to frame origin');
+assert.deepEqual(fitImageWithinFrame(50, 50, 1200, 3000, 900, 2700), { x: 0, y: 50, width: 900, height: 2250 }, 'oversized image scaled proportionally to fit inside frame');
 assert.match(canvas, /onPointerMove=\{movePan\} onPointerUp=\{endPan\}/, 'pointer move/up drive the pan');
 
 // Retouch «تحريك الصورة» mode: offset is added to the translate, so the
@@ -130,7 +130,7 @@ for (const zoom of [1.25, 2]) {
   const down = dragBoundPosition({ x: 0, y: 99999 }, scale, 900, 1200, 300);
   assert.equal(down.y, 0, `zoom ${zoom}: drag down hard, image top stays at frame top (no white strip)`);
   const up = dragBoundPosition({ x: 0, y: -99999 }, scale, 900, 1200, 300);
-  assert.equal(Math.round(up.y / scale), -900, `zoom ${zoom}: drag up hard, image bottom meets frame bottom`);
+  assert.equal(Math.round(up.y / scale), 0, `zoom ${zoom}: fitted image cannot be dragged out at top`);
   assert.equal(down.x, 0, `zoom ${zoom}: full-width image cannot slide sideways`);
   const small = dragBoundPosition({ x: 99999, y: 99999 }, scale, 280, 180, 300);
   assert.deepEqual({ x: Math.round(small.x / scale), y: Math.round(small.y / scale) }, { x: 620, y: 120 }, `zoom ${zoom}: small image stops at right/bottom edges`);
@@ -141,20 +141,24 @@ for (const zoom of [1.25, 2]) {
 {
   const scale = fitCanvas(342, 456, 300).scale * 1.25;
   const box = boundTransformBox({}, { x: 0, y: 99999, width: 900 * scale, height: 1200 * scale, rotation: 0 }, scale, 300);
-  assert.equal(box.y, 0, 'transform: oversized image box cannot drop below frame top');
+  assert.equal(box.y, 0, 'transform: oversized box fitted inside (225x300), y clamped to frame');
+  assert.equal(box.height, 300 * scale, 'transform: box height capped at frame height');
+  assert.ok(box.x + box.width <= 900 * scale + 1e-9, 'transform: box never crosses right edge');
   const box2 = boundTransformBox({}, { x: 99999, y: 99999, width: 280 * scale, height: 180 * scale, rotation: 0 }, scale, 300);
   assert.deepEqual({ x: Math.round(box2.x / scale), y: Math.round(box2.y / scale) }, { x: 620, y: 120 }, 'transform: box stops at right/bottom edges');
 }
 // A design saved by 0.2.12 with the image below the frame is clamped
 // back inside on every commit path.
-assert.deepEqual(clampImageItem({ type: 'image', x: 0, y: 300, width: 900, height: 1200 }, 300).y, 0, 'saved outside image clamped back inside');
+assert.deepEqual(clampImageItem({ type: 'image', x: 0, y: 300, width: 900, height: 1200 }, 300), { type: 'image', x: 0, y: 0, width: 225, height: 300 }, 'saved outside image fitted back wholly inside');
 assert.deepEqual(clampImageItem({ type: 'text', x: 0, y: 9999 }, 300).y, 9999, 'text items untouched by image clamp');
 
 // --- Wiring: modes separated, clip, frame on top ---
 assert.match(canvas, /تحريك العرض/, 'view-pan mode button labelled');
 assert.match(canvas, /تحريك العنصر/, 'element-move mode button labelled');
 assert.match(canvas, /useEffect\(\(\)=>\{setMode\(zoom>1\?'pan':'move'\);\},\[zoom\]\);/, 'zooming in switches to view-pan, 100% back to element-move');
-assert.match(canvas, /canDrag=\{!panMode\}/, 'elements not draggable in pan mode (image cannot be pulled out)');
+assert.match(canvas, /canDrag=\{!panMode\}/, 'elements not draggable while zoomed (image cannot be pulled out)');
+assert.match(canvas, /const panMode=zoom>1;/, '0.2.14: zoomed is always view-pan, no element-move while zoomed');
+assert.match(canvas, /modeBtn\('move','تحريك العنصر',zoom>1\)/, 'element-move button disabled while zoomed');
 assert.match(canvas, /draggable=\{!panMode&&!it\.locked\}/, 'text not draggable in pan mode');
 assert.match(canvas, /const node=panMode\?null:stage\.findOne/, 'transformer hidden in pan mode');
 assert.match(canvas, /clipX=\{0\} clipY=\{0\} clipWidth=\{900\} clipHeight=\{canvasHeight\}/, 'items clipped to board frame');
@@ -163,5 +167,40 @@ assert.match(canvas, /dragBoundFunc=\{bound\}/, 'image drag bounded by Konva dra
 assert.match(canvas, /boundBoxFunc=\{\(oldBox,newBox\)=>boundTransformBox\(oldBox,newBox,scale,canvasHeight\)\}/, 'transformer box bounded at frame edges');
 assert.match(app, /setItems\(clampImages\(next,h\)\)/, 'every commit clamps stored image positions');
 assert.match(app, /setItems\(clampImages\(next\)\)/, 'property updates clamp stored image positions');
+
+// --- 0.2.14 Hilal spec, numeric proof ---
+// «اجعليها ثابته في حواف الإطار تكبر مع تكبير الإطار وتصغر الى اخر
+// مكان محدد قبل التكبير»: image fixed inside frame, grows with frame
+// zoom (view scale only), zoom-out returns to exact pre-zoom geometry.
+for (const [boardH, img] of [[300, { x: 120, y: 40, width: 660, height: 220 }], [2700, { x: 0, y: 300, width: 900, height: 2100 }]]) {
+  const before = clampImageItem({ type: 'image', ...img }, boardH);
+  for (const zoom of [1.25, 2]) {
+    const fit = fitCanvas(342, 456, boardH);
+    const scale = fit.scale * zoom;
+    // Strong drags on the image itself in all four directions while
+    // zoomed: pan moves scroll only; stored geometry is untouched,
+    // and even a hypothetical element drag is bounded wholly inside.
+    let scroll = { left: 0, top: 0 };
+    const maxTop = Math.max(0, Math.round(boardH * scale) - 456);
+    const maxLeft = Math.max(0, Math.round(900 * scale) - 342);
+    for (const [dx, dy] of [[9999, 0], [-9999, 0], [0, 9999], [0, -9999], [9999, 9999], [-9999, -9999]]) {
+      scroll = dragCanvasScroll(scroll, dx, dy, { maxLeft, maxTop, rtl: true });
+      const b = dragBoundPosition({ x: dx, y: dy }, scale, before.width, before.height, boardH);
+      const lx = b.x / scale, ly = b.y / scale;
+      assert.ok(lx >= 0 && ly >= 0 && lx + before.width <= 900 + 1e-9 && ly + before.height <= boardH + 1e-9,
+        `board ${boardH} zoom ${zoom}: image never exits frame on strong drag ${dx},${dy}`);
+    }
+    // Zoom is view-only: geometry after zoom-out identical, number by number.
+    assert.deepEqual(clampImageItem(before, boardH), before, `board ${boardH} zoom ${zoom}: geometry identical after zoom-out`);
+    assert.deepEqual({ x: before.x, y: before.y, width: before.width, height: before.height }, img,
+      `board ${boardH} zoom ${zoom}: back to exact pre-zoom place and size`);
+  }
+}
+// Every bypass path closed in App: undo/redo/import/retouch/load clamp.
+assert.match(app, /setItems\(clampImages\(history\.at\(-1\)\)\)/, 'undo clamps');
+assert.match(app, /setItems\(clampImages\(future\[0\]\)\)/, 'redo clamps');
+assert.match(app, /setItems\(clampImages\(p\.items,/, 'import clamps with imported board height');
+assert.match(app, /setItems\(clampedNext\)/, 'retouch result clamps');
+assert.match(app, /useEffect\(\(\)=>\{setItems\(cur=>\{const next=clampImages\(cur\);/, 'load/board-height change returns outside image inside');
 
 console.log('canvas grab-pan direction tests passed');

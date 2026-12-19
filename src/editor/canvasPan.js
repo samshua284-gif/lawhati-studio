@@ -31,16 +31,35 @@ export function dragCanvasScroll(start, dx, dy, bounds) {
   return { left: left + 0, top: top + 0 };
 }
 
-// Clamp an image's position inside the board frame while dragging it:
-// it stops at each frame edge and never crosses it. An image larger
-// than the frame may slide only until its far edge meets the frame
-// edge, so it always covers the frame with no gap.
-export function clampImageWithinFrame(x, y, width, height, frameWidth, frameHeight) {
-  const clampAxis = (pos, size, frame) => {
-    const lo = Math.min(0, frame - size);
-    const hi = Math.max(0, frame - size);
-    return Math.max(lo, Math.min(hi, pos));
+// 0.2.14, Hilal's literal spec after the second field failure
+// («ما زالت الصوره تخرج اجعليها ثابته في حواف الإطار تكبر مع تكبير
+// الإطار وتصغر الى اخر مكان محدد قبل التكبير»): the image is FIXED
+// inside the frame edges and never exits, at any zoom. So an image
+// larger than the frame no longer slides with part of it outside —
+// it is scaled down proportionally to fit wholly inside, and its
+// position is clamped to [0, frame-size] on both axes. Zoom is a
+// view-only scale of frame+image together; it never changes the
+// image's stored place or size, so zooming back out returns it to
+// exactly the last place specified before zooming.
+export function fitImageWithinFrame(x, y, width, height, frameWidth, frameHeight) {
+  const w0 = Math.max(1, Number(width) || 1);
+  const h0 = Math.max(1, Number(height) || 1);
+  const k = Math.min(1, frameWidth / w0, frameHeight / h0);
+  const width2 = w0 * k;
+  const height2 = h0 * k;
+  return {
+    x: Math.max(0, Math.min(frameWidth - width2, Number(x) || 0)),
+    y: Math.max(0, Math.min(frameHeight - height2, Number(y) || 0)),
+    width: width2,
+    height: height2,
   };
+}
+
+// Clamp an image's position wholly inside the board frame while
+// dragging it: it stops at each frame edge and never crosses it.
+export function clampImageWithinFrame(x, y, width, height, frameWidth, frameHeight) {
+  const clampAxis = (pos, size, frame) =>
+    Math.max(0, Math.min(Math.max(0, frame - size), pos));
   return {
     x: clampAxis(x, width, frameWidth),
     y: clampAxis(y, height, frameHeight),
@@ -71,24 +90,25 @@ export function dragBoundPosition(pos, scale, width, height, canvasHeight) {
 
 export function boundTransformBox(oldBox, newBox, scale, canvasHeight) {
   const s = Number(scale) > 0 ? Number(scale) : 1;
-  const p = clampImageWithinFrame(
+  // Cap the box SIZE at the frame too (0.2.13 only clamped position,
+  // so anchor-resizing could grow the image beyond the right/bottom
+  // edges — one path by which it still exited).
+  const f = fitImageWithinFrame(
     newBox.x / s, newBox.y / s,
     Math.abs(newBox.width) / s, Math.abs(newBox.height) / s,
     900, canvasHeight,
   );
-  return { ...newBox, x: p.x * s, y: p.y * s };
+  return { ...newBox, x: f.x * s, y: f.y * s, width: f.width * s, height: f.height * s };
 }
 
 // Clamp a stored image item (any commit path: drag, transform, align,
-// keyboard, import, orientation) so its saved position can never sit
-// outside the frame leaving a gap. Oversized images slide only until
-// their far edge meets the frame edge (cover, no white strip).
+// keyboard, import, orientation, undo, load) so it sits wholly inside
+// the frame: oversized images scale down proportionally to fit, and
+// a design saved with the image outside returns inside immediately.
 export function clampImageItem(item, canvasHeight) {
   if (!item || item.type !== 'image') return item;
-  const p = clampImageWithinFrame(
-    Number(item.x) || 0, Number(item.y) || 0,
-    Number(item.width) || 0, Number(item.height) || 0,
-    900, canvasHeight,
-  );
-  return p.x === item.x && p.y === item.y ? item : { ...item, x: p.x, y: p.y };
+  const f = fitImageWithinFrame(item.x, item.y, item.width, item.height, 900, canvasHeight);
+  return f.x === item.x && f.y === item.y && f.width === item.width && f.height === item.height
+    ? item
+    : { ...item, x: f.x, y: f.y, width: f.width, height: f.height };
 }

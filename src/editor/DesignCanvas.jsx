@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Stage, Layer, Rect, Text, Image as KImage, Transformer, Ellipse, RegularPolygon, Star, Line, Arrow } from 'react-konva';
 import { fitCanvas } from './canvasFit.js';
-import { dragCanvasScroll, clampImageWithinFrame, dragBoundPosition, boundTransformBox } from './canvasPan.js';
+import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, dragBoundPosition, boundTransformBox } from './canvasPan.js';
 
 function useImage(src) {
   const [loaded,setLoaded]=useState({src:null,image:null});
@@ -24,16 +24,16 @@ function Picture({item,selected,onPick,onPatch,canvasHeight=300,scale=1,canDrag}
   // saved by an older version with the image outside the frame shows it
   // back inside immediately (Hilal 0.2.12: «الصوره تخرج من حواف الإطار
   // وتبتعد خارجا»).
-  const pos=clampImageWithinFrame(item.x,item.y,item.width,item.height,900,canvasHeight);
+  const pos=fitImageWithinFrame(item.x,item.y,item.width,item.height,900,canvasHeight);
   // Konva-native bound: applied before the position is set, in absolute
   // stage pixels, so the image stops at every frame edge mid-drag and
   // an oversized image slides only until its far edge meets the frame
   // edge — no gap, no white strip.
-  const bound=absPos=>dragBoundPosition(absPos,scale,item.width,item.height,canvasHeight);
-  const clampDrag=e=>{const n=e.target,p=clampImageWithinFrame(n.x(),n.y(),item.width,item.height,900,canvasHeight);n.x(p.x);n.y(p.y);};
-  return image?<KImage id={item.id} image={image} x={pos.x} y={pos.y} width={item.width} height={item.height} opacity={item.opacity??1} stroke={item.stroke||undefined} strokeWidth={item.strokeWidth||0} shadowColor={item.shadowColor||'#000000'} shadowBlur={item.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((item.shadowBlur||0)/2)} shadowEnabled={(item.shadowBlur||0)>0} rotation={item.rotation||0} locked={!!item.locked} draggable={canDrag&&!item.locked} dragBoundFunc={bound}
+  const bound=absPos=>dragBoundPosition(absPos,scale,pos.width,pos.height,canvasHeight);
+  const clampDrag=e=>{const n=e.target,p=clampImageWithinFrame(n.x(),n.y(),pos.width,pos.height,900,canvasHeight);n.x(p.x);n.y(p.y);};
+  return image?<KImage id={item.id} image={image} x={pos.x} y={pos.y} width={pos.width} height={pos.height} opacity={item.opacity??1} stroke={item.stroke||undefined} strokeWidth={item.strokeWidth||0} shadowColor={item.shadowColor||'#000000'} shadowBlur={item.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((item.shadowBlur||0)/2)} shadowEnabled={(item.shadowBlur||0)>0} rotation={item.rotation||0} locked={!!item.locked} draggable={canDrag&&!item.locked} dragBoundFunc={bound}
     onClick={onPick} onTap={onPick} onDragMove={clampDrag} onDragEnd={e=>{clampDrag(e);onPatch({x:e.target.x(),y:e.target.y()});}}
-    onTransformEnd={e=>{const n=e.target,width=Math.max(20,n.width()*n.scaleX()),height=Math.max(20,n.height()*n.scaleY()),p=clampImageWithinFrame(n.x(),n.y(),width,height,900,canvasHeight);onPatch({x:p.x,y:p.y,width,height,rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}}/>:null;
+    onTransformEnd={e=>{const n=e.target,f=fitImageWithinFrame(n.x(),n.y(),Math.max(20,n.width()*n.scaleX()),Math.max(20,n.height()*n.scaleY()),900,canvasHeight);onPatch({x:f.x,y:f.y,width:f.width,height:f.height,rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}}/>:null;
 }
 export default function DesignCanvas({items,onCommit,selected,setSelected,background='#171411',canvasHeight=300}) {
  const stageRef=useRef(null),trRef=useRef(null),wrapRef=useRef(null),panRef=useRef(null),[frame,setFrame]=useState({w:900,h:520}),[zoom,setZoom]=useState(1),[mode,setMode]=useState('move');
@@ -52,13 +52,19 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  // element, bounded at the frame edges. Back at 100% the whole board
  // is visible, so element-move is the mode again.
  useEffect(()=>{setMode(zoom>1?'pan':'move');},[zoom]);
- const panMode=mode==='pan'&&zoom>1;
+ // 0.2.14: while zoomed there is no element-move at all — Hilal's spec
+ // is that the image stays fixed inside the frame, grows with the
+ // frame zoom, and returns to exactly its pre-zoom place on zoom-out.
+ // (In 0.2.13 «تحريك العنصر» stayed tappable while zoomed, and anchor
+ // resizing could grow the image past the frame edges.) Zoom only
+ // scales the stage; stored item geometry is never touched by it.
+ const panMode=zoom>1;
  useEffect(()=>{const stage=stageRef.current;if(!stage||!trRef.current)return;const node=panMode?null:stage.findOne('#'+selected);trRef.current.nodes(node&&!node.attrs.locked?[node]:[]);trRef.current.getLayer()?.batchDraw();},[selected,items,panMode]);
  // Fit the whole board inside the preview frame in both directions
  // (0.2.11): a vertical board used to scale to screen width and stretch
  // far beyond the screen. Zoom enlarges from that fitted size.
  const fit=fitCanvas(frame.w,frame.h,canvasHeight), scale=fit.scale*zoom;
- const patch=(id,p)=>{const next=items.map(x=>{if(x.id!==id)return x;const merged={...x,...p};if(merged.type==='image'){const c=clampImageWithinFrame(merged.x,merged.y,merged.width,merged.height,900,canvasHeight);merged.x=c.x;merged.y=c.y;}return merged;});if(next.some((x,i)=>JSON.stringify(x)!==JSON.stringify(items[i])))onCommit(next);};
+ const patch=(id,p)=>{const next=items.map(x=>{if(x.id!==id)return x;const merged={...x,...p};if(merged.type==='image'){const f=fitImageWithinFrame(merged.x,merged.y,merged.width,merged.height,900,canvasHeight);merged.x=f.x;merged.y=f.y;merged.width=f.width;merged.height=f.height;}return merged;});if(next.some((x,i)=>JSON.stringify(x)!==JSON.stringify(items[i])))onCommit(next);};
  // Grab-pan the viewport: dragging moves the board WITH the finger
  // (native scrolling moved it against the finger), clamped at the
  // frame edges so over-drag stops exactly at the edge and the bottom
@@ -70,7 +76,7 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  const movePan=e=>{const pan=panRef.current,w=wrapRef.current;if(!pan||!w)return;const dx=e.clientX-pan.startX,dy=e.clientY-pan.startY;if(Math.abs(dx)+Math.abs(dy)>4)pan.moved=true;const next=dragCanvasScroll(pan,dx,dy,{maxLeft:w.scrollWidth-w.clientWidth,maxTop:w.scrollHeight-w.clientHeight,rtl:getComputedStyle(w).direction==='rtl'});w.scrollLeft=next.left;w.scrollTop=next.top;};
  const endPan=()=>{const pan=panRef.current;panRef.current=null;if(pan&&!pan.moved&&pan.onStage)setSelected(null);};
  const modeBtn=(value,label,disabled)=><button type="button" className="secondary" aria-pressed={mode===value} disabled={disabled} onClick={()=>setMode(value)} style={{minWidth:44,fontSize:12,lineHeight:1.4,padding:'6px 10px',...(mode===value?{background:'#e9b94f',color:'#171411',fontWeight:'bold'}:{})}}>{label}</button>;
- return <div><div style={{display:'flex',justifyContent:'center',alignItems:'center',gap:12,marginBottom:8,flexWrap:'wrap'}}><button type="button" className="secondary" aria-label="تصغير اللوحة" disabled={zoom<=1} onClick={()=>setZoom(z=>Math.max(1,Math.round((z-.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>−</button><b style={{minWidth:52,textAlign:'center',fontSize:12}}>{Math.round(zoom*100)}٪</b><button type="button" className="secondary" aria-label="تكبير اللوحة" disabled={zoom>=4} onClick={()=>setZoom(z=>Math.min(4,Math.round((z+.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>+</button>{modeBtn('pan','تحريك العرض',zoom<=1)}{modeBtn('move','تحريك العنصر',false)}</div><div ref={wrapRef} className="konva-wrap" onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} style={{overflow:'auto',justifyContent:zoom>1?'flex-start':'center',maxHeight:frame.h+16,touchAction:zoom>1?'none':'auto',cursor:panMode?'grab':'default'}}><Stage ref={stageRef} width={Math.round(900*scale)} height={Math.round(canvasHeight*scale)} scaleX={scale} scaleY={scale} onMouseDown={startPan} onTouchStart={startPan}>
+ return <div><div style={{display:'flex',justifyContent:'center',alignItems:'center',gap:12,marginBottom:8,flexWrap:'wrap'}}><button type="button" className="secondary" aria-label="تصغير اللوحة" disabled={zoom<=1} onClick={()=>setZoom(z=>Math.max(1,Math.round((z-.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>−</button><b style={{minWidth:52,textAlign:'center',fontSize:12}}>{Math.round(zoom*100)}٪</b><button type="button" className="secondary" aria-label="تكبير اللوحة" disabled={zoom>=4} onClick={()=>setZoom(z=>Math.min(4,Math.round((z+.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>+</button>{modeBtn('pan','تحريك العرض',zoom<=1)}{modeBtn('move','تحريك العنصر',zoom>1)}</div><div ref={wrapRef} className="konva-wrap" onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} style={{overflow:'auto',justifyContent:zoom>1?'flex-start':'center',maxHeight:frame.h+16,touchAction:zoom>1?'none':'auto',cursor:panMode?'grab':'default'}}><Stage ref={stageRef} width={Math.round(900*scale)} height={Math.round(canvasHeight*scale)} scaleX={scale} scaleY={scale} onMouseDown={startPan} onTouchStart={startPan}>
  {/* Items are clipped to the board frame: nothing renders outside it,
      whatever a stored position says. The gold frame lives on the layer
      above the items, so a moving image can never cover/hide it
