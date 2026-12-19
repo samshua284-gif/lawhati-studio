@@ -361,19 +361,22 @@ export function coverViewBox(item, frameWidth, frameHeight) {
 // A frame-filling (or already cover) image instead fills the frame
 // exactly, edge to edge, with the symmetric cover crop at render.
 // 0.2.19 follow-up: Hilal asked «لماذا يتم حذف العنصر في اسم المحل
-// ونشاطك التجاري» — his frame-filling photo sat ON TOP of the
-// «اسم المحل» / «اكتب نشاطك التجاري هنا» texts (added after them),
-// hiding both; reaching the texts meant the photo had to go, so it
-// looked deleted. A frame-filling photo is the board background:
-// it renders behind texts/shapes/other images, which stay visible
-// and editable over it. Relative order inside each group is kept.
+// ونشاطك التجاري», then clarified «لان الصوره تظهر امام الكتابه» —
+// the photo sits in FRONT of the writing, covering «اسم المحل» and
+// «اكتب نشاطك التجاري هنا». Nothing was deleted; the texts were
+// hidden under the photo. Layer order is therefore fixed: a
+// frame-filling photo is the board background (very back), other
+// images/shapes above it, and texts ALWAYS above images, in the
+// editor and in export/print. The photo stays selectable/movable
+// from any visible part of it or from Layers. Relative order
+// inside each group is kept.
 export function orderFrameFillBehind(items, canvasHeight) {
   const isBg = (it) => it && it.type === 'image'
     && (it.coverFrame || it.coverTrim || isFrameFillingImage(it, canvasHeight));
   const bg = items.filter(isBg);
-  if (!bg.length) return items;
-  const rest = items.filter((it) => !isBg(it));
-  const ordered = [...bg, ...rest];
+  const texts = items.filter((it) => it && it.type === 'text');
+  const rest = items.filter((it) => !isBg(it) && !(it && it.type === 'text'));
+  const ordered = [...bg, ...rest, ...texts];
   return ordered.some((it, i) => it !== items[i]) ? ordered : items;
 }
 

@@ -475,7 +475,7 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
  const buildSvg=(physicalSize=false)=>{
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
   const shadowDefs='<filter id="lawhatiShadow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur in="SourceAlpha" stdDeviation="4" result="blur"/><feOffset in="blur" dx="0" dy="3" result="offset"/><feComponentTransfer><feFuncA type="linear" slope=".45"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>';
-  const body=items.filter(x=>!x.hidden).map((x,i)=>{
+  const body=orderFrameFillBehind(items,canvasHeight).filter(x=>!x.hidden).map((x,i)=>{
    const cx=x.type==='text'?x.x:x.x+(x.width||0)/2,cy=x.type==='text'?x.y:x.y+(x.height||0)/2,rotate=x.rotation? ' transform="rotate('+Number(x.rotation)+' '+cx+' '+cy+')"':'';
    const opacity=Number.isFinite(x.opacity)?Math.max(0,Math.min(1,x.opacity)):1;
    const filter=(x.shadowBlur||0)>0?' filter="url(#lawhatiShadow)"':'';

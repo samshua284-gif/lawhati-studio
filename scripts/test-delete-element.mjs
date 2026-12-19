@@ -90,5 +90,22 @@ assert.match(app, /if\(!opts\?\.silent\)\{setHistory/, 'silent commit pushes no 
 const canvas = readFileSync(`${root}src/editor/DesignCanvas.jsx`, 'utf8');
 assert.match(canvas, /onPatch\(\{coverTrim:trim,coverBg:bg\},\{silent:true\}\)/, 'cover trim/colour recorded silently');
 assert.match(app, /target\.closest\?\.\('input,textarea,select,\[contenteditable\]'\)/, 'delete key guarded while typing');
+// Hilal clarified: «لان الصوره تظهر امام الكتابه» — texts always
+// above images, not only above a frame-filling photo.
+{
+  const brand = { id: 'brand', type: 'text', text: 'اسم المحل', x: 180, y: 70, width: 540, fontSize: 100 };
+  const sub = { id: 'sub', type: 'text', text: 'اكتب نشاطك التجاري هنا', x: 180, y: 185, width: 540, fontSize: 35 };
+  const photo = { id: 'img1', type: 'image', x: 0, y: 0, width: 900, height: 300, coverFrame: true, src: 'data:image/jpeg;base64,PHOTO' };
+  const logo = { id: 'logo', type: 'image', x: 350, y: 90, width: 200, height: 120, src: 'data:image/png;base64,LOGO' };
+  const ordered = orderFrameFillBehind([brand, logo, sub, photo], 300);
+  assert.deepEqual(ordered.map(x => x.id), ['img1', 'logo', 'brand', 'sub'],
+    'frame photo background, other image middle, texts always on top');
+  // Text fully over the frame photo: later in render order = drawn
+  // after (above) it, in editor and export alike.
+  assert.ok(ordered.indexOf(brand) > ordered.indexOf(photo), 'shop name drawn above photo');
+  assert.ok(ordered.indexOf(sub) > ordered.indexOf(photo), 'activity text drawn above photo');
+}
+assert.match(canvas, /orderFrameFillBehind\(items,canvasHeight\)\.filter/, 'editor renders texts above images');
+assert.match(app, /const body=orderFrameFillBehind\(items,canvasHeight\)/, 'export prints texts above images');
 
 console.log('delete element tests passed');
