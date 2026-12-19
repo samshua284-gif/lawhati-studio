@@ -11,12 +11,12 @@ function inpaint(imageData,mask,width,height){
  const active=new Uint8Array(mask);
  // Expand the selected area slightly to avoid leaving a dark fringe.
  const expanded=new Uint8Array(mask);
- for(let y=1;y<height-1;y++)for(let x=1;x<width-1;x++){
+ for(let y=Math.max(1,minY-1);y<Math.min(height-1,maxY+2);y++)for(let x=Math.max(1,minX-1);x<Math.min(width-1,maxX+2);x++){
   const i=y*width+x;
   if(mask[i]){expanded[i]=1;expanded[i-1]=1;expanded[i+1]=1;expanded[i-width]=1;expanded[i+width]=1;}
  }
- let remaining=0;
- for(let i=0;i<expanded.length;i++)if(expanded[i]){active[i]=1;remaining++;}
+ let remaining=0,minX=width,minY=height,maxX=0,maxY=0;
+ for(let i=0;i<expanded.length;i++)if(expanded[i]){active[i]=1;remaining++;const x=i%width,y=Math.floor(i/width);minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
  // Propagate color inward from the unselected boundary, layer by layer.
  let rounds=0;
  while(remaining&&rounds<Math.max(width,height)){
@@ -59,8 +59,9 @@ export default function RetouchEditor({src,originalSrc,onApply,onClose}){
  const start=e=>{if(busy||compare)return;e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);historyRef.current.push(maskRef.current.slice());paint(e);};
  const move=e=>{if(e.buttons===1&&e.currentTarget.hasPointerCapture(e.pointerId))paint(e);};
  const undo=()=>{const previous=historyRef.current.pop();if(!previous)return;maskRef.current=previous;setHasMask(previous.some(Boolean));setRevision(v=>v+1);};
- const clear=()=>{maskRef.current=new Uint8Array(dimensions.w*dimensions.h);historyRef.current.push(maskRef.current.slice());setHasMask(false);setRevision(v=>v+1);};
+ const clear=()=>{historyRef.current.push(maskRef.current.slice());maskRef.current=new Uint8Array(dimensions.w*dimensions.h);setHasMask(false);setRevision(v=>v+1);};
  const remove=async()=>{if(!hasMask||busy)return;setBusy(true);try{const canvas=imageCanvas.current,ctx=canvas.getContext('2d',{willReadFrequently:true});const pixels=ctx.getImageData(0,0,dimensions.w,dimensions.h);const result=inpaint(pixels,maskRef.current,dimensions.w,dimensions.h);ctx.putImageData(result,0,0);const data=canvas.toDataURL('image/png');setCurrentSrc(data);maskRef.current=new Uint8Array(dimensions.w*dimensions.h);historyRef.current=[];setHasMask(false);setRevision(v=>v+1);}catch(error){console.error('Local blemish removal failed',error);}finally{setBusy(false);}};
+ const restoreMarked=async()=>{if(!hasMask||!originalSrc||busy)return;setBusy(true);try{const img=await loadImage(originalSrc);const restoreCanvas=document.createElement('canvas');restoreCanvas.width=dimensions.w;restoreCanvas.height=dimensions.h;const restoreCtx=restoreCanvas.getContext('2d',{willReadFrequently:true});restoreCtx.drawImage(img,0,0,dimensions.w,dimensions.h);const clean=restoreCtx.getImageData(0,0,dimensions.w,dimensions.h).data;const canvas=imageCanvas.current,ctx=canvas.getContext('2d',{willReadFrequently:true}),current=ctx.getImageData(0,0,dimensions.w,dimensions.h);for(let i=0;i<maskRef.current.length;i++)if(maskRef.current[i]){const p=i*4;current.data[p]=clean[p];current.data[p+1]=clean[p+1];current.data[p+2]=clean[p+2];current.data[p+3]=clean[p+3];}ctx.putImageData(current,0,0);setCurrentSrc(canvas.toDataURL('image/png'));maskRef.current=new Uint8Array(dimensions.w*dimensions.h);historyRef.current=[];setHasMask(false);setRevision(v=>v+1);}catch(error){console.error(error);}finally{setBusy(false);}};
  const restoreOriginal=async()=>{if(!originalSrc||busy)return;setBusy(true);try{const img=await loadImage(originalSrc);const canvas=imageCanvas.current;canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;canvas.getContext('2d').drawImage(img,0,0);maskCanvas.current.width=img.naturalWidth;maskCanvas.current.height=img.naturalHeight;maskRef.current=new Uint8Array(img.naturalWidth*img.naturalHeight);historyRef.current=[];setDimensions(d=>({...d,w:img.naturalWidth,h:img.naturalHeight,fit:Math.min(Math.max(240,Math.min(window.innerWidth-64,900))/img.naturalWidth,Math.max(240,window.innerHeight*.48)/img.naturalHeight,1)}));setCurrentSrc(originalSrc);setHasMask(false);setRevision(v=>v+1);}catch(error){console.error(error);}finally{setBusy(false);}};
  const showCompare=async()=>{if(compare){setCompare(false);return;}setCompare(true);};
  return <div className="retouch-editor" onClick={e=>e.stopPropagation()}>
@@ -75,7 +76,7 @@ export default function RetouchEditor({src,originalSrc,onApply,onClose}){
    <button type="button" className="secondary" onClick={undo} disabled={!historyRef.current.length}><Undo2 size={15}/> تراجع عن التحديد</button>
    <button type="button" className="secondary" onClick={clear} disabled={!hasMask}><Trash2 size={15}/> مسح التحديد</button>
    <button type="button" className="secondary" onClick={showCompare}><Eye size={15}/>{compare?'العودة للمحرر':'مقارنة قبل / بعد'}</button>
-   <button type="button" className="secondary" onClick={restoreOriginal} disabled={busy}><RotateCcw size={15}/> استعادة المحسّنة الأصلية</button>
+   <button type="button" className="secondary" onClick={restoreMarked} disabled={!hasMask||busy}><RotateCcw size={15}/> استعادة المنطقة المحددة</button><button type="button" className="secondary" onClick={restoreOriginal} disabled={busy}><RotateCcw size={15}/> استعادة المحسّنة الأصلية</button>
    <button type="button" className="primary" onClick={remove} disabled={!hasMask||busy}>{busy?'جارٍ إزالة العيب…':'إزالة العيب المحدد'}</button>
    <button type="button" className="primary" onClick={()=>onApply(currentSrc)} disabled={busy}><Check size={15}/> اعتماد النتيجة</button>
    <button type="button" className="secondary" onClick={onClose}>إغلاق</button>
