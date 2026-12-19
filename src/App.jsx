@@ -379,6 +379,7 @@ export default function App(){
    alphaCanvas=document.createElement('canvas');alphaCanvas.width=width;alphaCanvas.height=height;
    const alphaCtx=alphaCanvas.getContext('2d',{willReadFrequently:true});
    if(!alphaCtx)throw new Error('Alpha canvas is unavailable');
+   alphaCtx.imageSmoothingEnabled=true;alphaCtx.imageSmoothingQuality='high';
    alphaCtx.drawImage(image,0,0,width,height);
    const alpha=alphaCtx.getImageData(0,0,width,height).data;
    blendWithNaturalBase(result,alpha,width,height,enhancementLook==='natural'?0.68:1);
