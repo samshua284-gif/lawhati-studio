@@ -192,23 +192,14 @@ export default function App(){
   try{
    const {match,fileName,baseName}=getEnhancedData();
    if(Capacitor.isNativePlatform()){
-    // Media v7 stores app-owned albums below getAlbumsPath(). Use the actual
-    // directory path so saving does not depend on MediaStore indexing an empty album.
+    // Save directly into the app's public media directory. It is already an
+    // existing directory, so no album lookup/creation race can block the save.
     const rootResult=await Media.getAlbumsPath();
-    const root=String(rootResult?.path||'').replace(/[\\/]+$/,'');
-    if(!root)throw new Error('Gallery storage path unavailable');
-    const albumIdentifier=root+'/Lawhati Studio';
-    const albums=await Media.getAlbums();
-    const album=albums?.albums?.find(item=>item.name==='Lawhati Studio');
-    if(!album){
-     try{await Media.createAlbum({name:'Lawhati Studio'});}
-     catch(error){
-      if(!String(error?.message||error).toLowerCase().includes('already exists'))throw error;
-     }
-    }
-    const saved=await Media.savePhoto({path:active.src,albumIdentifier:album?.identifier||albumIdentifier,fileName:baseName});
+    const albumIdentifier=String(rootResult?.path||'').replace(/[\\/]+$/,'');
+    if(!albumIdentifier)throw new Error('Gallery storage path unavailable');
+    const saved=await Media.savePhoto({path:active.src,albumIdentifier,fileName:baseName});
     if(!saved?.filePath)throw new Error('Gallery plugin did not return a saved file path');
-    setNotice('تم حفظ الصورة مباشرة في ألبوم «Lawhati Studio» داخل معرض الصور.');
+    setNotice('تم حفظ الصورة في معرض الصور بنجاح.');
     return;
    }
    const binary=atob(match[3]),bytes=new Uint8Array(binary.length);
