@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { deleteSelectedItem } from '../src/editor/deleteItem.js';
+import { clampImageItem, orderFrameFillBehind } from '../src/editor/canvasPan.js';
 
 const root = new URL('..', import.meta.url).pathname;
 const app = readFileSync(`${root}src/App.jsx`, 'utf8');
@@ -46,5 +47,48 @@ assert.match(
   /<button onClick=\{\(\)=>\{setSelected\(x\.id\);setTool\(x\.type==='text'\?'text':'images'\)\}\}>/,
   'layers rows must still select any element, including a covered big image',
 );
+
+// 0.2.19 follow-up: «لماذا يتم حذف العنصر في اسم المحل ونشاطك
+// التجاري». His frame-filling photo was added after the two default
+// texts and covered them whole, so reaching «اسم المحل» meant the
+// photo disappeared. The photo is now the board background (behind
+// the texts), and selecting/editing either text deletes nothing.
+{
+  const brand = { id: 'brand', type: 'text', text: 'اسم المحل', x: 180, y: 70, width: 540, fontSize: 100 };
+  const sub = { id: 'sub', type: 'text', text: 'اكتب نشاطك التجاري هنا', x: 180, y: 185, width: 540, fontSize: 35 };
+  const photo = { id: 'img1', type: 'image', x: 87, y: 2, width: 725, height: 297, src: 'data:image/jpeg;base64,PHOTO' };
+  const clampImages = (next, h = 300) => orderFrameFillBehind(next.map(it => clampImageItem(it, h)), h);
+  // Photo added last still renders behind both texts.
+  let design = clampImages([brand, sub, photo]);
+  assert.deepEqual(design.map(x => x.id), ['img1', 'brand', 'sub'],
+    'frame-filling photo goes behind shop-name/activity texts');
+  assert.equal(design[0].coverFrame, true, 'photo still fills frame as background');
+  // Select + edit «اسم المحل» (the App update() map), then the
+  // activity text: photo and the other text survive every edit.
+  const edit = (list, id, p) => clampImages(list.map(x => x.id === id ? { ...x, ...p } : x));
+  design = edit(design, 'brand', { text: 'محل النور' });
+  assert.deepEqual(design.map(x => x.id), ['img1', 'brand', 'sub'], 'editing shop name deletes nothing');
+  assert.equal(design.find(x => x.id === 'sub').text, 'اكتب نشاطك التجاري هنا', 'activity text untouched');
+  design = edit(design, 'sub', { text: 'تجارة عامة' });
+  assert.deepEqual(design.map(x => x.id), ['img1', 'brand', 'sub'], 'editing activity deletes nothing');
+  assert.equal(design.find(x => x.id === 'brand').text, 'محل النور', 'shop name untouched');
+  // Explicit delete removes only the selected one; undo snapshot
+  // (shallow copy, as App commit pushes) restores it whole.
+  const beforeDelete = design.map(x => ({ ...x }));
+  const afterDelete = deleteSelectedItem(design, 'brand');
+  assert.deepEqual(afterDelete.map(x => x.id), ['img1', 'sub'], 'deleting shop name keeps photo + activity');
+  assert.deepEqual(clampImages(beforeDelete).map(x => x.id), ['img1', 'brand', 'sub'],
+    'undo restores deleted text with photo and other text');
+  const photoDeleted = deleteSelectedItem(design, 'img1');
+  assert.deepEqual(photoDeleted.map(x => x.id), ['brand', 'sub'], 'deleting photo keeps both texts');
+  assert.deepEqual(clampImages(beforeDelete).map(x => x.id), ['img1', 'brand', 'sub'],
+    'undo restores deleted photo behind texts');
+}
+// Automatic cover bookkeeping is silent (no undo-history step), and
+// Delete/Backspace cannot fire while typing in a text field.
+assert.match(app, /if\(!opts\?\.silent\)\{setHistory/, 'silent commit pushes no undo history');
+const canvas = readFileSync(`${root}src/editor/DesignCanvas.jsx`, 'utf8');
+assert.match(canvas, /onPatch\(\{coverTrim:trim,coverBg:bg\},\{silent:true\}\)/, 'cover trim/colour recorded silently');
+assert.match(app, /target\.closest\?\.\('input,textarea,select,\[contenteditable\]'\)/, 'delete key guarded while typing');
 
 console.log('delete element tests passed');

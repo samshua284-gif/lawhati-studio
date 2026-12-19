@@ -231,6 +231,113 @@ export function coverCrop(sourceWidth, sourceHeight, frameWidth, frameHeight) {
   };
 }
 
+// 0.2.19: 0.2.18 finally engaged the cover fill on Hilal's photo
+// and he reported «خطأ وكذلك في العمودي» — the horizontal frame
+// filled edge to edge but the crop ate most of the photo, leaving
+// only the lower face. His photo's aspect is far from the 3:1
+// board, so a symmetric cover crop is not the «قصّ بسيط» (small
+// crop) he chose: it discards most of the picture. The crop is
+// therefore capped: when covering would crop more than ~15% of
+// the (white-margin-trimmed) photo, the whole photo is shown
+// contained inside the frame instead and the remaining frame area
+// is filled with the photo's own edge/background colour, so there
+// are no white strips, no black gap, and no cropped face — in
+// both orientations and in export/print. A genuinely small crop
+// (<=15%) keeps the cover fill exactly as he chose it.
+export const COVER_MAX_CROP_FRACTION = 0.15;
+
+// Fraction of the region a cover crop into the frame would discard.
+export function coverCropFraction(region, frameWidth, frameHeight) {
+  const c = coverCropInRegion(region, frameWidth, frameHeight);
+  return 1 - (c.cropWidth * c.cropHeight) / (region.width * region.height);
+}
+
+// How a frame-filling photo fills the frame: 'cover' (symmetric
+// small crop, edge to edge) or 'contain' (whole trimmed photo
+// centred inside, remainder filled with its edge colour). The
+// contain rect is in board coordinates; crop is the source region
+// to draw (the trimmed content box, so baked white margins never
+// show in either mode).
+export function frameFillLayout(region, frameWidth, frameHeight) {
+  const croppedFraction = coverCropFraction(region, frameWidth, frameHeight);
+  if (croppedFraction <= COVER_MAX_CROP_FRACTION) {
+    return { mode: 'cover', croppedFraction, crop: coverCropInRegion(region, frameWidth, frameHeight) };
+  }
+  const scale = Math.min(frameWidth / region.width, frameHeight / region.height);
+  const width = region.width * scale;
+  const height = region.height * scale;
+  return {
+    mode: 'contain',
+    croppedFraction,
+    crop: { cropX: region.x, cropY: region.y, cropWidth: region.width, cropHeight: region.height, scale },
+    rect: { x: (frameWidth - width) / 2, y: (frameHeight - height) / 2, width, height },
+  };
+}
+
+// The photo's own background colour, sampled from just inside the
+// trimmed content box's border (median per channel over the border
+// ring, so a face or headdress touching one stretch of edge does
+// not skew it). Filling the contain remainder with this colour
+// extends the photo's background to the frame edges instead of
+// leaving white strips or a black gap. Input is an RGBA pixel
+// array of a possibly downscaled copy; region is in that copy's
+// pixels. Returns a CSS hex colour, or null when nothing opaque
+// could be sampled.
+export function edgeBackgroundColor(data, width, height, region) {
+  if (!data || width < 2 || height < 2 || !region) return null;
+  const x0 = Math.max(0, Math.floor(region.x));
+  const y0 = Math.max(0, Math.floor(region.y));
+  const x1 = Math.min(width - 1, Math.ceil(region.x + region.width) - 1);
+  const y1 = Math.min(height - 1, Math.ceil(region.y + region.height) - 1);
+  if (x1 < x0 || y1 < y0) return null;
+  const rs = [], gs = [], bs = [];
+  const take = (x, y) => {
+    const i = (y * width + x) * 4;
+    if (data[i + 3] < 250) return;
+    rs.push(data[i]); gs.push(data[i + 1]); bs.push(data[i + 2]);
+  };
+  // Two-pixel-deep ring just inside the content box.
+  for (let d = 0; d < 2; d++) {
+    for (let x = x0; x <= x1; x++) { take(x, Math.min(y1, y0 + d)); take(x, Math.max(y0, y1 - d)); }
+    for (let y = y0; y <= y1; y++) { take(Math.min(x1, x0 + d), y); take(Math.max(x0, x1 - d), y); }
+  }
+  if (!rs.length) return null;
+  const median = (a) => { a.sort((p, q) => p - q); return a[Math.floor(a.length / 2)]; };
+  const hex = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  return `#${hex(median(rs))}${hex(median(gs))}${hex(median(bs))}`;
+}
+
+// Export layout for a cover image: the same cover/contain decision
+// the editor makes, from the stored white-margin trim (fractions
+// of the source) and the stored edge colour, so SVG/PDF print
+// shows exactly what the editor shows — small symmetric crop, or
+// the whole photo contained over its own background colour, never
+// white bands and never a cropped face. Without a stored trim the
+// whole source is the region. Null when the item is not a cover
+// image or has no usable source size.
+export function coverExportLayout(item, frameWidth, frameHeight) {
+  const sw = Number(item?.sourceWidth) || 0;
+  const sh = Number(item?.sourceHeight) || 0;
+  if (!item?.coverFrame || sw < 2 || sh < 2) return null;
+  const t = item.coverTrim;
+  const region = t
+    ? { x: t.x * sw, y: t.y * sh, width: t.width * sw, height: t.height * sh }
+    : { x: 0, y: 0, width: sw, height: sh };
+  if (!(region.width > 1 && region.height > 1)) return null;
+  const layout = frameFillLayout(region, frameWidth, frameHeight);
+  const bg = typeof item.coverBg === 'string' && /^#[0-9a-f]{6}$/i.test(item.coverBg) ? item.coverBg : null;
+  if (layout.mode === 'cover') {
+    const c = layout.crop;
+    return { mode: 'cover', croppedFraction: layout.croppedFraction, viewBox: `${c.cropX} ${c.cropY} ${c.cropWidth} ${c.cropHeight}`, bg };
+  }
+  return {
+    mode: 'contain',
+    croppedFraction: layout.croppedFraction,
+    viewBox: `${region.x} ${region.y} ${region.width} ${region.height}`,
+    bg,
+  };
+}
+
 // SVG viewBox (source pixels) for a cover image in export: the
 // white-margin-trimmed content box cover-cropped to the frame
 // aspect, so print export drops the same baked white bands the
@@ -253,6 +360,23 @@ export function coverViewBox(item, frameWidth, frameHeight) {
 // a design saved with the image outside returns inside immediately.
 // A frame-filling (or already cover) image instead fills the frame
 // exactly, edge to edge, with the symmetric cover crop at render.
+// 0.2.19 follow-up: Hilal asked «لماذا يتم حذف العنصر في اسم المحل
+// ونشاطك التجاري» — his frame-filling photo sat ON TOP of the
+// «اسم المحل» / «اكتب نشاطك التجاري هنا» texts (added after them),
+// hiding both; reaching the texts meant the photo had to go, so it
+// looked deleted. A frame-filling photo is the board background:
+// it renders behind texts/shapes/other images, which stay visible
+// and editable over it. Relative order inside each group is kept.
+export function orderFrameFillBehind(items, canvasHeight) {
+  const isBg = (it) => it && it.type === 'image'
+    && (it.coverFrame || it.coverTrim || isFrameFillingImage(it, canvasHeight));
+  const bg = items.filter(isBg);
+  if (!bg.length) return items;
+  const rest = items.filter((it) => !isBg(it));
+  const ordered = [...bg, ...rest];
+  return ordered.some((it, i) => it !== items[i]) ? ordered : items;
+}
+
 export function clampImageItem(item, canvasHeight) {
   if (!item || item.type !== 'image') return item;
   if (item.coverFrame || item.coverTrim || isFrameFillingImage(item, canvasHeight)) {
