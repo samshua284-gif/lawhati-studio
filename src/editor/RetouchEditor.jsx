@@ -4,33 +4,59 @@ import {Brush,Undo2,ZoomIn,ZoomOut,Eye,Check,RotateCcw,Trash2} from 'lucide-reac
 const loadImage=src=>new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;image.src=src;});
 
 function inpaint(imageData,mask,width,height){
- const result=imageData.data,expanded=new Uint8Array(mask);
+ // Conservative harmonic fill: keep all unmasked pixels fixed and solve only
+ // inside the selected region. Jacobi buffers prevent newly filled pixels
+ // from cascading across the whole mask in a single pass.
+ const source=imageData.data;
  let minX=width,minY=height,maxX=-1,maxY=-1;
- for(let i=0;i<mask.length;i++)if(mask[i]){const x=i%width,y=Math.floor(i/width);minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
- if(maxX<0)return new ImageData(result,width,height);
- for(let y=Math.max(1,minY-2);y<Math.min(height-1,maxY+3);y++)for(let x=Math.max(1,minX-2);x<Math.min(width-1,maxX+3);x++){
-  const p=y*width+x;if(!mask[p])continue;
-  expanded[p]=1;expanded[p-1]=1;expanded[p+1]=1;expanded[p-width]=1;expanded[p+width]=1;
+ for(let i=0;i<mask.length;i++)if(mask[i]){
+  const x=i%width,y=Math.floor(i/width);
+  minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);
  }
- let left=width,top=height,right=0,bottom=0,remaining=0;
- for(let y=Math.max(1,minY-3);y<Math.min(height-1,maxY+4);y++)for(let x=Math.max(1,minX-3);x<Math.min(width-1,maxX+4);x++)if(expanded[y*width+x]){left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y);remaining++;}
- let rounds=0;
- while(remaining&&rounds<Math.max(right-left+1,bottom-top+1)){
-  const updates=[];
+ if(maxX<0)return new ImageData(new Uint8ClampedArray(source),width,height);
+ // A one-pixel expansion softens brush-edge seams without flooding a large area.
+ const region=new Uint8Array(mask);
+ for(let y=Math.max(1,minY-1);y<=Math.min(height-2,maxY+1);y++)for(let x=Math.max(1,minX-1);x<=Math.min(width-2,maxX+1);x++){
+  const p=y*width+x;
+  if(mask[p]||mask[p-1]||mask[p+1]||mask[p-width]||mask[p+width])region[p]=1;
+ }
+ let left=width,top=height,right=0,bottom=0,area=0;
+ for(let y=Math.max(1,minY-1);y<=Math.min(height-2,maxY+1);y++)for(let x=Math.max(1,minX-1);x<=Math.min(width-2,maxX+1);x++)if(region[y*width+x]){
+  left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y);area++;
+ }
+ if(!area)return new ImageData(new Uint8ClampedArray(source),width,height);
+ const current=new Float32Array(source.length),next=new Float32Array(source.length);
+ current.set(source);next.set(source);
+ // Small blemishes converge quickly; cap work for mobile devices.
+ const span=Math.max(right-left+1,bottom-top+1);
+ const iterations=Math.min(320,Math.max(80,span*2));
+ for(let round=0;round<iterations;round++){
+  next.set(current);
+  let maxDelta=0;
   for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++){
-   const p=y*width+x;if(!expanded[p])continue;
-   let r=0,g=0,b=0,n=0;
-   for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
-    if(!dx&&!dy)continue;const q=(y+dy)*width+x+dx;if(expanded[q])continue;
-    r+=result[q*4];g+=result[q*4+1];b+=result[q*4+2];n++;
+   const p=y*width+x;if(!region[p])continue;
+   const q=p*4;
+   for(let ch=0;ch<3;ch++){
+    const value=(current[(p-1)*4+ch]+current[(p+1)*4+ch]+current[(p-width)*4+ch]+current[(p+width)*4+ch])*.25;
+    maxDelta=Math.max(maxDelta,Math.abs(value-current[q+ch]));
+    next[q+ch]=value;
    }
-   if(n)updates.push([p,r/n,g/n,b/n]);
   }
-  if(!updates.length)break;
-  for(const [p,r,g,b] of updates){result[p*4]=r;result[p*4+1]=g;result[p*4+2]=b;expanded[p]=0;remaining--;}
-  rounds++;
+  current.set(next);
+  if(round>24&&maxDelta<.08)break;
  }
- return new ImageData(result,width,height);
+ const output=new Uint8ClampedArray(source);
+ // Feather only the very edge of the painted mask to avoid a hard cut.
+ for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++){
+  const p=y*width+x;if(!region[p])continue;
+  const q=p*4;
+  const selected=mask[p]?1:0;
+  let edge=0;
+  if(!selected)edge=.48;
+  const amount=selected?1:edge;
+  for(let ch=0;ch<3;ch++)output[q+ch]=Math.round(source[q+ch]*(1-amount)+current[q+ch]*amount);
+ }
+ return new ImageData(output,width,height);
 }
 
 export default function RetouchEditor({src,originalSrc,onApply,onClose}){
