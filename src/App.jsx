@@ -192,37 +192,47 @@ export default function App(){
   try{
    const {match,fileName,baseName}=getEnhancedData();
    if(Capacitor.isNativePlatform()){
-    let albums=await Media.getAlbums();
-    let album=albums?.albums?.find(item=>item.name==='Lawhati Studio');
+    // Media v7 stores app-owned albums below getAlbumsPath(). Use the actual
+    // directory path so saving does not depend on MediaStore indexing an empty album.
+    const rootResult=await Media.getAlbumsPath();
+    const root=String(rootResult?.path||'').replace(/[\\/]+$/,'');
+    if(!root)throw new Error('Gallery storage path unavailable');
+    const albumIdentifier=root+'/Lawhati Studio';
+    const albums=await Media.getAlbums();
+    const album=albums?.albums?.find(item=>item.name==='Lawhati Studio');
     if(!album){
-     await Media.createAlbum({name:'Lawhati Studio'});
-     albums=await Media.getAlbums();
-     album=albums?.albums?.find(item=>item.name==='Lawhati Studio');
+     try{await Media.createAlbum({name:'Lawhati Studio'});}
+     catch(error){
+      if(!String(error?.message||error).toLowerCase().includes('already exists'))throw error;
+     }
     }
-    if(!album?.identifier)throw new Error('Gallery album unavailable');
-    await Media.savePhoto({path:'data:'+((active.src.split(',')[0]||'').replace(/^data:/,''))+','+match[3],albumIdentifier:album.identifier,fileName:baseName});
-    setNotice('تم حفظ الصورة مباشرة في استوديو الصور داخل ألبوم «Lawhati Studio».');
+    const saved=await Media.savePhoto({path:active.src,albumIdentifier:album?.identifier||albumIdentifier,fileName:baseName});
+    if(!saved?.filePath)throw new Error('Gallery plugin did not return a saved file path');
+    setNotice('تم حفظ الصورة مباشرة في ألبوم «Lawhati Studio» داخل معرض الصور.');
     return;
    }
    const binary=atob(match[3]),bytes=new Uint8Array(binary.length);
    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
-   const blob=new Blob([bytes],{type:'image/'+(fileName.endsWith('.jpg')?'jpeg':fileName.endsWith('.webp')?'webp':'png')});
+   const blob=new Blob([bytes],{type:match[1]||'image/png'});
    const url=URL.createObjectURL(blob),a=document.createElement('a');
    a.href=url;a.download=fileName;a.style.display='none';document.body.appendChild(a);a.click();a.remove();
    setTimeout(()=>URL.revokeObjectURL(url),60000);
    setNotice('بدأ تنزيل الصورة المحسّنة إلى جهازك.');
   }catch(error){
    console.error('Enhanced image save failed',error);
-   setNotice('تعذر حفظ الصورة في الاستوديو. تحقق من صلاحية الوصول إلى الصور ثم حاول مجدداً.');
+   const detail=String(error?.message||error?.code||error||'Unknown error');
+   setNotice('تعذر حفظ الصورة: '+detail);
   }
  };
  const shareEnhancedImage=async()=>{
   try{
    const {match,fileName}=getEnhancedData();
    if(Capacitor.isNativePlatform()){
-    const saved=await Filesystem.writeFile({path:fileName,data:match[3],directory:Directory.Cache,recursive:true});
-    if(!saved?.uri)throw new Error('Native file URI unavailable');
-    await Share.share({title:'الصورة المحسّنة',text:'الصورة المحسّنة من لوحتي',files:[saved.uri],dialogTitle:'مشاركة الصورة المحسّنة'});
+    const cacheName='lawhati-share-'+Date.now()+'-'+fileName;
+    const saved=await Filesystem.writeFile({path:cacheName,data:match[3],directory:Directory.Cache,recursive:true});
+    const fileUri=saved?.uri;
+    if(!fileUri)throw new Error('Cache file URI unavailable');
+    await Share.share({title:'الصورة المحسّنة',text:'الصورة المحسّنة من لوحتي',files:[fileUri],dialogTitle:'مشاركة الصورة المحسّنة'});
     setNotice('تم فتح قائمة مشاركة الصورة المحسّنة.');
     return;
    }
@@ -238,7 +248,8 @@ export default function App(){
   }catch(error){
    if(error?.name==='AbortError'||String(error?.message||'').toLowerCase().includes('cancel')){setNotice('أُلغيت المشاركة. لم يتأثر ملف الصورة المحفوظ.');return;}
    console.error('Enhanced image share failed',error);
-   setNotice('تعذرت مشاركة الصورة. حاول مرة أخرى.');
+   const detail=String(error?.message||error?.code||error||'Unknown error');
+   setNotice('تعذرت مشاركة الصورة: '+detail);
   }
  };
  const loadImage=src=>new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;image.src=src;});
