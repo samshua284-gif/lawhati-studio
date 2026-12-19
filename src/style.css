@@ -41,3 +41,7 @@
 .upload-placeholder small{color:#d8cbb2}
 .selected-image-preview{padding:12px;gap:10px}
 .selected-image-preview img{display:block;width:100%;max-height:230px;object-fit:contain;border-radius:7px;background:repeating-conic-gradient(#3a3a3a 0% 25%,#2a2a2a 0% 50%) 50%/16px 16px}
+/* Selected orientation button (0.2.10): Hilal could not tell which of
+   أفقي/عمودي was chosen. Selected = solid gold, other = dim. */
+.shape-list button[aria-pressed="true"]{background:linear-gradient(135deg,#f2cf78,#c58b2c);color:#21170a;border-color:#f2cf78;font-weight:800;box-shadow:0 0 0 2px #f2cf7855}
+.shape-list button[aria-pressed="false"]{opacity:.45}

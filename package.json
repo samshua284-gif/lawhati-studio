@@ -1,13 +1,13 @@
 {
   "name": "lawhati-studio",
   "private": true,
-  "version": "0.2.9",
+  "version": "0.2.10",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node scripts/test-retouch-approval.mjs && node scripts/test-inpaint.mjs && node scripts/test-selected-image-preview.mjs && node scripts/test-print-resolution.mjs && node scripts/test-retouch-pan-spinner.mjs && node scripts/test-delete-element.mjs && node scripts/test-inpaint-async.mjs && node scripts/test-inpaint-white-shadow.mjs && node scripts/test-retouch-box.mjs && node scripts/test-inpaint-narrow-box.mjs && node scripts/test-text-orientation.mjs",
+    "test": "node scripts/test-retouch-approval.mjs && node scripts/test-inpaint.mjs && node scripts/test-selected-image-preview.mjs && node scripts/test-print-resolution.mjs && node scripts/test-retouch-pan-spinner.mjs && node scripts/test-delete-element.mjs && node scripts/test-inpaint-async.mjs && node scripts/test-inpaint-white-shadow.mjs && node scripts/test-retouch-box.mjs && node scripts/test-inpaint-narrow-box.mjs && node scripts/test-text-orientation.mjs && node scripts/test-board-orientation.mjs",
     "configure:android": "node scripts/configure-android-release.mjs"
   },
   "dependencies": {

@@ -372,13 +372,20 @@ function* tonalCorrectSteps(source, output, repair, width, height, bbox, scale =
 // narrow structured selection now gets harmonic + half-strength row tonal
 // + this: the high-frequency residual of the side strips, mirrored in and
 // crossfaded, so ground grain continues across without copying structures.
-function* textureSteps(source, output, repair, width, height, bbox, amp = 0.65) {
+function* textureSteps(source, output, repair, width, height, bbox, amp = 0.65, twoD = false) {
   const { minX, minY, maxX, maxY } = bbox;
   const bw = maxX - minX + 1;
   const strip = Math.max(8, Math.round(bw * 0.3));
   const resid = (x, y, c) => {
     let s = 0, n = 0;
-    for (let yy = Math.max(0, y - 4); yy <= Math.min(height - 1, y + 4); yy++) { s += source[(yy * width + x) * 4 + c]; n++; }
+    if (twoD) {
+      // 2D residual (0.2.10): the vertical-only detrend injected horizontal
+      // streaks; ground grain runs both ways, so detrend with a 9x9 box.
+      for (let yy = Math.max(0, y - 4); yy <= Math.min(height - 1, y + 4); yy++)
+        for (let xx = Math.max(0, x - 4); xx <= Math.min(width - 1, x + 4); xx++) { s += source[(yy * width + xx) * 4 + c]; n++; }
+    } else {
+      for (let yy = Math.max(0, y - 4); yy <= Math.min(height - 1, y + 4); yy++) { s += source[(yy * width + x) * 4 + c]; n++; }
+    }
     return source[(y * width + x) * 4 + c] - s / n;
   };
   const fadeR = Math.max(6, bw / 4);
@@ -396,6 +403,61 @@ function* textureSteps(source, output, repair, width, height, bbox, amp = 0.65) 
           output[k + c] + (resid(lx, y, c) * (1 - t) + resid(rx, y, c) * t) * amp * fade));
     }
     if ((y & 15) === 15) yield 0.97;
+  }
+}
+
+// Matched grain (0.2.10): Hilal field-tested 0.2.9 — «بقي شي قليل جدا
+// وينجح الامر» — a faint smoother/lighter trace remained between the legs.
+// Mirrored 2D residual texture was compared visually and copied leg edges
+// into a ghost leg; full-strength synthetic grain stood as a noise
+// rectangle. What matched was gentle deterministic grain at a fraction of
+// the neighbouring ground's own residual sigma (robust MAD of the side
+// strips), value-noise at 2px plus a fine component, edge-faded.
+function* grainSteps(source, output, repair, width, height, bbox, mult = 0.55) {
+  const { minX, minY, maxX, maxY } = bbox;
+  const bw = maxX - minX + 1, bh = maxY - minY + 1;
+  const lumAt = (x, y) => { const k = (y * width + x) * 4; return 0.299 * source[k] + 0.587 * source[k + 1] + 0.114 * source[k + 2]; };
+  const resid = [];
+  const stripW = Math.max(8, bw);
+  for (let y = minY + 5; y <= maxY - 5; y += 2) {
+    for (const [x0, x1] of [[Math.max(5, minX - stripW), minX - 6], [maxX + 6, Math.min(width - 6, maxX + stripW)]]) {
+      for (let x = x0; x <= x1; x += 2) {
+        let s = 0;
+        for (let yy = y - 4; yy <= y + 4; yy++) for (let xx = x - 4; xx <= x + 4; xx++) s += lumAt(xx, yy);
+        resid.push(lumAt(x, y) - s / 81);
+      }
+    }
+    if ((y & 15) === 15) yield 0.975;
+  }
+  if (resid.length < 40) return;
+  resid.sort((a, b) => a - b);
+  const med = resid[resid.length >> 1];
+  const devs = resid.map(v => Math.abs(v - med)).sort((a, b) => a - b);
+  const sigma = Math.min(18, 1.4826 * devs[devs.length >> 1]);
+  if (sigma < 1) return;
+  const hash = (ix, iy) => {
+    let h = (ix * 374761393 + iy * 668265263) | 0;
+    h = Math.imul(h ^ (h >> 13), 1274126177);
+    return (((h ^ (h >> 16)) >>> 0) / 4294967295) * 2 - 1;
+  };
+  const cell = 2, fadeR = Math.max(6, bw / 4);
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      const i = y * width + x;
+      if (!repair[i]) continue;
+      const gx = x / cell, gy = y / cell;
+      const x0 = Math.floor(gx), y0 = Math.floor(gy), fx = gx - x0, fy = gy - y0;
+      const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+      const coarse = (hash(x0, y0) * (1 - sx) + hash(x0 + 1, y0) * sx) * (1 - sy) +
+                     (hash(x0, y0 + 1) * (1 - sx) + hash(x0 + 1, y0 + 1) * sx) * sy;
+      const fine = hash(x * 3 + 101, y * 3 + 57);
+      const edgeDist = Math.min(x - minX, maxX - x, y - minY, maxY - y);
+      const fade = Math.min(1, Math.max(0, edgeDist) / fadeR);
+      const add = (coarse * 1.15 + fine * 0.45) * sigma * mult * fade;
+      const k = i * 4;
+      for (let c = 0; c < 3; c++) output[k + c] = Math.max(0, Math.min(255, output[k + c] + add));
+    }
+    if ((y & 15) === 15) yield 0.985;
   }
 }
 
@@ -654,8 +716,16 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
     if ((y & 31) === 31) yield 0.92 + 0.08 * (y / Math.max(1, maxY - minY));
   }
   if (structured) {
-    yield* tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, narrowLong ? 0.75 : 1);
-    if (narrowLong) yield* textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY });
+    // 0.2.10 final tuning, compared visually on Hilal's photo enlarged:
+    // two gentle tonal passes (0.6) beat one at 0.75 (row diff +6.8 -> +1.4
+    // at 670px, +7.2 -> +3.5 at 1170px), texture 0.9, grain 0.55 sigma.
+    const tonalIters = narrowLong ? (opts.tonalIters ?? 2) : 1;
+    for (let t = 0; t < tonalIters; t++)
+      yield* tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, narrowLong ? (opts.tonalScale ?? 0.6) : 1);
+    if (narrowLong) {
+      yield* textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, opts.textureAmp ?? 0.9, opts.texture2d ?? false);
+      yield* grainSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, opts.grain ?? 0.55);
+    }
   }
   yield 1;
   return makeImageData(output, width, height);
