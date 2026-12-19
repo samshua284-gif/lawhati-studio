@@ -23,8 +23,9 @@ async function getRuntime() {
 }
 
 export async function upscaleRgbaWithRealEsrgan(
-  rgba, width, height, outputWidth, outputHeight, modelUrl, onProgress = () => {},
+  rgba, width, height, outputWidth, outputHeight, modelUrl, onProgress = () => {}, control = {},
 ) {
+  if (control.cancelled) { const error = new Error('Enhancement cancelled'); error.name = 'AbortError'; throw error; }
   const ort = await getRuntime();
   if (!sessionPromise) {
     sessionPromise = ort.InferenceSession.create(modelUrl, {
@@ -36,5 +37,6 @@ export async function upscaleRgbaWithRealEsrgan(
     });
   }
   const session = await sessionPromise;
-  return upscaleRgbaWithSession(ort, session, rgba, width, height, outputWidth, outputHeight, onProgress);
+  if (control.cancelled) { const error = new Error('Enhancement cancelled'); error.name = 'AbortError'; throw error; }
+  return upscaleRgbaWithSession(ort, session, rgba, width, height, outputWidth, outputHeight, onProgress, control);
 }
