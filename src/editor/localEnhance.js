@@ -153,3 +153,28 @@ export function targetSize(srcW, srcH, factor, maxPixels = 4000000) {
   }
   return { width, height, capped };
 }
+
+
+// Blend the AI reconstruction with a high-quality enlargement of the source.
+// This tempers invented skin/eye texture while retaining most AI detail.
+export function blendWithNaturalBase(enhanced, sourceBase, width, height, modelWeight = 0.68) {
+  const expected = width * height * 4;
+  if (!(enhanced instanceof Uint8ClampedArray) || enhanced.length !== expected ||
+      !sourceBase || sourceBase.length !== expected) {
+    throw new Error('Invalid image buffers for natural-detail blending');
+  }
+  const weight = Math.max(0, Math.min(1, Number(modelWeight)));
+  const sourceWeight = 1 - weight;
+  for (let i = 0; i < expected; i += 4) {
+    if (sourceBase[i + 3] === 0) {
+      enhanced[i] = enhanced[i + 1] = enhanced[i + 2] = 0;
+      enhanced[i + 3] = 0;
+      continue;
+    }
+    enhanced[i] = Math.round(enhanced[i] * weight + sourceBase[i] * sourceWeight);
+    enhanced[i + 1] = Math.round(enhanced[i + 1] * weight + sourceBase[i + 1] * sourceWeight);
+    enhanced[i + 2] = Math.round(enhanced[i + 2] * weight + sourceBase[i + 2] * sourceWeight);
+    enhanced[i + 3] = sourceBase[i + 3];
+  }
+  return enhanced;
+}
