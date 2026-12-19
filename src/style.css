@@ -16,3 +16,21 @@
 @media(prefers-reduced-motion:reduce){.enhance-spinner{animation-duration:2s}}
 
 .notice-toast{position:fixed;z-index:20;top:calc(env(safe-area-inset-top,0px) + 12px);left:50%;transform:translateX(-50%);width:min(92vw,520px);margin:0;box-shadow:0 12px 36px #0009}
+
+.retouch-modal{width:min(96vw,920px);max-height:94vh;overflow:auto}
+.retouch-editor{display:grid;gap:12px;min-width:0}
+.retouch-toolbar{display:flex;align-items:center;gap:9px;flex-wrap:wrap;background:#211f20;border:1px solid #3c352c;border-radius:9px;padding:9px;color:#e6dccb;font-size:11px}
+.retouch-toolbar label{display:flex;align-items:center;gap:6px;margin:0;white-space:nowrap}
+.retouch-toolbar input[type=range]{flex:1;min-width:90px;accent-color:#d5a747}
+.retouch-toolbar button,.retouch-actions button{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.retouch-toolbar button{background:#302a20;border:1px solid #65502d;color:#f1d28b;border-radius:7px;padding:7px}
+.retouch-stage{width:100%;max-height:52vh;overflow:auto;display:flex;align-items:flex-start;justify-content:center;background:#100f10;border-radius:10px;padding:8px}
+.retouch-canvas-stack{position:relative;flex:0 0 auto;line-height:0}
+.retouch-canvas-stack canvas{position:absolute;inset:0;display:block;max-width:none}
+.retouch-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;background:#100f10;padding:9px;border-radius:10px;max-height:52vh;overflow:auto}
+.retouch-compare>div{display:grid;align-content:start;gap:6px;min-width:0;color:#e8d8b8;font-size:11px}
+.retouch-compare img{width:100%;height:auto;max-height:45vh;object-fit:contain;background:#171717;border-radius:7px}
+.retouch-actions{display:flex;flex-wrap:wrap;gap:7px}
+.retouch-actions button{font-size:10px;padding:9px 10px}
+.retouch-actions .primary{flex:1 1 145px}
+@media(max-width:600px){.retouch-modal{padding:14px}.retouch-stage{max-height:45vh;padding:4px}.retouch-compare{max-height:45vh;gap:6px;padding:5px}.retouch-actions button{flex:1 1 calc(50% - 7px);font-size:9px;padding:8px 6px}.retouch-toolbar{gap:6px}.retouch-toolbar label{font-size:10px}}
