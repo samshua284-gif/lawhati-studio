@@ -2,6 +2,24 @@ import {useEffect,useRef,useState} from 'react';
 import {Brush,Undo2,ZoomIn,ZoomOut,Eye,Check,RotateCcw,Trash2} from 'lucide-react';
 
 const loadImage=src=>new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;image.src=src;});
+const canvasToDataUrl=canvas=>new Promise((resolve,reject)=>{
+ let transparent=false;
+ try{
+  const sample=document.createElement('canvas');sample.width=64;sample.height=64;
+  const ctx=sample.getContext('2d',{willReadFrequently:true});
+  ctx.drawImage(canvas,0,0,64,64);
+  const pixels=ctx.getImageData(0,0,64,64).data;
+  for(let i=3;i<pixels.length;i+=4)if(pixels[i]<250){transparent=true;break;}
+ }catch{transparent=true;}
+ const type=transparent?'image/png':'image/jpeg';
+ canvas.toBlob(blob=>{
+  if(!blob){reject(new Error('تعذر ترميز الصورة بعد التعديل.'));return;}
+  const reader=new FileReader();
+  reader.onload=()=>resolve(reader.result);
+  reader.onerror=()=>reject(reader.error||new Error('تعذر قراءة الصورة المعدلة.'));
+  reader.readAsDataURL(blob);
+ },type,0.9);
+});
 
 function inpaint(imageData,mask,width,height){
  // Exemplar-based local texture cloning for small blemishes. Unlike averaging
@@ -70,7 +88,7 @@ export default function RetouchEditor({src,originalSrc,onApply,onClose}){
  const undo=()=>{const previous=historyRef.current.pop();if(!previous)return;maskRef.current=previous;setHasMask(previous.some(Boolean));setRevision(v=>v+1)};
  const clear=()=>{historyRef.current.push(maskRef.current.slice());maskRef.current=new Uint8Array(dimensions.w*dimensions.h);setHasMask(false);setRevision(v=>v+1)};
  const clearSelection=()=>{maskRef.current=new Uint8Array(dimensions.w*dimensions.h);historyRef.current=[];setHasMask(false);setRevision(v=>v+1)};
- const remove=async()=>{if(!hasMask||busy)return;setBusy(true);try{const c=imageCanvas.current,ctx=c.getContext('2d',{willReadFrequently:true}),result=inpaint(ctx.getImageData(0,0,dimensions.w,dimensions.h),maskRef.current,dimensions.w,dimensions.h);ctx.putImageData(result,0,0);setCurrentSrc(c.toDataURL('image/png'));clearSelection();}catch(error){console.error('Local blemish removal failed',error);}finally{setBusy(false)}};
+ const remove=async()=>{if(!hasMask||busy)return;setBusy(true);try{const c=imageCanvas.current,ctx=c.getContext('2d',{willReadFrequently:true}),result=inpaint(ctx.getImageData(0,0,dimensions.w,dimensions.h),maskRef.current,dimensions.w,dimensions.h);ctx.putImageData(result,0,0);setCurrentSrc(await canvasToDataUrl(c));clearSelection();}catch(error){console.error('Local blemish removal failed',error);}finally{setBusy(false)}};
  const restoreMarked=async()=>{if(!hasMask||!originalSrc||busy)return;setBusy(true);try{
   const img=await loadImage(originalSrc),w=dimensions.w,h=dimensions.h;
   let minX=w,minY=h,maxX=-1,maxY=-1;
@@ -84,7 +102,7 @@ export default function RetouchEditor({src,originalSrc,onApply,onClose}){
   mc.putImageData(alpha,0,0);const feather=document.createElement('canvas');feather.width=rw;feather.height=rh;const fc=feather.getContext('2d',{willReadFrequently:true});fc.filter='blur(5px)';fc.drawImage(mask,0,0);const blend=fc.getImageData(0,0,rw,rh).data;
   const c=imageCanvas.current,ctx=c.getContext('2d',{willReadFrequently:true}),current=ctx.getImageData(left,top,rw,rh);
   for(let i=0;i<rw*rh;i++){const amount=blend[i*4+3]/255;if(amount<=0)continue;const p=i*4;for(let ch=0;ch<3;ch++)current.data[p+ch]=Math.round(current.data[p+ch]*(1-amount)+clean[p+ch]*amount);}
-  ctx.putImageData(current,left,top);setCurrentSrc(c.toDataURL('image/png'));clearSelection();
+  ctx.putImageData(current,left,top);setCurrentSrc(await canvasToDataUrl(c));clearSelection();
  }catch(error){console.error('Restore original details failed',error);}finally{setBusy(false)}};
 
  const restoreOriginal=async()=>{if(!originalSrc||busy)return;setBusy(true);try{const img=await loadImage(originalSrc),c=imageCanvas.current,m=maskCanvas.current,w=img.naturalWidth,h=img.naturalHeight;c.width=m.width=w;c.height=m.height=h;c.getContext('2d').drawImage(img,0,0);maskRef.current=new Uint8Array(w*h);historyRef.current=[];setDimensions(d=>({...d,w,h,fit:Math.min(Math.max(240,Math.min(window.innerWidth-64,900))/w,Math.max(240,window.innerHeight*.48)/h,1)}));setCurrentSrc(originalSrc);setHasMask(false);setRevision(v=>v+1);}catch(error){console.error(error)}finally{setBusy(false)}};
