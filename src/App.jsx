@@ -247,7 +247,7 @@ export default function App(){
   if(!active||active.type!=='image'||!active.src||enhanceLoading)return;
   enhanceControl.current={paused:false,cancelled:false};setEnhancePaused(false);
   setEnhanceLoading(true);setEnhanceProgress(0);setEnhanceStage('تجهيز الصورة وتهيئة محرك الذكاء الاصطناعي…');setEnhanceTiles({done:0,total:0});
-  let inputCanvas=null,outputCanvas=null;
+  let inputCanvas=null,outputCanvas=null,alphaCanvas=null;
   try{
    await new Promise(r=>setTimeout(r,30));
    const image=await loadImage(active.src);
@@ -271,7 +271,7 @@ export default function App(){
    setEnhanceProgress(98);setEnhanceStage('إنهاء الألوان والشفافية وتجهيز الصورة…');
    // Keep the previously working finalization path while isolating the new WebView responsiveness changes.
    // Preserve transparency in source logos and PNG artwork.
-   const alphaCanvas=document.createElement('canvas');alphaCanvas.width=width;alphaCanvas.height=height;
+   alphaCanvas=document.createElement('canvas');alphaCanvas.width=width;alphaCanvas.height=height;
    const alphaCtx=alphaCanvas.getContext('2d',{willReadFrequently:true});
    if(!alphaCtx)throw new Error('Alpha canvas is unavailable');
    alphaCtx.drawImage(image,0,0,width,height);
@@ -295,7 +295,7 @@ export default function App(){
   }finally{
    if(inputCanvas){inputCanvas.width=0;inputCanvas.height=0;}
    if(outputCanvas){outputCanvas.width=0;outputCanvas.height=0;}
-   if(typeof alphaCanvas!=='undefined'&&alphaCanvas){alphaCanvas.width=0;alphaCanvas.height=0;}
+   if(alphaCanvas){alphaCanvas.width=0;alphaCanvas.height=0;}
 
    setEnhanceLoading(false);setEnhancePaused(false);enhanceControl.current={paused:false,cancelled:false};
    setEnhanceStage('');
