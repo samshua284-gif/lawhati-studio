@@ -14,3 +14,5 @@
 /* Keep a lightweight activity cue visible while a WASM tile is being processed. */
 .enhance-spinner{display:inline-block;flex:0 0 14px;width:14px;height:14px;border:2px solid #d6a84f55;border-top-color:#d6a84f;border-radius:50%;animation:enhance-spin .8s linear infinite;will-change:transform}@keyframes enhance-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.enhance-spinner{animation-duration:2s}}
+
+.notice-toast{position:fixed;z-index:20;top:calc(env(safe-area-inset-top,0px) + 12px);left:50%;transform:translateX(-50%);width:min(92vw,520px);margin:0;box-shadow:0 12px 36px #0009}
