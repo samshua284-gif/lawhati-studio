@@ -388,7 +388,7 @@ export default function App(){
     localEnhanced:true,autoEnhanced:auto,enhancementMethod:auto?(usedNativeEngine?'real-esrgan-x4-android-auto':'real-esrgan-x4-wasm-auto'):(usedNativeEngine?'real-esrgan-x4-android':'real-esrgan-x4-wasm')
    });
    setEnhanceProgress(100);setEnhanceStage('اكتمل التحسين بنجاح.');
-   setNotice('اكتمل التحسين بالذكاء الاصطناعي Real-ESRGAN x4 داخل الهاتف عبر WASM إلى '+width.toLocaleString('en')+' × '+height.toLocaleString('en')+' بكسل، دون رفع الصورة إلى خادم.'+(auto?' مع ضبط تلقائي إضافي للألوان والحدّة.':'')+(capped?' خُفّض المقاس النهائي للحفاظ على ذاكرة الهاتف.':'')+' يمكنك حفظ النتيجة على الجهاز.');
+   setNotice('اكتمل تحسين الصورة بنجاح بالذكاء الاصطناعي. المقاس النهائي: '+width.toLocaleString('en')+' × '+height.toLocaleString('en')+' بكسل. يمكنك الآن معاينتها أو حفظها.');
   }catch(error){
    if(error?.name==='AbortError'||enhanceControl.current.cancelled){setNotice('تم إيقاف التحسين بناءً على طلبك. بقيت الصورة الأصلية دون تغيير.');}
    else{console.error('Real-ESRGAN enhancement failed',error);setNotice('تعذر تحسين الصورة: '+(error?.message||String(error))+' — لم تتغير الصورة الأصلية.');}
