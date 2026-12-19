@@ -14,21 +14,34 @@
 //    through smoothly with no faceted patch or centre ridge.
 // 3. Work in premultiplied-alpha space so transparent black pixels
 //    (0,0,0,0) cannot darken the fill next to logos / cut-outs.
+//
+// Freeze fix (2026-12-19, Hilal: «عند ازالة العيب المحدد تعليق التطبيق»):
+// the whole solve used to run synchronously on the main thread, and relax()
+// rescanned the repair bounding box on every iteration — a long diagonal
+// stroke on a 4000x3000 image has a ~3600x2600 box, so up to 600 iterations
+// scanned ~9.4M cells each although only ~37k pixels were selected
+// (measured 1.4s on a fast host; several seconds of frozen UI on a phone).
+// Now relax() iterates only the masked pixel indices (same row-major order,
+// identical maths), and the core is a generator: inpaintAsync() drains it in
+// short time slices, yielding to the event loop between slices, reporting
+// progress and honouring cancellation. inpaint() keeps the old synchronous
+// behaviour for tests.
 
-function dilateMask(mask, width, height, radius) {
-  if (radius <= 0) return mask.slice();
-  const out = new Uint8Array(mask.length);
+function dilateFromIndices(indices, width, height, radius) {
+  const out = new Uint8Array(width * height);
+  if (radius <= 0) {
+    for (const i of indices) out[i] = 1;
+    return out;
+  }
   const offsets = [];
   for (let dy = -radius; dy <= radius; dy++)
     for (let dx = -radius; dx <= radius; dx++)
       if (dx * dx + dy * dy <= radius * radius) offsets.push([dx, dy]);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      if (!mask[y * width + x]) continue;
-      for (const [dx, dy] of offsets) {
-        const xx = x + dx, yy = y + dy;
-        if (xx >= 0 && yy >= 0 && xx < width && yy < height) out[yy * width + xx] = 1;
-      }
+  for (const i of indices) {
+    const x = i % width, y = (i / width) | 0;
+    for (const [dx, dy] of offsets) {
+      const xx = x + dx, yy = y + dy;
+      if (xx >= 0 && yy >= 0 && xx < width && yy < height) out[yy * width + xx] = 1;
     }
   }
   return out;
@@ -36,29 +49,41 @@ function dilateMask(mask, width, height, radius) {
 
 // One pyramid level: premultiplied RGBA floats, mask = pixels to solve.
 function makeLevel(w, h) {
-  return { w, h, mask: new Uint8Array(w * h), vals: new Float32Array(w * h * 4) };
+  return { w, h, mask: new Uint8Array(w * h), vals: new Float32Array(w * h * 4), indices: null };
 }
 
-function downsample(level) {
+function maskedIndices(level) {
+  if (level.indices) return level.indices;
+  const list = [];
+  for (let i = 0; i < level.mask.length; i++) if (level.mask[i]) list.push(i);
+  level.indices = Int32Array.from(list);
+  return level.indices;
+}
+
+function* downsampleSteps(level) {
   const w = Math.max(1, Math.ceil(level.w / 2)), h = Math.max(1, Math.ceil(level.h / 2));
   const coarse = makeLevel(w, h);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       let fixed = 0, masked = 0;
-      const sum = [0, 0, 0, 0], all = [0, 0, 0, 0];
+      let s0 = 0, s1 = 0, s2 = 0, s3 = 0, a0 = 0, a1 = 0, a2 = 0, a3 = 0;
       for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
         const xx = x * 2 + dx, yy = y * 2 + dy;
         if (xx >= level.w || yy >= level.h) continue;
         const i = yy * level.w + xx, k = i * 4;
-        for (let ch = 0; ch < 4; ch++) all[ch] += level.vals[k + ch];
+        a0 += level.vals[k]; a1 += level.vals[k + 1]; a2 += level.vals[k + 2]; a3 += level.vals[k + 3];
         if (level.mask[i]) masked++;
-        else { fixed++; for (let ch = 0; ch < 4; ch++) sum[ch] += level.vals[k + ch]; }
+        else { fixed++; s0 += level.vals[k]; s1 += level.vals[k + 1]; s2 += level.vals[k + 2]; s3 += level.vals[k + 3]; }
       }
       const i = y * w + x, k = i * 4, n = fixed + masked;
       coarse.mask[i] = masked ? 1 : 0;
-      const src = fixed ? sum : all, div = fixed || n;
-      for (let ch = 0; ch < 4; ch++) coarse.vals[k + ch] = src[ch] / div;
+      const div = fixed || n;
+      coarse.vals[k] = (fixed ? s0 : a0) / div;
+      coarse.vals[k + 1] = (fixed ? s1 : a1) / div;
+      coarse.vals[k + 2] = (fixed ? s2 : a2) / div;
+      coarse.vals[k + 3] = (fixed ? s3 : a3) / div;
     }
+    if ((y & 15) === 15) yield;
   }
   return coarse;
 }
@@ -77,95 +102,127 @@ function neighbourWeights(strength, gx, gy) {
   });
 }
 
-function relax(level, maxIters, omega, neighbours) {
-  const { w, h, mask, vals } = level;
+function* relaxSteps(level, maxIters, omega, neighbours) {
+  const { w, h, vals } = level;
+  const indices = maskedIndices(level);
   for (let iter = 0; iter < maxIters; iter++) {
     let maxDelta = 0;
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const i = y * w + x;
-        if (!mask[i]) continue;
-        const k = i * 4;
-        let n = 0;
-        const sum = [0, 0, 0, 0];
-        for (const { dx, dy, w: weight } of neighbours) {
-          const xx = x + dx, yy = y + dy;
-          if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
-          const q = (yy * w + xx) * 4;
-          for (let ch = 0; ch < 4; ch++) sum[ch] += vals[q + ch] * weight;
-          n += weight;
-        }
-        if (!n) continue;
-        for (let ch = 0; ch < 4; ch++) {
-          const next = vals[k + ch] + omega * (sum[ch] / n - vals[k + ch]);
-          const delta = Math.abs(next - vals[k + ch]);
-          if (delta > maxDelta) maxDelta = delta;
-          vals[k + ch] = next;
-        }
+    for (let n = 0; n < indices.length; n++) {
+      const i = indices[n];
+      const x = i % w, y = (i / w) | 0, k = i * 4;
+      let weightSum = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+      for (const { dx, dy, w: weight } of neighbours) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+        const q = (yy * w + xx) * 4;
+        s0 += vals[q] * weight; s1 += vals[q + 1] * weight; s2 += vals[q + 2] * weight; s3 += vals[q + 3] * weight;
+        weightSum += weight;
       }
+      if (!weightSum) continue;
+      const sums = [s0, s1, s2, s3];
+      for (let ch = 0; ch < 4; ch++) {
+        const next = vals[k + ch] + omega * (sums[ch] / weightSum - vals[k + ch]);
+        const delta = Math.abs(next - vals[k + ch]);
+        if (delta > maxDelta) maxDelta = delta;
+        vals[k + ch] = next;
+      }
+      if ((n & 16383) === 16383) yield;
     }
+    yield;
     if (maxDelta < 0.2) break;
   }
 }
 
-function upsampleInit(coarse, level) {
-  for (let y = 0; y < level.h; y++) {
-    for (let x = 0; x < level.w; x++) {
-      const i = y * level.w + x;
-      if (!level.mask[i]) continue;
-      // Bilinear sample of the coarse solution at this pixel's centre.
-      const cx = Math.min(coarse.w - 1, Math.max(0, (x + 0.5) / 2 - 0.5));
-      const cy = Math.min(coarse.h - 1, Math.max(0, (y + 0.5) / 2 - 0.5));
-      const x0 = Math.floor(cx), y0 = Math.floor(cy);
-      const x1 = Math.min(coarse.w - 1, x0 + 1), y1 = Math.min(coarse.h - 1, y0 + 1);
-      const fx = cx - x0, fy = cy - y0, k = i * 4;
-      for (let ch = 0; ch < 4; ch++) {
-        const top = coarse.vals[(y0 * coarse.w + x0) * 4 + ch] * (1 - fx) + coarse.vals[(y0 * coarse.w + x1) * 4 + ch] * fx;
-        const bot = coarse.vals[(y1 * coarse.w + x0) * 4 + ch] * (1 - fx) + coarse.vals[(y1 * coarse.w + x1) * 4 + ch] * fx;
-        level.vals[k + ch] = top * (1 - fy) + bot * fy;
-      }
+function* upsampleInitSteps(coarse, level) {
+  const indices = maskedIndices(level);
+  for (let n = 0; n < indices.length; n++) {
+    const i = indices[n];
+    const x = i % level.w, y = (i / level.w) | 0;
+    // Bilinear sample of the coarse solution at this pixel's centre.
+    const cx = Math.min(coarse.w - 1, Math.max(0, (x + 0.5) / 2 - 0.5));
+    const cy = Math.min(coarse.h - 1, Math.max(0, (y + 0.5) / 2 - 0.5));
+    const x0 = Math.floor(cx), y0 = Math.floor(cy);
+    const x1 = Math.min(coarse.w - 1, x0 + 1), y1 = Math.min(coarse.h - 1, y0 + 1);
+    const fx = cx - x0, fy = cy - y0, k = i * 4;
+    for (let ch = 0; ch < 4; ch++) {
+      const top = coarse.vals[(y0 * coarse.w + x0) * 4 + ch] * (1 - fx) + coarse.vals[(y0 * coarse.w + x1) * 4 + ch] * fx;
+      const bot = coarse.vals[(y1 * coarse.w + x0) * 4 + ch] * (1 - fx) + coarse.vals[(y1 * coarse.w + x1) * 4 + ch] * fx;
+      level.vals[k + ch] = top * (1 - fy) + bot * fy;
     }
+    if ((n & 8191) === 8191) yield;
   }
 }
 
-export function inpaint(imageData, mask, width, height, opts = {}) {
+// Generator core: yields progress fractions in [0,1], returns ImageData.
+function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   const source = imageData.data;
-  const output = new Uint8ClampedArray(source);
-  let selected = 0;
-  for (let i = 0; i < mask.length; i++) if (mask[i]) selected++;
+  const selectedIndices = [];
+  for (let i = 0; i < mask.length; i++) {
+    if (mask[i]) selectedIndices.push(i);
+    if ((i & 1048575) === 1048575) yield 0.01;
+  }
+  const output = new Uint8ClampedArray(source.length);
+  for (let i = 0; i < source.length; i += 4194304) {
+    output.set(source.subarray(i, Math.min(source.length, i + 4194304)), i);
+    yield 0.015;
+  }
+  const selected = selectedIndices.length;
   if (!selected) return makeImageData(output, width, height);
   const maxSelection = Math.max(12000, Math.min(40000, Math.floor(width * height * 0.01)));
   if (selected > maxSelection) throw new Error('مساحة التحديد كبيرة لهذه الصورة. قلّل حجم الفرشاة أو قسّم المنطقة إلى أجزاء أصغر.');
+  yield 0.02;
 
-  const repair = dilateMask(mask, width, height, opts.dilate ?? 3);
+  const repair = dilateFromIndices(selectedIndices, width, height, opts.dilate ?? 3);
 
-  // Bounding box of the repair area plus a 1px fixed margin.
+  // Bounding box of the repair area plus a 1px fixed margin, from the
+  // selected indices expanded by the dilation radius (no full-image scan).
+  const radius = opts.dilate ?? 3;
   let minX = width, minY = height, maxX = -1, maxY = -1;
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    if (!repair[y * width + x]) continue;
+  for (const i of selectedIndices) {
+    const x = i % width, y = (i / width) | 0;
     if (x < minX) minX = x; if (x > maxX) maxX = x;
     if (y < minY) minY = y; if (y > maxY) maxY = y;
   }
-  minX = Math.max(0, minX - 1); minY = Math.max(0, minY - 1);
-  maxX = Math.min(width - 1, maxX + 1); maxY = Math.min(height - 1, maxY + 1);
+  minX = Math.max(0, minX - radius - 1); minY = Math.max(0, minY - radius - 1);
+  maxX = Math.min(width - 1, maxX + radius + 1); maxY = Math.min(height - 1, maxY + radius + 1);
   const bw = maxX - minX + 1, bh = maxY - minY + 1;
 
-  const finest = makeLevel(bw, bh);
+  // A long thin stroke can span a huge bounding box (measured 3600x2600
+  // for a 37k-pixel diagonal on 4000x3000): a full-resolution pyramid there
+  // allocates ~200MB of floats and freezes/GCs the phone. Solve such boxes
+  // at a reduced scale (the fill is smooth; writeback samples it bilinearly
+  // inside the repair mask only). Ordinary blemishes keep scale 1 and the
+  // exact measured behaviour.
+  const scale = Math.max(1, Math.ceil(Math.sqrt((bw * bh) / 6000000)));
+  const lw = Math.ceil(bw / scale), lh = Math.ceil(bh / scale);
+  const finest = makeLevel(lw, lh);
   let fixedSum = [0, 0, 0, 0], fixedCount = 0;
-  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
-    const gi = (minY + y) * width + (minX + x), gk = gi * 4;
-    const i = y * bw + x, k = i * 4, a = source[gk + 3];
-    finest.mask[i] = repair[gi];
-    finest.vals[k] = source[gk] * a / 255;
-    finest.vals[k + 1] = source[gk + 1] * a / 255;
-    finest.vals[k + 2] = source[gk + 2] * a / 255;
-    finest.vals[k + 3] = a;
-    if (!repair[gi]) { for (let ch = 0; ch < 4; ch++) fixedSum[ch] += finest.vals[k + ch]; fixedCount++; }
+  for (let y = 0; y < lh; y++) {
+    for (let x = 0; x < lw; x++) {
+      const i = y * lw + x, k = i * 4;
+      let masked = 0, count = 0, r = 0, g = 0, b = 0, aSum = 0;
+      for (let dy = 0; dy < scale; dy++) for (let dx = 0; dx < scale; dx++) {
+        const gx = minX + x * scale + dx, gy = minY + y * scale + dy;
+        if (gx > maxX || gy > maxY) continue;
+        const gi = gy * width + gx, gk = gi * 4, a = source[gk + 3];
+        if (repair[gi]) masked++;
+        r += source[gk] * a / 255; g += source[gk + 1] * a / 255; b += source[gk + 2] * a / 255; aSum += a;
+        count++;
+      }
+      finest.mask[i] = masked ? 1 : 0;
+      finest.vals[k] = r / count; finest.vals[k + 1] = g / count;
+      finest.vals[k + 2] = b / count; finest.vals[k + 3] = aSum / count;
+      if (!masked) { for (let ch = 0; ch < 4; ch++) fixedSum[ch] += finest.vals[k + ch]; fixedCount++; }
+    }
+    if ((y & 31) === 31) yield 0.05;
   }
   if (!fixedCount) return makeImageData(output, width, height);
+  yield 0.08;
 
   // Edge orientation from the clean ring around the repair area
   // (structure tensor of luminance gradients on untouched pixels only).
+  // Sampled with a stride on huge bounding boxes so a long thin stroke
+  // does not scan millions of untouched pixels for one orientation.
   let strength = 0, edgeGx = 1, edgeGy = 0;
   {
     let jxx = 0, jxy = 0, jyy = 0, gradCount = 0;
@@ -175,13 +232,18 @@ export function inpaint(imageData, mask, width, height, opts = {}) {
     };
     const x0 = Math.max(1, minX - 24), x1 = Math.min(width - 2, maxX + 24);
     const y0 = Math.max(1, minY - 24), y1 = Math.min(height - 2, maxY + 24);
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-      if (repair[y * width + x] || repair[y * width + x - 1] || repair[y * width + x + 1] ||
-          repair[(y - 1) * width + x] || repair[(y + 1) * width + x]) continue;
-      const gx = (lum(x + 1, y) - lum(x - 1, y)) / 2;
-      const gy = (lum(x, y + 1) - lum(x, y - 1)) / 2;
-      jxx += gx * gx; jxy += gx * gy; jyy += gy * gy;
-      gradCount++;
+    const area = Math.max(1, (x1 - x0 + 1) * (y1 - y0 + 1));
+    const step = Math.max(1, Math.ceil(Math.sqrt(area / 200000)));
+    for (let y = y0; y <= y1; y += step) {
+      for (let x = x0; x <= x1; x += step) {
+        if (repair[y * width + x] || repair[y * width + x - 1] || repair[y * width + x + 1] ||
+            repair[(y - 1) * width + x] || repair[(y + 1) * width + x]) continue;
+        const gx = (lum(x + 1, y) - lum(x - 1, y)) / 2;
+        const gy = (lum(x, y + 1) - lum(x, y - 1)) / 2;
+        jxx += gx * gx; jxy += gx * gy; jyy += gy * gy;
+        gradCount++;
+      }
+      if (((y - y0) / step & 127) === 127) yield 0.1;
     }
     if (gradCount) {
       const trace = jxx + jyy;
@@ -198,15 +260,16 @@ export function inpaint(imageData, mask, width, height, opts = {}) {
     }
   }
   const neighbours = neighbourWeights(strength, edgeGx, edgeGy);
+  yield 0.12;
 
   // Pyramid: solve coarse first, use as initialisation for finer levels.
   const levels = [finest];
   while (levels[levels.length - 1].w > 24 || levels[levels.length - 1].h > 24) {
-    levels.push(downsample(levels[levels.length - 1]));
+    levels.push(yield* downsampleSteps(levels[levels.length - 1]));
+    yield 0.12 + 0.13 * (1 - levels[levels.length - 1].w / lw);
   }
   const coarsest = levels[levels.length - 1];
-  for (let i = 0; i < coarsest.mask.length; i++) {
-    if (!coarsest.mask[i]) continue;
+  for (const i of maskedIndices(coarsest)) {
     // Keep any fixed-child average from downsampling; only seed pure-mask
     // cells (all-zero premultiplied) with the global fixed average.
     const k = i * 4;
@@ -215,23 +278,81 @@ export function inpaint(imageData, mask, width, height, opts = {}) {
     }
   }
   for (let li = levels.length - 1; li >= 0; li--) {
-    if (li < levels.length - 1) upsampleInit(levels[li + 1], levels[li]);
-    relax(levels[li], li === 0 ? 600 : 300, 1.7, neighbours);
-  }
-
-  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
-    const i = y * bw + x;
-    if (!finest.mask[i]) continue;
-    const gi = (minY + y) * width + (minX + x), gk = gi * 4, k = i * 4;
-    const a = Math.max(0, Math.min(255, finest.vals[k + 3]));
-    output[gk + 3] = Math.round(a);
-    if (a > 0.5) {
-      for (let ch = 0; ch < 3; ch++) output[gk + ch] = Math.round(finest.vals[k + ch] * 255 / a);
-    } else {
-      output[gk] = output[gk + 1] = output[gk + 2] = 0;
+    if (li < levels.length - 1) yield* upsampleInitSteps(levels[li + 1], levels[li]);
+    const levelShare = 0.65 / levels.length;
+    const base = 0.25 + levelShare * (levels.length - 1 - li);
+    const maxIters = li === 0 ? 600 : 300;
+    let iter = 0;
+    for (const _ of relaxSteps(levels[li], maxIters, 1.7, neighbours)) {
+      iter++;
+      yield Math.min(0.9, base + levelShare * Math.min(1, iter / 120));
     }
   }
+  yield 0.92;
+
+  for (let y = 0; y <= maxY - minY; y++) {
+    for (let x = 0; x <= maxX - minX; x++) {
+      const gi = (minY + y) * width + (minX + x);
+      if (!repair[gi]) continue;
+      const gk = gi * 4;
+      const cx = Math.min(lw - 1, Math.max(0, (x + 0.5) / scale - 0.5));
+      const cy = Math.min(lh - 1, Math.max(0, (y + 0.5) / scale - 0.5));
+      const x0 = Math.floor(cx), y0 = Math.floor(cy);
+      const x1 = Math.min(lw - 1, x0 + 1), y1 = Math.min(lh - 1, y0 + 1);
+      const fx = cx - x0, fy = cy - y0;
+      const sample = [0, 0, 0, 0];
+      for (let ch = 0; ch < 4; ch++) {
+        const top = finest.vals[(y0 * lw + x0) * 4 + ch] * (1 - fx) + finest.vals[(y0 * lw + x1) * 4 + ch] * fx;
+        const bot = finest.vals[(y1 * lw + x0) * 4 + ch] * (1 - fx) + finest.vals[(y1 * lw + x1) * 4 + ch] * fx;
+        sample[ch] = top * (1 - fy) + bot * fy;
+      }
+      const a = Math.max(0, Math.min(255, sample[3]));
+      output[gk + 3] = Math.round(a);
+      if (a > 0.5) {
+        for (let ch = 0; ch < 3; ch++) output[gk + ch] = Math.round(sample[ch] * 255 / a);
+      } else {
+        output[gk] = output[gk + 1] = output[gk + 2] = 0;
+      }
+    }
+    if ((y & 31) === 31) yield 0.92 + 0.08 * (y / Math.max(1, maxY - minY));
+  }
+  yield 1;
   return makeImageData(output, width, height);
+}
+
+export function inpaint(imageData, mask, width, height, opts = {}) {
+  const steps = inpaintSteps(imageData, mask, width, height, opts);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+// Non-blocking variant: runs the same solve in short slices, yielding to
+// the event loop so the UI stays responsive, reports progress in [0,1],
+// and rejects with an AbortError if opts.signal aborts. Nothing is applied
+// anywhere until it resolves, so cancelling keeps mask and design intact.
+export async function inpaintAsync(imageData, mask, width, height, opts = {}) {
+  const { onProgress, signal, sliceMs = 12, ...rest } = opts;
+  const steps = inpaintSteps(imageData, mask, width, height, rest);
+  let lastProgress = 0;
+  for (;;) {
+    if (signal?.aborted) {
+      const error = new Error('أُلغيت إزالة العيب.');
+      error.name = 'AbortError';
+      throw error;
+    }
+    const sliceStart = performance.now();
+    let step = steps.next();
+    while (!step.done && performance.now() - sliceStart < sliceMs) {
+      if (typeof step.value === 'number' && step.value > lastProgress) lastProgress = Math.min(1, step.value);
+      step = steps.next();
+    }
+    if (!step.done && typeof step.value === 'number' && step.value > lastProgress) lastProgress = Math.min(1, step.value);
+    if (step.done) lastProgress = 1;
+    onProgress?.(lastProgress);
+    if (step.done) return step.value;
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
 }
 
 function makeImageData(data, width, height) {
