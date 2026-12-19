@@ -17,6 +17,8 @@ jobs:
         with:
           node-version: 20
       - run: npm install
+      - name: Verify gallery save plugin
+        run: npm ls @capacitor-community/media --depth=0
       - name: Download and verify Real-ESRGAN model for app bundle
         shell: bash
         run: |
