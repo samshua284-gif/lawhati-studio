@@ -3,7 +3,7 @@ name: Build Lawhati Android APK
 
 on:
   push:
-    branches: [main, test/real-esrgan-onnx-validation, fix/enhanced-image-preview-save]
+    branches: [main, test/real-esrgan-onnx-validation, fix/enhanced-image-preview-save, feature/image-blemish-removal]
   workflow_dispatch:
 
 permissions:
