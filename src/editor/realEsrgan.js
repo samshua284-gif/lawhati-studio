@@ -6,10 +6,10 @@ let sessionPromise;
 async function getRuntime() {
   if (!runtimePromise) {
     runtimePromise = import('onnxruntime-web').then((ort) => {
-      // ORT 1.18.0 retains the non-threaded SIMD binary. ORT 1.19+ removed it
-      // and defaults to pthread/SAB, which is not reliable in Android WebView.
+      // Keep the proven single-threaded SIMD runtime, but proxy inference to a worker
+      // so long WASM runs do not block Android WebView input and rendering.
       ort.env.wasm.numThreads = 1;
-      ort.env.wasm.proxy = false;
+      ort.env.wasm.proxy = true;
       ort.env.wasm.wasmPaths = new URL(
         `${import.meta.env.BASE_URL}onnxruntime/`, window.location.origin,
       ).href;
