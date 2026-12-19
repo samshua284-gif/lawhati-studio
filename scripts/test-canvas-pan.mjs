@@ -7,7 +7,7 @@
 // scrollTop by dy (board moves down by dy), and likewise horizontally.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, dragBoundPosition, boundTransformBox, clampImageItem, coverCrop, coverCropInRegion, coverViewBox, trimWhiteMargins, isFrameFillingImage, frameFillLayout, coverCropFraction, edgeBackgroundColor, coverExportLayout, COVER_MAX_CROP_FRACTION } from '../src/editor/canvasPan.js';
+import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, dragBoundPosition, boundTransformBox, clampImageItem, containRectInFrame, imageExportViewBox, trimWhiteMargins } from '../src/editor/canvasPan.js';
 import { fitCanvas } from '../src/editor/canvasFit.js';
 import { dragRetouchPan } from '../src/editor/retouchPan.js';
 
@@ -104,7 +104,7 @@ for (const zoom of [1.25, 2]) {
   }
   assert.equal(scroll.top, maxTop, `zoom ${zoom}: pan reaches the bottom edge`);
   assert.equal(scroll.top + clientH, stageH, `zoom ${zoom}: bottom of board fully visible, no gap beyond`);
-  assert.deepEqual(clampImageItem(item, 2700), { ...item, coverFrame: true }, `zoom ${zoom}: full-frame image geometry unmoved inside board while panning (0.2.15 cover flag only)`);
+  assert.deepEqual(clampImageItem(item, 2700), item, `zoom ${zoom}: full-frame image geometry unmoved inside board while panning`);
   // Over-drag further: stops exactly at the edge, board not lost.
   assert.equal(dragCanvasScroll(scroll, 0, -9999, { maxLeft: 0, maxTop, rtl: true }).top, maxTop, `zoom ${zoom}: over-drag stops at bottom edge`);
 }
@@ -164,7 +164,7 @@ assert.match(canvas, /const node=panMode\?null:stage\.findOne/, 'transformer hid
 assert.match(canvas, /clipX=\{0\} clipY=\{0\} clipWidth=\{900\} clipHeight=\{canvasHeight\}/, 'items clipped to board frame');
 assert.ok(canvas.indexOf('clipWidth={900}') < canvas.indexOf('stroke="#e9b94f" strokeWidth={5}'), 'gold frame drawn after (above) items, never hidden behind image');
 assert.match(canvas, /dragBoundFunc=\{bound\}/, 'image drag bounded by Konva dragBoundFunc');
-assert.match(canvas, /boundBoxFunc=\{\(oldBox,newBox\)=>boundTransformBox\(oldBox,newBox,scale,canvasHeight\)\}/, 'transformer box bounded at frame edges');
+assert.match(canvas, /boundBoxFunc=\{\(oldBox,newBox\)=>boundTransformBox\(oldBox,newBox,scale,canvasHeight,selectedAspect\)\}/, 'transformer box bounded at frame edges');
 assert.match(app, /setItems\(clampImages\(next,h\)\)/, 'every commit clamps stored image positions');
 assert.match(app, /setItems\(clampImages\(next\)\)/, 'property updates clamp stored image positions');
 
@@ -203,188 +203,18 @@ assert.match(app, /setItems\(clampImages\(p\.items,/, 'import clamps with import
 assert.match(app, /setItems\(clampedNext\)/, 'retouch result clamps');
 assert.match(app, /useEffect\(\(\)=>\{setItems\(cur=>\{const next=clampImages\(cur\);/, 'load/board-height change returns outside image inside');
 
-// --- 0.2.15 cover fill: «املئي الإطار مع قصّ بسيط من الحواف» ---
-// Hilal's photo aspect differs from the board, so fitting it wholly
-// inside left thin white strips at the frame. A frame-filling image
-// now covers the frame edge to edge: one scale on both axes (no
-// stretch/distortion), excess cropped symmetrically from both sides.
-for (const [boardH, stored, srcW, srcH] of [
-  // Horizontal 300x100 board, near-full photo with white strips.
-  [300, { x: 0, y: 12, width: 900, height: 276 }, 1200, 380],
-  // Vertical 100x300 board, near-full portrait photo.
-  [2700, { x: 0, y: 100, width: 900, height: 2500 }, 850, 2400],
-]) {
-  const covered = clampImageItem({ type: 'image', ...stored }, boardH);
-  assert.deepEqual(
-    { x: covered.x, y: covered.y, width: covered.width, height: covered.height, coverFrame: covered.coverFrame },
-    { x: 0, y: 0, width: 900, height: boardH, coverFrame: true },
-    `board ${boardH}: image fills frame edge to edge, no white strip`);
-  const crop = coverCrop(srcW, srcH, 900, boardH);
-  // No distortion: cropped region has exactly the frame aspect, and
-  // both axes share one scale factor.
-  assert.ok(Math.abs(crop.cropWidth / crop.cropHeight - 900 / boardH) < 1e-9, `board ${boardH}: crop aspect equals frame aspect`);
-  assert.ok(Math.abs(900 / crop.cropWidth - boardH / crop.cropHeight) < 1e-9, `board ${boardH}: single scale, no stretch`);
-  // Symmetric crop: equal amounts from both opposite sides.
-  assert.ok(Math.abs(crop.cropX - (srcW - crop.cropWidth - crop.cropX)) < 1e-9, `board ${boardH}: horizontal crop symmetric`);
-  assert.ok(Math.abs(crop.cropY - (srcH - crop.cropHeight - crop.cropY)) < 1e-9, `board ${boardH}: vertical crop symmetric`);
-  assert.ok(crop.croppedFraction > 0 && crop.croppedFraction < 0.15, `board ${boardH}: only a small crop (${(crop.croppedFraction * 100).toFixed(1)}%)`);
-  // Zoom stays view-only: geometry identical after zoom-out, and the
-  // cover survives a board-orientation change at the new frame size.
-  assert.deepEqual(clampImageItem(covered, boardH), covered, `board ${boardH}: cover geometry stable (zoom-out returns to same place)`);
-  const otherH = boardH === 300 ? 2700 : 300;
-  const flipped = clampImageItem(covered, otherH);
-  assert.deepEqual({ x: flipped.x, y: flipped.y, width: flipped.width, height: flipped.height },
-    { x: 0, y: 0, width: 900, height: otherH }, `board ${boardH}: cover refills frame after orientation change`);
-}
-// A deliberately placed small image/logo is never blown up to cover.
+// --- 0.2.20 photo at its own size and shape ---
+// Hilal rejected 0.2.19 («هذا ليس حل انما خطا») and specified:
+// «يجب ان تكون الصوره بحجمها وشكلها لا بخلفيتها في كامل الاطار» —
+// the photo itself, whole, at its natural aspect contained in the
+// frame; no background-colour rectangle spread over the rest of
+// the frame, and no cover crop (0.2.18 discarded 76% of his
+// portrait photo on the 3:1 board). Around it: the board's own
+// background. His saved 0.2.19 design (coverFrame + coverTrim +
+// coverBg, full-frame geometry) must convert on open, both ways.
 {
-  const small = { type: 'image', x: 300, y: 60, width: 280, height: 180 };
-  assert.equal(isFrameFillingImage(small, 300), false, 'small image is not frame-filling');
-  assert.deepEqual(clampImageItem(small, 300), small, 'small image untouched by cover fill');
-  const wideOnly = { type: 'image', x: 0, y: 100, width: 900, height: 100 };
-  assert.equal(isFrameFillingImage(wideOnly, 300), false, 'wide-but-short image is not frame-filling');
-  assert.deepEqual(clampImageItem(wideOnly, 300), wideOnly, 'wide-but-short image untouched');
-}
-// Wiring: Konva crop props in the canvas, slice in SVG/PDF export,
-// explicit shrink releases cover.
-assert.match(canvas, /cropX=\{crop\?crop\.cropX:undefined\}/, 'cover crop applied in Konva image');
-assert.match(canvas, /frameFillLayout\(region,900,canvasHeight\)/, 'cover/contain layout inside white-margin-trimmed region');
-assert.match(canvas, /coverFrame:false/, 'explicit shrink releases cover fill');
-assert.match(app, /x\.coverFrame\?'xMidYMid slice':'none'/, 'SVG export cover-crops symmetrically');
-assert.match(app, /item\.coverFrame\?'xMidYMid slice':'none'/, 'PDF bleed image cover-crops symmetrically');
-
-// --- 0.2.17 white strips on the horizontal board only ---
-// Hilal installed 0.2.16 and reported «ما زالت حواف الصوره ظاهره»,
-// «في الافقي فقط». Screenshot measurement: blue photo content spans
-// ~91% of the 300-high frame centred, pure-white bands above/below
-// the gold frame, none at the sides — white margin baked into the
-// photo itself, which a plain cover crop cannot remove on the
-// horizontal board (it only trims the excess axis; on the vertical
-// board it cuts top/bottom, so vertical was fine). Reproduce his
-// case: saved design opened, horizontal 300x100 board, photo
-// 1200x380 with 17px white bands top/bottom (~4.5% each).
-{
-  const W = 1200, H = 380, band = 17;
-  const data = new Uint8ClampedArray(W * H * 4);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const i = (y * W + x) * 4;
-    const white = y < band || y >= H - band;
-    data[i] = white ? 255 : 150; data[i + 1] = white ? 255 : 170;
-    data[i + 2] = white ? 255 : 205; data[i + 3] = 255;
-  }
-  const region = trimWhiteMargins(data, W, H);
-  assert.deepEqual(region, { x: 0, y: band, width: W, height: H - 2 * band },
-    'baked white top/bottom bands trimmed, sides untouched');
-  const crop = coverCropInRegion(region, 900, 300);
-  assert.ok(crop.cropY >= band && crop.cropY + crop.cropHeight <= H - band,
-    `cover crop lies wholly inside blue content (y ${crop.cropY.toFixed(1)}..${(crop.cropY + crop.cropHeight).toFixed(1)}), no white strip reaches the frame`);
-  assert.ok(Math.abs(crop.cropWidth / crop.cropHeight - 3) < 1e-9, 'crop aspect equals horizontal frame, no stretch');
-  // His saved geometry (full width, ~91% height) covers at load.
-  for (const height of [276]) {
-    const opened = clampImageItem({ type: 'image', x: 0, y: (300 - height) / 2, width: 900, height }, 300);
-    assert.deepEqual(
-      { x: opened.x, y: opened.y, width: opened.width, height: opened.height, coverFrame: opened.coverFrame },
-      { x: 0, y: 0, width: 900, height: 300, coverFrame: true },
-      `saved horizontal image height ${height} fills frame edge to edge at open`);
-  }
-  // Vertical board unchanged: same photo covers, crop inside content.
-  const vCrop = coverCropInRegion(region, 900, 2700);
-  assert.ok(vCrop.cropY >= band && vCrop.cropY + vCrop.cropHeight <= H - band, 'vertical crop also inside content');
-  // Small logo with white margins is still never blown up.
-  const logo = { type: 'image', x: 300, y: 60, width: 280, height: 180 };
-  assert.deepEqual(clampImageItem(logo, 300), logo, 'small logo untouched by 0.2.17 fill');
-  // All-white image is left whole; trim capped at 25% per side.
-  const allWhite = new Uint8ClampedArray(40 * 40 * 4).fill(255);
-  assert.deepEqual(trimWhiteMargins(allWhite, 40, 40), { x: 0, y: 0, width: 40, height: 40 }, 'all-white image left whole');
-  // Export viewBox drops the same white bands.
-  const vb = coverViewBox(
-    { type: 'image', coverFrame: true, sourceWidth: W, sourceHeight: H,
-      coverTrim: { x: 0, y: band / H, width: 1, height: (H - 2 * band) / H } }, 900, 300);
-  const [vx, vy, vw, vh] = vb.split(' ').map(Number);
-  assert.ok(vy >= band && vy + vh <= H - band && Math.abs(vw / vh - 3) < 1e-9,
-    'SVG/PDF export viewBox inside blue content, frame aspect');
-}
-assert.match(canvas, /trimWhiteMargins\(data,w,h\)/, 'editor analyses photo white margins');
-assert.match(app, /coverExportLayout\(x,900,canvasHeight\)/, 'SVG export uses trimmed cover/contain layout');
-assert.match(app, /coverExportLayout\(item,900,canvasHeight\)/, 'PDF bleed uses trimmed cover/contain layout');
-
-// --- 0.2.18 white strips still showed in BOTH orientations ---
-// Hilal tried 0.2.17 and sent two screenshots, no text. Measured:
-// horizontal board photo spans ~80.5% of frame width, ~99% of
-// height (black sides, white strips top/bottom); vertical board
-// 100% of width, ~51% of height (white strip above/below inside
-// the gold frame). The 85%-on-both-axes gate never engaged cover
-// or trim at all. His exact saved geometries must cover at open.
-{
-  for (const [boardH, stored] of [
-    [300, { x: 87, y: 2, width: 725, height: 297 }],
-    [2700, { x: 0, y: 0, width: 900, height: 1378 }],
-  ]) {
-    const opened = clampImageItem({ type: 'image', ...stored }, boardH);
-    assert.deepEqual(
-      { x: opened.x, y: opened.y, width: opened.width, height: opened.height, coverFrame: opened.coverFrame },
-      { x: 0, y: 0, width: 900, height: boardH, coverFrame: true },
-      `board ${boardH}: his measured geometry fills frame edge to edge at open`);
-  }
-  // Stored coverTrim (fill intent recorded while cover was active)
-  // survives a resize/orientation drop below the gate.
-  const intent = clampImageItem(
-    { type: 'image', x: 100, y: 40, width: 700, height: 220, coverTrim: { x: 0, y: 0.045, width: 1, height: 0.91 } }, 300);
-  assert.equal(intent.coverFrame, true, 'stored coverTrim keeps fill intent');
-  assert.deepEqual({ x: intent.x, y: intent.y, width: intent.width, height: intent.height },
-    { x: 0, y: 0, width: 900, height: 300 }, 'coverTrim intent refills frame');
-  // Photo like his: white bands top/bottom, thin dark border line
-  // inset inside blue content, JPEG-ish noise in the white.
-  const W = 652, H = 1000, band = 46;
-  const data = new Uint8ClampedArray(W * H * 4);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const i = (y * W + x) * 4;
-    const inBand = y < band || y >= H - band;
-    const onLine = (y === band + 18 || y === H - band - 19 || x === 18 || x === W - 19)
-      && y >= band && y < H - band;
-    const noise = (x * 7 + y * 13) % 11 === 0 ? 18 : 0;
-    if (onLine) { data[i] = 90; data[i + 1] = 110; data[i + 2] = 150; }
-    else if (inBand) { data[i] = 255 - noise; data[i + 1] = 255 - noise; data[i + 2] = 253 - noise; }
-    else { data[i] = 150; data[i + 1] = 170; data[i + 2] = 205; }
-    data[i + 3] = 255;
-  }
-  const region = trimWhiteMargins(data, W, H);
-  assert.ok(region.y >= band - 2 && region.y + region.height <= H - band + 2,
-    `white bands trimmed despite dark line/noise (region y ${region.y}..${region.y + region.height}, bands 0..${band}/${H - band}..${H})`);
-  for (const boardH of [300, 2700]) {
-    const crop = coverCropInRegion(region, 900, boardH);
-    assert.ok(crop.cropY >= band - 2 && crop.cropY + crop.cropHeight <= H - band + 2,
-      `board ${boardH}: cover crop inside content, no white strip`);
-    assert.ok(Math.abs(crop.cropWidth / crop.cropHeight - 900 / boardH) < 1e-9,
-      `board ${boardH}: crop aspect equals frame, no stretch`);
-    const vb = coverViewBox(
-      { type: 'image', coverFrame: true, sourceWidth: W, sourceHeight: H,
-        coverTrim: { x: region.x / W, y: region.y / H, width: region.width / W, height: region.height / H } },
-      900, boardH);
-    const [vx, vy, vw, vh] = vb.split(' ').map(Number);
-    assert.ok(vy >= band - 2 && vy + vh <= H - band + 2,
-      `board ${boardH}: export viewBox inside content, print drops white too`);
-  }
-  // Deliberate small logo / wide-short banner still never blown up.
-  const logo = { type: 'image', x: 300, y: 60, width: 280, height: 180 };
-  assert.deepEqual(clampImageItem(logo, 300), logo, 'small logo untouched by 0.2.18 fill');
-  const banner = { type: 'image', x: 0, y: 100, width: 900, height: 100 };
-  assert.deepEqual(clampImageItem(banner, 300), banner, 'wide-short banner untouched');
-}
-assert.match(canvas, /coverFrame:false,coverTrim:undefined/, 'explicit shrink clears fill intent too');
-
-// --- 0.2.19 cover crop ate the face: crop cap + contain fill ---
-// Hilal tried 0.2.18: «خطأ وكذلك في العمودي». The frame filled,
-// but his photo's aspect (~0.65, portrait) is far from the 3:1
-// board, so the symmetric cover crop discarded most of the photo
-// and only the lower face showed. He chose a SMALL crop
-// («قصّ بسيط»), so the crop is capped at 15%: beyond that the
-// whole trimmed photo is contained in the frame and the rest is
-// filled with the photo's own edge colour — face whole, no white
-// strips, no black gap, both orientations, editor and print.
-{
-  // His photo geometry/ratio: 652x1000, white bands 46 top/bottom,
-  // thin dark border line, light-blue background, face blob centre.
+  // His photo: 652x1000, white bands 46 top/bottom, dark border
+  // line, light-blue background, face blob centre.
   const W = 652, H = 1000, band = 46;
   const data = new Uint8ClampedArray(W * H * 4);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -400,56 +230,106 @@ assert.match(canvas, /coverFrame:false,coverTrim:undefined/, 'explicit shrink cl
     data[i + 3] = 255;
   }
   const region = trimWhiteMargins(data, W, H);
-  assert.ok(region.y >= band - 2 && region.y + region.height <= H - band + 2, 'white bands trimmed');
-  const bg = edgeBackgroundColor(data, W, H, region);
-  assert.equal(bg, '#96aacd', `edge colour is the photo background, not white/black (${bg})`);
+  assert.ok(region.y >= band - 2 && region.y + region.height <= H - band + 2,
+    'baked white bands are not part of the photo shape');
+  const trim = { x: region.x / W, y: region.y / H, width: region.width / W, height: region.height / H };
   for (const boardH of [300, 2700]) {
-    const wouldCrop = coverCropFraction(region, 900, boardH);
-    assert.ok(wouldCrop > 0.5,
-      `board ${boardH}: cover would crop ${(wouldCrop * 100).toFixed(1)}% of his photo — far beyond a small crop`);
-    const layout = frameFillLayout(region, 900, boardH);
-    assert.equal(layout.mode, 'contain', `board ${boardH}: big crop refused, contain instead`);
-    // Whole trimmed photo shown: crop is exactly the content box,
-    // so the face (centre) is fully inside what is drawn.
-    assert.deepEqual(
-      { x: layout.crop.cropX, y: layout.crop.cropY, w: layout.crop.cropWidth, h: layout.crop.cropHeight },
-      { x: region.x, y: region.y, w: region.width, h: region.height },
-      `board ${boardH}: whole photo drawn, face uncropped`);
-    // Contain rect inside frame, centred, one axis flush, aspect kept.
-    const r = layout.rect;
-    assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.width <= 900 + 1e-9 && r.y + r.height <= boardH + 1e-9,
-      `board ${boardH}: contain rect inside frame`);
-    assert.ok(Math.abs(r.width / r.height - region.width / region.height) < 1e-9,
-      `board ${boardH}: no stretch in contain`);
-    assert.ok(Math.abs(r.width - 900) < 1e-9 || Math.abs(r.height - boardH) < 1e-9,
-      `board ${boardH}: contain flush on one axis, remainder is edge-colour fill`);
-    // Export makes the same decision: contain, viewBox = trimmed
-    // region (no white bands), fill = stored edge colour.
-    const cl = coverExportLayout(
-      { type: 'image', coverFrame: true, sourceWidth: W, sourceHeight: H, coverBg: bg,
-        coverTrim: { x: region.x / W, y: region.y / H, width: region.width / W, height: region.height / H } },
-      900, boardH);
-    assert.equal(cl.mode, 'contain', `board ${boardH}: print export contains too`);
-    assert.equal(cl.bg, bg, `board ${boardH}: print fill is the photo edge colour`);
-    const [vx, vy, vw, vh] = cl.viewBox.split(' ').map(Number);
-    assert.ok(vy >= band - 2 && vy + vh <= H - band + 2, `board ${boardH}: print viewBox drops white bands`);
-    assert.ok(Math.abs(vw / vh - region.width / region.height) < 1e-9, `board ${boardH}: print shows whole photo aspect`);
+    // Saved 0.2.19 design opened on this board.
+    const saved = { id: 'img1', type: 'image', x: 0, y: 0, width: 900, height: boardH,
+      coverFrame: true, coverTrim: trim, coverBg: '#96aacd', sourceWidth: W, sourceHeight: H };
+    const opened = clampImageItem(saved, boardH);
+    const rect = containRectInFrame(region.width, region.height, 900, boardH);
+    assert.deepEqual({ x: opened.x, y: opened.y, width: opened.width, height: opened.height }, rect,
+      `board ${boardH}: photo contained whole at its own shape, centred`);
+    assert.ok(Math.abs(opened.width / opened.height - region.width / region.height) < 1e-9,
+      `board ${boardH}: natural aspect, no stretch`);
+    assert.ok(opened.x >= 0 && opened.y >= 0 && opened.x + opened.width <= 900 + 1e-9
+      && opened.y + opened.height <= boardH + 1e-9, `board ${boardH}: wholly inside frame`);
+    assert.ok(Math.abs(opened.width - 900) < 1e-9 || Math.abs(opened.height - boardH) < 1e-9,
+      `board ${boardH}: as large as its shape allows, flush on one axis only`);
+    assert.equal(opened.coverFrame, undefined, `board ${boardH}: cover fill gone`);
+    assert.equal(opened.coverBg, undefined, `board ${boardH}: no background-colour fill`);
+    assert.deepEqual(opened.contentTrim, trim, `board ${boardH}: content trim kept for crop/export`);
+    // Stable: re-clamping (zoom-out, commits) returns same geometry.
+    assert.deepEqual(clampImageItem(opened, boardH), opened, `board ${boardH}: geometry stable`);
+    // Orientation change re-contains at the new frame, same shape.
+    const otherH = boardH === 300 ? 2700 : 300;
+    const flipped = clampImageItem(opened, otherH);
+    assert.deepEqual({ x: flipped.x, y: flipped.y, width: flipped.width, height: flipped.height },
+      containRectInFrame(region.width, region.height, 900, otherH),
+      `board ${boardH}: orientation change re-contains whole photo`);
+    // Export: viewBox is the whole trimmed content (face inside,
+    // white bands out), drawn meet — never slice, never a rect.
+    const vb = imageExportViewBox(opened);
+    const [vx, vy, vw, vh] = vb.split(' ').map(Number);
+    assert.ok(vy >= band - 2 && vy + vh <= H - band + 2, `board ${boardH}: print drops white bands`);
+    assert.ok(Math.abs(vw / vh - region.width / region.height) < 1e-9,
+      `board ${boardH}: print shows whole photo aspect, face uncropped`);
   }
-  // A genuinely small crop still cover-fills exactly as he chose.
-  const nearRegion = { x: 0, y: 17, width: 1200, height: 346 };
-  const near = frameFillLayout(nearRegion, 900, 300);
-  assert.ok(near.croppedFraction <= COVER_MAX_CROP_FRACTION, `small crop ${(near.croppedFraction * 100).toFixed(1)}% within cap`);
-  assert.equal(near.mode, 'cover', 'small crop keeps cover fill');
-  assert.ok(Math.abs(near.crop.cropWidth / near.crop.cropHeight - 3) < 1e-9, 'cover crop frame aspect, no stretch');
-  // Cap boundary: just under covers, just over contains.
-  const under = frameFillLayout({ x: 0, y: 0, width: 1000, height: 380 }, 900, 300);
-  const over = frameFillLayout({ x: 0, y: 0, width: 1000, height: 420 }, 900, 300);
-  assert.equal(under.mode, 'cover', `crop ${(under.croppedFraction * 100).toFixed(1)}% covers`);
-  assert.equal(over.mode, 'contain', `crop ${(over.croppedFraction * 100).toFixed(1)}% contains`);
+  // A deliberately placed small image/logo is untouched.
+  const logo = { type: 'image', x: 300, y: 60, width: 280, height: 180 };
+  assert.deepEqual(clampImageItem(logo, 300), logo, 'small logo untouched');
+  const banner = { type: 'image', x: 0, y: 100, width: 900, height: 100 };
+  assert.deepEqual(clampImageItem(banner, 300), banner, 'wide-short banner untouched');
+  // All-white image left whole by the trim.
+  const allWhite = new Uint8ClampedArray(40 * 40 * 4).fill(255);
+  assert.deepEqual(trimWhiteMargins(allWhite, 40, 40), { x: 0, y: 0, width: 40, height: 40 },
+    'all-white image left whole');
 }
-assert.match(canvas, /contain\.rect\.x/, 'editor draws contained photo centred');
-assert.match(canvas, /analysis\.bg\|\|item\.coverBg/, 'editor fills remainder with photo edge colour');
-assert.match(app, /cl\.mode==='contain'/, 'SVG export contains over edge colour');
-assert.match(app, /xMidYMid meet/, 'export contain uses meet, whole photo');
+// Wiring: editor draws the contained photo only (no fill rect),
+// export meets without slice or background rectangle, deliberate
+// move/resize releases frame-contain.
+assert.match(canvas, /containRectInFrame\(region\.width,region\.height,900,canvasHeight\)/,
+  'editor contains photo at its own shape');
+assert.doesNotMatch(canvas, /fill=\{analysis\.bg/, 'editor spreads no background colour');
+assert.doesNotMatch(app, /xMidYMid slice/, 'export never slice-crops the photo');
+assert.match(app, /imageExportViewBox\(x\)/, 'SVG export whole trimmed photo');
+assert.match(app, /imageExportViewBox\(item\)/, 'PDF bleed whole trimmed photo');
+assert.match(app, /preserveAspectRatio="xMidYMid meet"/, 'export contains, whole photo');
+assert.match(canvas, /frameContain:undefined,coverFrame:undefined/,
+  'deliberate move/resize releases frame-contain');
+
+// Handle drags keep the photo's natural aspect (Hilal's video:
+// bottom handle stretched his face vertically, black below).
+{
+  const aspect = 652 / 908; // his trimmed photo ratio
+  const scale = 0.38;
+  const old = { x: 342 * scale, y: 0, width: 215 * scale, height: 300 * scale, rotation: 0 };
+  const check = (box, label) => {
+    assert.ok(Math.abs(box.width / box.height - aspect) < 1e-9,
+      `${label}: aspect locked (${(box.width / box.height).toFixed(4)} vs ${aspect.toFixed(4)}), no stretch`);
+    assert.ok(box.x >= -1e-9 && box.y >= -1e-9
+      && box.x + box.width <= 900 * scale + 1e-9 && box.y + box.height <= 300 * scale + 1e-9,
+      `${label}: still wholly inside frame`);
+  };
+  // Bottom handle dragged far down: height drives, width follows,
+  // frame cap scales both — face never elongates.
+  check(boundTransformBox(old, { ...old, height: 900 * scale }, scale, 300, aspect), 'bottom handle down');
+  // Bottom handle dragged up: shrinks proportionally.
+  const shrunk = boundTransformBox(old, { ...old, height: 150 * scale }, scale, 300, aspect);
+  check(shrunk, 'bottom handle up');
+  assert.ok(Math.abs(shrunk.height / scale - 150) < 1e-9, 'bottom handle up: height as dragged');
+  // Side handle dragged right: width drives, height follows.
+  const side = boundTransformBox(old, { ...old, width: 430 * scale }, scale, 300, aspect);
+  check(side, 'side handle right');
+  // Left handle dragged left: right edge anchored, aspect locked.
+  const left = boundTransformBox(old,
+    { ...old, x: (342 - 215) * scale, width: 430 * scale }, scale, 300, aspect);
+  check(left, 'left handle');
+  assert.ok(Math.abs((left.x + left.width) / scale - (342 + 215)) < 1e-6 || left.x + left.width <= 900 * scale,
+    'left handle: anchored edge respected or frame-capped');
+  // Top handle dragged up on vertical board.
+  const oldV = { x: 0, y: 723 * scale, width: 900 * scale, height: 1253 * scale, rotation: 0 };
+  const top = boundTransformBox(oldV,
+    { ...oldV, y: 323 * scale, height: 1653 * scale }, scale, 2700, aspect);
+  assert.ok(Math.abs(top.width / top.height - aspect) < 1e-9, 'top handle: aspect locked');
+  // Non-image resize (no aspect) unchanged behaviour.
+  const free = boundTransformBox(old, { ...old, height: 150 * scale }, scale, 300);
+  assert.ok(Math.abs(free.height / scale - 150) < 1e-9 && Math.abs(free.width / scale - 215) < 1e-9,
+    'shape/text resize stays free');
+}
+assert.match(canvas, /keepRatio=\{selectedItem\?\.type==='image'\}/, 'transformer keeps image ratio');
+assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,canvasHeight,selectedAspect\)/,
+  'every handle aspect-locked for images');
 
 console.log('canvas grab-pan direction tests passed');

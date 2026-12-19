@@ -62,7 +62,8 @@ assert.match(
   let design = clampImages([brand, sub, photo]);
   assert.deepEqual(design.map(x => x.id), ['img1', 'brand', 'sub'],
     'frame-filling photo goes behind shop-name/activity texts');
-  assert.equal(design[0].coverFrame, true, 'photo still fills frame as background');
+  assert.deepEqual({ x: design[0].x, y: design[0].y, width: design[0].width, height: design[0].height },
+    { x: 87, y: 2, width: 725, height: 297 }, 'photo keeps its own place and shape (0.2.20)');
   // Select + edit «اسم المحل» (the App update() map), then the
   // activity text: photo and the other text survive every edit.
   const edit = (list, id, p) => clampImages(list.map(x => x.id === id ? { ...x, ...p } : x));
@@ -88,7 +89,7 @@ assert.match(
 // Delete/Backspace cannot fire while typing in a text field.
 assert.match(app, /if\(!opts\?\.silent\)\{setHistory/, 'silent commit pushes no undo history');
 const canvas = readFileSync(`${root}src/editor/DesignCanvas.jsx`, 'utf8');
-assert.match(canvas, /onPatch\(\{coverTrim:trim,coverBg:bg\},\{silent:true\}\)/, 'cover trim/colour recorded silently');
+assert.match(canvas, /contentTrim:trim,frameContain:true/, 'contain migration recorded silently');
 assert.match(app, /target\.closest\?\.\('input,textarea,select,\[contenteditable\]'\)/, 'delete key guarded while typing');
 // Hilal clarified: «لان الصوره تظهر امام الكتابه» — texts always
 // above images, not only above a frame-filling photo.
@@ -98,8 +99,8 @@ assert.match(app, /target\.closest\?\.\('input,textarea,select,\[contenteditable
   const photo = { id: 'img1', type: 'image', x: 0, y: 0, width: 900, height: 300, coverFrame: true, src: 'data:image/jpeg;base64,PHOTO' };
   const logo = { id: 'logo', type: 'image', x: 350, y: 90, width: 200, height: 120, src: 'data:image/png;base64,LOGO' };
   const ordered = orderFrameFillBehind([brand, logo, sub, photo], 300);
-  assert.deepEqual(ordered.map(x => x.id), ['img1', 'logo', 'brand', 'sub'],
-    'frame photo background, other image middle, texts always on top');
+  assert.deepEqual(ordered.map(x => x.id), ['logo', 'img1', 'brand', 'sub'],
+    'images below, texts always on top');
   // Text fully over the frame photo: later in render order = drawn
   // after (above) it, in editor and export alike.
   assert.ok(ordered.indexOf(brand) > ordered.indexOf(photo), 'shop name drawn above photo');

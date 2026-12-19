@@ -14,7 +14,7 @@ import {upscaleRgbaWithRealEsrgan} from './editor/realEsrgan.js';
 import {gradeImageResolution,resolutionGuidance} from './editor/printResolution.js';
 import {deleteSelectedItem} from './editor/deleteItem.js';
 import {boardOrientation,setBoardOrientation} from './editor/boardOrientation.js';
-import {clampImageItem,coverExportLayout,orderFrameFillBehind} from './editor/canvasPan.js';
+import {clampImageItem,imageExportViewBox,orderFrameFillBehind} from './editor/canvasPan.js';
 import {isVerticalText,setTextOrientation,textVisualBox} from './editor/textOrientation.js';
 const CATS=[{id:'sign',label:'لافتات ولوحات',icon:Store,material:'Flex',w:300,h:100,finish:'Satin',dpi:300},{id:'banner',label:'بنرات وإعلانات',icon:FileImage,material:'Flex',w:300,h:100,finish:'Matte',dpi:150},{id:'fabric',label:'أقمشة وملابس',icon:Shirt,material:'Polyester',w:100,h:100,finish:'حسب الخامة',dpi:150},{id:'sticker',label:'استيكر وملصقات',icon:Sticker,material:'Vinyl',w:100,h:50,finish:'Glossy',dpi:300},{id:'paper',label:'مطبوعات ورقية',icon:Printer,material:'Paper',w:21,h:29.7,finish:'Matte',dpi:300}];
 const TEMPLATES=[
@@ -486,13 +486,12 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
     const tspans=lines.map((line,j)=>'<tspan x="'+tx+'" dy="'+(j===0?0:step)+'">'+esc(line)+'</tspan>').join('');
     return '<text x="'+tx+'" y="'+(x.y+(x.fontSize||24))+'" text-anchor="'+anchor+'" font-family="'+esc(x.fontFamily||'Tahoma,Arial,sans-serif')+'" font-size="'+(x.fontSize||24)+'" font-weight="'+(x.bold?'700':'400')+'" letter-spacing="'+(x.letterSpacing||0)+'" opacity="'+opacity+'" fill="'+esc(x.fill||'#000000')+'"'+(x.stroke&&x.strokeWidth?' stroke="'+esc(x.stroke)+'" stroke-width="'+x.strokeWidth+'" paint-order="stroke"':'')+filter+rotate+'>'+tspans+'</text>';
    }
-   const cl=coverExportLayout(x,900,canvasHeight);
-   // 0.2.19 crop cap in print too: a small crop cover-fills; a big
-   // one would eat the photo, so the whole trimmed photo is
-   // contained (meet) over a rect of its own edge colour.
-   if(cl&&cl.mode==='contain')return '<rect x="'+x.x+'" y="'+x.y+'" width="'+x.width+'" height="'+x.height+'" fill="'+esc(cl.bg||bg)+'" opacity="'+opacity+'"'+rotate+'/><svg x="'+x.x+'" y="'+x.y+'" width="'+x.width+'" height="'+x.height+'" viewBox="'+cl.viewBox+'" preserveAspectRatio="xMidYMid meet" opacity="'+opacity+'"'+filter+rotate+'><image href="'+esc(x.src)+'" x="0" y="0" width="'+x.sourceWidth+'" height="'+x.sourceHeight+'" preserveAspectRatio="none"/></svg>';
-   if(cl)return '<svg x="'+x.x+'" y="'+x.y+'" width="'+x.width+'" height="'+x.height+'" viewBox="'+cl.viewBox+'" preserveAspectRatio="xMidYMid slice" opacity="'+opacity+'"'+filter+rotate+'><image href="'+esc(x.src)+'" x="0" y="0" width="'+x.sourceWidth+'" height="'+x.sourceHeight+'" preserveAspectRatio="none"/></svg>';
-   return '<image href="'+esc(x.src)+'" x="'+x.x+'" y="'+x.y+'" width="'+x.width+'" height="'+x.height+'" opacity="'+opacity+'"'+filter+rotate+' preserveAspectRatio="'+(x.coverFrame?'xMidYMid slice':'none')+'"/>';
+   // 0.2.20: the photo at its own size and shape in print too —
+   // whole trimmed content contained (meet) at its geometry, no
+   // background-colour rectangle, no slice crop eating it.
+   const vb=imageExportViewBox(x);
+   if(vb)return '<svg x="'+x.x+'" y="'+x.y+'" width="'+x.width+'" height="'+x.height+'" viewBox="'+vb+'" preserveAspectRatio="xMidYMid meet" opacity="'+opacity+'"'+filter+rotate+'><image href="'+esc(x.src)+'" x="0" y="0" width="'+x.sourceWidth+'" height="'+x.sourceHeight+'" preserveAspectRatio="none"/></svg>';
+   return '<image href="'+esc(x.src)+'" x="'+x.x+'" y="'+x.y+'" width="'+x.width+'" height="'+x.height+'" opacity="'+opacity+'"'+filter+rotate+' preserveAspectRatio="'+(x.coverFrame||x.frameContain?'xMidYMid meet':'none')+'"/>';
   }).join('');
   const physical=physicalSize&&Number.isFinite(Number(print.width))&&Number(print.width)>0&&Number.isFinite(Number(print.height))&&Number(print.height)>0;
   const svgWidth=physical?esc(print.width)+'cm':'900',svgHeight=physical?esc(print.height)+'cm':String(canvasHeight);
@@ -516,12 +515,12 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
    const reachesEdge=x<=0||y<=0||x+w>=900||y+h>=canvasHeight;
    if(!reachesEdge)return '';
    const cx=x+w/2,cy=y+h/2,rotate=item.rotation?' transform="rotate('+Number(item.rotation)+' '+cx+' '+cy+')"':'';
-   const cl=coverExportLayout(item,900,canvasHeight),op=Number.isFinite(item.opacity)?Math.max(0,Math.min(1,item.opacity)):1;
-   // Contain (0.2.19): the bleed margin extends the photo's edge
-   // colour, matching the editor fill, not a cropped photo.
-   if(cl&&cl.mode==='contain')return '<rect x="0" y="0" width="'+viewW+'" height="'+viewH+'" fill="'+escBleed(cl.bg||bg)+'" opacity="'+op+'"/><svg x="'+(x+bleedX)+'" y="'+(y+bleedY)+'" width="'+w+'" height="'+h+'" viewBox="'+cl.viewBox+'" preserveAspectRatio="xMidYMid meet" opacity="'+op+'"'+rotate+'><image href="'+escBleed(item.src)+'" x="0" y="0" width="'+item.sourceWidth+'" height="'+item.sourceHeight+'" preserveAspectRatio="none"/></svg>';
-   if(cl)return '<svg x="'+(x+bleedX)+'" y="'+(y+bleedY)+'" width="'+w+'" height="'+h+'" viewBox="'+cl.viewBox+'" preserveAspectRatio="xMidYMid slice" opacity="'+op+'"'+rotate+'><image href="'+escBleed(item.src)+'" x="0" y="0" width="'+item.sourceWidth+'" height="'+item.sourceHeight+'" preserveAspectRatio="none"/></svg>';
-   return '<image href="'+escBleed(item.src)+'" x="'+(x+bleedX)+'" y="'+(y+bleedY)+'" width="'+w+'" height="'+h+'" opacity="'+op+'"'+rotate+' preserveAspectRatio="'+(item.coverFrame?'xMidYMid slice':'none')+'"/>';
+   const vb=imageExportViewBox(item),op=Number.isFinite(item.opacity)?Math.max(0,Math.min(1,item.opacity)):1;
+   // 0.2.20: bleed extends the board background only; the photo
+   // stays whole at its own shape (meet), never slice-cropped and
+   // never spread as a background-colour rectangle.
+   if(vb)return '<svg x="'+(x+bleedX)+'" y="'+(y+bleedY)+'" width="'+w+'" height="'+h+'" viewBox="'+vb+'" preserveAspectRatio="xMidYMid meet" opacity="'+op+'"'+rotate+'><image href="'+escBleed(item.src)+'" x="0" y="0" width="'+item.sourceWidth+'" height="'+item.sourceHeight+'" preserveAspectRatio="none"/></svg>';
+   return '<image href="'+escBleed(item.src)+'" x="'+(x+bleedX)+'" y="'+(y+bleedY)+'" width="'+w+'" height="'+h+'" opacity="'+op+'"'+rotate+' preserveAspectRatio="'+(item.coverFrame||item.frameContain?'xMidYMid meet':'none')+'"/>';
   }).join('');
   const svg='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="'+viewW+'" height="'+viewH+'" viewBox="0 0 '+viewW+' '+viewH+'"><rect width="'+viewW+'" height="'+viewH+'" fill="'+escBleed(bg)+'"/>'+imageBleed+ nestedSvg+cropMarks+'</svg>';
   const html='<!doctype html><html lang="ar"><head><meta charset="utf-8"><title>Lawhati print</title><style>@page{size:'+pageW+'cm '+pageH+'cm;margin:0}html,body{margin:0;padding:0;width:'+pageW+'cm;height:'+pageH+'cm}.sheet{position:relative;width:'+pageW+'cm;height:'+pageH+'cm;overflow:hidden}svg{width:'+pageW+'cm;height:'+pageH+'cm;display:block;print-color-adjust:exact;-webkit-print-color-adjust:exact}</style></head><body><main class="sheet">'+svg+'</main></body></html>';
