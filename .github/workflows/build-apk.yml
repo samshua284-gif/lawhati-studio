@@ -26,6 +26,11 @@ jobs:
             'https://huggingface.co/qualcomm/Real-ESRGAN-General-x4v3/resolve/0d3d26f8360fdaa24b4cfd6cce5545ba2e340bc0/Real-ESRGAN-General-x4v3.onnx' \
             --output public/models/Real-ESRGAN-General-x4v3.onnx
           echo "c176659ed7fcefdb3c1a69c00120af8a909aed9aaa350f2664751e9a6b0571c6  public/models/Real-ESRGAN-General-x4v3.onnx" | sha256sum --check
+          mkdir -p public/onnxruntime
+          cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm public/onnxruntime/
+          cp node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs public/onnxruntime/
+          test -s public/onnxruntime/ort-wasm-simd-threaded.wasm
+          test -s public/onnxruntime/ort-wasm-simd-threaded.mjs
       - run: npm run build
       - uses: actions/setup-java@v4
         with:
