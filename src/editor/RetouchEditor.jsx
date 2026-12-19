@@ -26,7 +26,8 @@ function inpaint(imageData,mask,width,height){
  let selected=0;
  for(let i=0;i<mask.length;i++)if(mask[i])selected++;
  if(!selected)return new ImageData(output,width,height);
- const maxSelection=Math.max(12000,Math.min(40000,Math.floor(width*height*0.01)));\n if(selected>maxSelection)throw new Error('مساحة التحديد كبيرة لهذه الصورة. قلّل حجم الفرشاة أو قسّم المنطقة إلى أجزاء أصغر.');
+ const maxSelection=Math.max(12000,Math.min(40000,Math.floor(width*height*0.01)));
+ if(selected>maxSelection)throw new Error('مساحة التحديد كبيرة لهذه الصورة. قلّل حجم الفرشاة أو قسّم المنطقة إلى أجزاء أصغر.');
  // Expand the repair region by two pixels so the transition is not left on
  // the exact edge of the brush stroke.
  for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(mask[y*width+x]){
@@ -117,7 +118,8 @@ export default function RetouchEditor({src,originalSrc,onApply,onClose}){
  return <div className="retouch-editor" onClick={e=>e.stopPropagation()}>
   <div className="retouch-toolbar"><label><Brush size={15}/> حجم الفرشاة <b>{brushSize}px</b></label><input aria-label="حجم الفرشاة" type="range" min="4" max="100" step="2" value={brushSize} onChange={e=>setBrushSize(+e.target.value)}/><button type="button" onClick={()=>setZoom(z=>Math.max(.5,z-.25))} disabled={zoom<=.5}><ZoomOut size={15}/></button><span>{Math.round(zoom*100)}٪</span><button type="button" onClick={()=>setZoom(z=>Math.min(4,z+.25))} disabled={zoom>=4}><ZoomIn size={15}/></button></div>
   {compare?<div className="retouch-compare"><div><small>قبل التعديل</small><img src={src} alt="قبل التعديل"/></div><div><small>بعد التعديل</small><img src={currentSrc} alt="بعد التعديل"/></div></div>:<div className="retouch-stage"><div className="retouch-canvas-stack" style={{width:dimensions.w*scale,height:dimensions.h*scale}}><canvas ref={imageCanvas} style={{width:dimensions.w*scale,height:dimensions.h*scale}}/><canvas ref={maskCanvas} style={{width:dimensions.w*scale,height:dimensions.h*scale,touchAction:'none',cursor:'crosshair'}} onPointerDown={start} onPointerMove={move}/></div></div>}
-  {operationError&&<p role="alert" className="muted tiny" style={{color:"#d97757",padding:"8px 10px",border:"1px solid currentColor",borderRadius:8}}>{operationError}</p>}\n   <p className="muted tiny">ارسم فوق العيب أو العين التي تغيّر شكلها. التحديد الأحمر يوضح المنطقة. استعادة التفاصيل تنقل تفاصيل الأصل إلى المنطقة المحددة بانتقال ناعم.</p>
+  {operationError&&<p role="alert" className="muted tiny" style={{color:"#d97757",padding:"8px 10px",border:"1px solid currentColor",borderRadius:8}}>{operationError}</p>}
+   <p className="muted tiny">ارسم فوق العيب أو العين التي تغيّر شكلها. التحديد الأحمر يوضح المنطقة. استعادة التفاصيل تنقل تفاصيل الأصل إلى المنطقة المحددة بانتقال ناعم.</p>
   <div className="retouch-actions"><button type="button" className="secondary" onClick={undo} disabled={!historyRef.current.length}><Undo2 size={15}/> تراجع</button><button type="button" className="secondary" onClick={clear} disabled={!hasMask}><Trash2 size={15}/> مسح التحديد</button><button type="button" className="secondary" onClick={()=>setCompare(v=>!v)}><Eye size={15}/>{compare?'العودة للمحرر':'مقارنة قبل / بعد'}</button><button type="button" className="secondary" onClick={restoreMarked} disabled={!hasMask||busy}><RotateCcw size={15}/> استعادة التفاصيل من الأصل</button><button type="button" className="secondary" onClick={restoreOriginal} disabled={busy}><RotateCcw size={15}/> استعادة الأصل كاملاً</button><button type="button" className="primary" onClick={remove} disabled={!hasMask||busy}>{busy?'جارٍ إزالة العيب…':'إزالة العيب المحدد'}</button><button type="button" className="primary" onClick={applyResult} disabled={busy}>{busy?'جارٍ حفظ النتيجة…':<><Check size={15}/> اعتماد النتيجة</>}</button><button type="button" className="secondary" onClick={onClose}>إغلاق</button></div>
  </div>;
 }
