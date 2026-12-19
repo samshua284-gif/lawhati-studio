@@ -6,11 +6,21 @@ let sessionPromise;
 async function getRuntime() {
   if (!runtimePromise) {
     runtimePromise = import('onnxruntime-web').then((ort) => {
+      // Android System WebView is not guaranteed to be cross-origin isolated.
+      // Pin the single-threaded SIMD binaries so inference does not depend on
+      // SharedArrayBuffer / pthread support.
       ort.env.wasm.numThreads = 1;
       ort.env.wasm.simd = true;
-      // These files are copied from the pinned npm package into public/ by CI.
-      ort.env.wasm.wasmPaths = new URL(`${import.meta.env.BASE_URL}onnxruntime/`, window.location.origin).href;
+      ort.env.wasm.proxy = false;
+      const base = new URL(`${import.meta.env.BASE_URL}onnxruntime/`, window.location.origin);
+      ort.env.wasm.wasmPaths = {
+        wasm: new URL('ort-wasm-simd.wasm', base).href,
+        mjs: new URL('ort-wasm-simd.mjs', base).href,
+      };
       return ort;
+    }).catch((error) => {
+      runtimePromise = null;
+      throw error;
     });
   }
   return runtimePromise;
