@@ -762,12 +762,18 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
     // 0.2.10 final tuning, compared visually on Hilal's photo enlarged:
     // two gentle tonal passes (0.6) beat one at 0.75 (row diff +6.8 -> +1.4
     // at 670px, +7.2 -> +3.5 at 1170px), texture 0.9, grain 0.55 sigma.
+    // 0.2.11: Hilal field-tested 0.2.10 — «ظل خفيف جدا يكاد لا يرى» —
+    // and asked to try erasing that last light shadow. Compared visually
+    // (enlarged crops of his photo, two scales): stronger tonal passes
+    // brightened the trace, 2D texture copied a diagonal ghost, but
+    // texture 1.4 + grain 1.0 dissolved it best (row diff +1.15 -> +0.21
+    // and +1.72 -> +0.27, no rectangle edge, no ghost leg).
     const tonalIters = narrowLong ? (opts.tonalIters ?? 2) : 1;
     for (let t = 0; t < tonalIters; t++)
       yield* tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, narrowLong ? (opts.tonalScale ?? 0.6) : 1, opts.featherDiv ?? (narrowLong ? 6 : 3));
     if (narrowLong) {
-      yield* textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, opts.textureAmp ?? 0.9, opts.texture2d ?? false);
-      yield* grainSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, opts.grain ?? 0.55);
+      yield* textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, opts.textureAmp ?? 1.4, opts.texture2d ?? false);
+      yield* grainSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, opts.grain ?? 1.0);
     }
   }
   yield 1;
