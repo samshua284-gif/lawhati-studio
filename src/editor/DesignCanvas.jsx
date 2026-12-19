@@ -99,7 +99,7 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  // far beyond the screen. Zoom enlarges from that fitted size.
  const fit=fitCanvas(frame.w,frame.h,canvasHeight), scale=fit.scale*zoom;
  const patch=(id,p)=>{const next=items.map(x=>{if(x.id!==id)return x;let merged={...x,...p};if(merged.type==='image'){// Explicitly resizing below frame-filling releases the cover fill, so a cover image can still be shrunk deliberately at 100%.
- if(('width' in p||'height' in p)&&!isFrameFillingGeometry(merged.width,merged.height,canvasHeight))merged={...merged,coverFrame:false};
+ if(('width' in p||'height' in p)&&!isFrameFillingGeometry(merged.width,merged.height,canvasHeight))merged={...merged,coverFrame:false,coverTrim:undefined};
  merged=clampImageItem(merged,canvasHeight);}return merged;});if(next.some((x,i)=>JSON.stringify(x)!==JSON.stringify(items[i])))onCommit(next);};
  // Grab-pan the viewport: dragging moves the board WITH the finger
  // (native scrolling moved it against the finger), clamped at the

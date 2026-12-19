@@ -116,6 +116,22 @@ export function boundTransformBox(oldBox, newBox, scale, canvasHeight) {
 // so zoom-out returns it to exactly that place, and every commit
 // path (including load of his current design) applies it at once.
 export const COVER_FILL_RATIO = 0.85;
+// 0.2.18: 0.2.17 still showed the white strips on Hilal's phone in
+// both orientations. Measuring his screenshots: horizontal board
+// the photo spans ~80.5% of the frame width and ~99% of its
+// height; vertical board 100% of the width and ~51% of the height.
+// The 85%-on-BOTH-axes gate therefore never let the cover fill (or
+// the white-margin trim, which only runs for a cover image) engage
+// at all — the trim code was fine, it simply never ran. A photo
+// that spans essentially the whole frame on one axis and at least
+// 45% on the other is his main frame photo, not a placed logo, so
+// it covers; a stored coverTrim (recorded while cover was active)
+// also keeps the fill intent after a resize/orientation change
+// dropped the geometry below the gate. An explicit shrink below
+// the gate clears both flags (DesignCanvas patch), so a deliberate
+// smaller placement still sticks exactly where he puts it.
+export const COVER_MAIN_AXIS_RATIO = 0.98;
+export const COVER_SECONDARY_RATIO = 0.45;
 // 0.2.17: Hilal's horizontal board still showed white strips after
 // 0.2.16 («ما زالت حواف الصوره ظاهره», «في الافقي فقط»). Measuring
 // his screenshot: the photo's blue content spans ~91% of the frame
@@ -131,7 +147,9 @@ export const COVER_FILL_RATIO = 0.85;
 // is unchanged, so a deliberately placed smaller image keeps its
 // exact place (0.2.14 spec).
 export function isFrameFillingGeometry(width, height, canvasHeight) {
-  return width >= COVER_FILL_RATIO * 900 && height >= COVER_FILL_RATIO * canvasHeight;
+  if (width >= COVER_FILL_RATIO * 900 && height >= COVER_FILL_RATIO * canvasHeight) return true;
+  return (width >= COVER_MAIN_AXIS_RATIO * 900 && height >= COVER_SECONDARY_RATIO * canvasHeight)
+    || (height >= COVER_MAIN_AXIS_RATIO * canvasHeight && width >= COVER_SECONDARY_RATIO * 900);
 }
 
 export function isFrameFillingImage(item, canvasHeight) {
@@ -142,24 +160,26 @@ export function isFrameFillingImage(item, canvasHeight) {
 
 // Find the content box of an image after trimming near-white margin
 // bands baked into its own edges (e.g. a photo of a printed photo on
-// white paper). A row/column counts as margin when at least 99.5% of
-// its pixels are near-white (>=240 on every channel, opaque). At
+// white paper). A row/column counts as margin when at least 98.5% of
+// its pixels are near-white (>=235 on every channel, opaque) —
+// loose enough for JPEG noise and the thin dark border line inside
+// Hilal's photo, which stops the trim at the content edge. At
 // most 25% is trimmed from any side, and an all-white image is left
 // whole. Input is an RGBA pixel array (ImageData.data) of a possibly
 // downscaled copy; the returned box is in that copy's pixels.
 export function trimWhiteMargins(data, width, height) {
   const whole = { x: 0, y: 0, width, height };
   if (!data || width < 2 || height < 2) return whole;
-  const isWhite = (i) => data[i] >= 240 && data[i + 1] >= 240 && data[i + 2] >= 240 && data[i + 3] >= 250;
+  const isWhite = (i) => data[i] >= 235 && data[i + 1] >= 235 && data[i + 2] >= 235 && data[i + 3] >= 250;
   const rowWhite = (y) => {
     let white = 0;
     for (let x = 0; x < width; x++) if (isWhite((y * width + x) * 4)) white++;
-    return white >= width * 0.995;
+    return white >= width * 0.985;
   };
   const colWhite = (x, y0, y1) => {
     let white = 0;
     for (let y = y0; y < y1; y++) if (isWhite((y * width + x) * 4)) white++;
-    return white >= (y1 - y0) * 0.995;
+    return white >= (y1 - y0) * 0.985;
   };
   const maxTrimY = Math.floor(height * 0.25);
   const maxTrimX = Math.floor(width * 0.25);
@@ -235,7 +255,7 @@ export function coverViewBox(item, frameWidth, frameHeight) {
 // exactly, edge to edge, with the symmetric cover crop at render.
 export function clampImageItem(item, canvasHeight) {
   if (!item || item.type !== 'image') return item;
-  if (item.coverFrame || isFrameFillingImage(item, canvasHeight)) {
+  if (item.coverFrame || item.coverTrim || isFrameFillingImage(item, canvasHeight)) {
     return item.coverFrame && item.x === 0 && item.y === 0 && item.width === 900 && item.height === canvasHeight
       ? item
       : { ...item, x: 0, y: 0, width: 900, height: canvasHeight, coverFrame: true };

@@ -172,7 +172,7 @@ assert.match(app, /setItems\(clampImages\(next\)\)/, 'property updates clamp sto
 // «اجعليها ثابته في حواف الإطار تكبر مع تكبير الإطار وتصغر الى اخر
 // مكان محدد قبل التكبير»: image fixed inside frame, grows with frame
 // zoom (view scale only), zoom-out returns to exact pre-zoom geometry.
-for (const [boardH, img] of [[300, { x: 120, y: 40, width: 660, height: 220 }], [2700, { x: 0, y: 300, width: 900, height: 2100 }]]) {
+for (const [boardH, img] of [[300, { x: 120, y: 40, width: 660, height: 220 }], [2700, { x: 100, y: 300, width: 700, height: 2100 }]]) {
   const before = clampImageItem({ type: 'image', ...img }, boardH);
   for (const zoom of [1.25, 2]) {
     const fit = fitCanvas(342, 456, boardH);
@@ -307,5 +307,70 @@ assert.match(app, /item\.coverFrame\?'xMidYMid slice':'none'/, 'PDF bleed image 
 assert.match(canvas, /trimWhiteMargins\(ctx\.getImageData/, 'editor analyses photo white margins');
 assert.match(app, /coverViewBox\(x,900,canvasHeight\)/, 'SVG export uses trimmed cover viewBox');
 assert.match(app, /coverViewBox\(item,900,canvasHeight\)/, 'PDF bleed uses trimmed cover viewBox');
+
+// --- 0.2.18 white strips still showed in BOTH orientations ---
+// Hilal tried 0.2.17 and sent two screenshots, no text. Measured:
+// horizontal board photo spans ~80.5% of frame width, ~99% of
+// height (black sides, white strips top/bottom); vertical board
+// 100% of width, ~51% of height (white strip above/below inside
+// the gold frame). The 85%-on-both-axes gate never engaged cover
+// or trim at all. His exact saved geometries must cover at open.
+{
+  for (const [boardH, stored] of [
+    [300, { x: 87, y: 2, width: 725, height: 297 }],
+    [2700, { x: 0, y: 0, width: 900, height: 1378 }],
+  ]) {
+    const opened = clampImageItem({ type: 'image', ...stored }, boardH);
+    assert.deepEqual(
+      { x: opened.x, y: opened.y, width: opened.width, height: opened.height, coverFrame: opened.coverFrame },
+      { x: 0, y: 0, width: 900, height: boardH, coverFrame: true },
+      `board ${boardH}: his measured geometry fills frame edge to edge at open`);
+  }
+  // Stored coverTrim (fill intent recorded while cover was active)
+  // survives a resize/orientation drop below the gate.
+  const intent = clampImageItem(
+    { type: 'image', x: 100, y: 40, width: 700, height: 220, coverTrim: { x: 0, y: 0.045, width: 1, height: 0.91 } }, 300);
+  assert.equal(intent.coverFrame, true, 'stored coverTrim keeps fill intent');
+  assert.deepEqual({ x: intent.x, y: intent.y, width: intent.width, height: intent.height },
+    { x: 0, y: 0, width: 900, height: 300 }, 'coverTrim intent refills frame');
+  // Photo like his: white bands top/bottom, thin dark border line
+  // inset inside blue content, JPEG-ish noise in the white.
+  const W = 652, H = 1000, band = 46;
+  const data = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4;
+    const inBand = y < band || y >= H - band;
+    const onLine = (y === band + 18 || y === H - band - 19 || x === 18 || x === W - 19)
+      && y >= band && y < H - band;
+    const noise = (x * 7 + y * 13) % 11 === 0 ? 18 : 0;
+    if (onLine) { data[i] = 90; data[i + 1] = 110; data[i + 2] = 150; }
+    else if (inBand) { data[i] = 255 - noise; data[i + 1] = 255 - noise; data[i + 2] = 253 - noise; }
+    else { data[i] = 150; data[i + 1] = 170; data[i + 2] = 205; }
+    data[i + 3] = 255;
+  }
+  const region = trimWhiteMargins(data, W, H);
+  assert.ok(region.y >= band - 2 && region.y + region.height <= H - band + 2,
+    `white bands trimmed despite dark line/noise (region y ${region.y}..${region.y + region.height}, bands 0..${band}/${H - band}..${H})`);
+  for (const boardH of [300, 2700]) {
+    const crop = coverCropInRegion(region, 900, boardH);
+    assert.ok(crop.cropY >= band - 2 && crop.cropY + crop.cropHeight <= H - band + 2,
+      `board ${boardH}: cover crop inside content, no white strip`);
+    assert.ok(Math.abs(crop.cropWidth / crop.cropHeight - 900 / boardH) < 1e-9,
+      `board ${boardH}: crop aspect equals frame, no stretch`);
+    const vb = coverViewBox(
+      { type: 'image', coverFrame: true, sourceWidth: W, sourceHeight: H,
+        coverTrim: { x: region.x / W, y: region.y / H, width: region.width / W, height: region.height / H } },
+      900, boardH);
+    const [vx, vy, vw, vh] = vb.split(' ').map(Number);
+    assert.ok(vy >= band - 2 && vy + vh <= H - band + 2,
+      `board ${boardH}: export viewBox inside content, print drops white too`);
+  }
+  // Deliberate small logo / wide-short banner still never blown up.
+  const logo = { type: 'image', x: 300, y: 60, width: 280, height: 180 };
+  assert.deepEqual(clampImageItem(logo, 300), logo, 'small logo untouched by 0.2.18 fill');
+  const banner = { type: 'image', x: 0, y: 100, width: 900, height: 100 };
+  assert.deepEqual(clampImageItem(banner, 300), banner, 'wide-short banner untouched');
+}
+assert.match(canvas, /coverFrame:false,coverTrim:undefined/, 'explicit shrink clears fill intent too');
 
 console.log('canvas grab-pan direction tests passed');
