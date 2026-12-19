@@ -288,6 +288,78 @@ function* patchSteps(source, output, repair, width, height, bbox, selected) {
   return makeImageData(output, width, height);
 }
 
+// Row tonal correction for structured selections (0.2.8): Hilal field-tested
+// 0.2.7 with a tall narrow box between the donkey's front legs on his
+// enhanced image and the white column remained («ما زال الظل باقيا»). Two
+// causes measured on his photo upscaled to enhanced sizes with that box:
+// (1) the patch gate stopped at 20000 selected pixels, so a ~22000-pixel box
+// on a ~1170px-wide enhanced image fell back to the harmonic average
+// (row-median luminance diff +37.2); gate now matches maxSelection (40000).
+// (2) even patch fill sat +42..+46 brighter than the same-row neighbour
+// median at 670/1005px widths, copying bright ground patches. Match each
+// filled row's mean
+// luminance to the median of the known neighbours on the same row (legs and
+// bright ground together), smoothed vertically, feathered from the mask
+// edge so no hard step appears. Texture from the fill is preserved.
+function* tonalCorrectSteps(source, output, repair, width, height, bbox) {
+  const { minX, minY, maxX, maxY } = bbox;
+  const bw = maxX - minX + 1, bh = maxY - minY + 1;
+  if (bw < 16 || bh < 16) return;
+  const refHalf = Math.max(24, Math.min(160, Math.round(bw * 1.5)));
+  const lumAt = (data, i) => { const k = i * 4, a = data[k + 3] / 255; return (0.299 * data[k] + 0.587 * data[k + 1] + 0.114 * data[k + 2]) * a; };
+  const delta = new Float32Array(bh);
+  for (let y = minY; y <= maxY; y++) {
+    const refs = [];
+    for (let x = Math.max(0, minX - refHalf); x < minX; x++) { const i = y * width + x; if (!repair[i]) refs.push(lumAt(source, i)); }
+    for (let x = maxX + 1; x <= Math.min(width - 1, maxX + refHalf); x++) { const i = y * width + x; if (!repair[i]) refs.push(lumAt(source, i)); }
+    let fillSum = 0, fillN = 0;
+    for (let x = minX; x <= maxX; x++) { const i = y * width + x; if (repair[i]) { fillSum += lumAt(output, i); fillN++; } }
+    if (refs.length >= 8 && fillN) {
+      refs.sort((a, b) => a - b);
+      delta[y - minY] = refs[refs.length >> 1] - fillSum / fillN;
+    }
+    if ((y & 15) === 15) yield 0.93;
+  }
+  // Smooth vertically (two box passes) so correction cannot band.
+  const win = Math.max(5, Math.round(bh / 10) | 1), half = win >> 1;
+  for (let pass = 0; pass < 2; pass++) {
+    const src = Float32Array.from(delta);
+    for (let y = 0; y < bh; y++) {
+      let s = 0, n = 0;
+      for (let yy = Math.max(0, y - half); yy <= Math.min(bh - 1, y + half); yy++) { s += src[yy]; n++; }
+      delta[y] = Math.max(-70, Math.min(70, s / n));
+    }
+  }
+  // Chamfer distance inside repair mask for edge feathering.
+  const dist = new Float32Array(bw * bh);
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++)
+    dist[y * bw + x] = repair[(minY + y) * width + minX + x] ? 1e9 : 0;
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+    const i = y * bw + x; if (!dist[i]) continue;
+    if (x > 0) dist[i] = Math.min(dist[i], dist[i - 1] + 1);
+    if (y > 0) dist[i] = Math.min(dist[i], dist[i - bw] + 1);
+  }
+  for (let y = bh - 1; y >= 0; y--) for (let x = bw - 1; x >= 0; x--) {
+    const i = y * bw + x; if (!dist[i]) continue;
+    if (x < bw - 1) dist[i] = Math.min(dist[i], dist[i + 1] + 1);
+    if (y < bh - 1) dist[i] = Math.min(dist[i], dist[i + bw] + 1);
+  }
+  const featherR = Math.max(3, Math.min(8, bw / 8));
+  for (let y = minY; y <= maxY; y++) {
+    const d = delta[y - minY];
+    if (Math.abs(d) < 0.5) continue;
+    for (let x = minX; x <= maxX; x++) {
+      const i = y * width + x;
+      if (!repair[i]) continue;
+      const t = Math.min(1, dist[(y - minY) * bw + (x - minX)] / featherR);
+      const wgt = t * t * (3 - 2 * t);
+      const k = i * 4, shift = d * wgt;
+      for (let ch = 0; ch < 3; ch++) output[k + ch] = Math.max(0, Math.min(255, output[k + ch] + shift));
+    }
+    if ((y & 15) === 15) yield 0.96;
+  }
+}
+
 // Generator core: yields progress fractions in [0,1], returns ImageData.
 function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   const source = imageData.data;
@@ -325,10 +397,12 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   // Structured large selection (shadow bands / texture crossing the mask):
   // exemplar patch fill instead of the harmonic average that left Hilal's
   // white smear. Small or smooth selections (faces, skin) keep harmonic.
-  if (Math.max(bw, bh) >= 48 && Math.min(bw, bh) >= 32 && selected <= 20000 && opts.patch !== false) {
+  let structured = false;
+  if (Math.max(bw, bh) >= 48 && Math.min(bw, bh) >= 32 && selected <= 40000 && opts.patch !== false) {
     let sum = 0, sumSq = 0, ringCount = 0;
-    const rx0 = Math.max(0, minX - 10), rx1 = Math.min(width - 1, maxX + 10);
-    const ry0 = Math.max(0, minY - 10), ry1 = Math.min(height - 1, maxY + 10);
+    const ringPad = Math.max(10, Math.min(40, Math.round(Math.min(bw, bh) / 4)));
+    const rx0 = Math.max(0, minX - ringPad), rx1 = Math.min(width - 1, maxX + ringPad);
+    const ry0 = Math.max(0, minY - ringPad), ry1 = Math.min(height - 1, maxY + ringPad);
     const step = Math.max(1, Math.ceil(Math.sqrt(((rx1 - rx0 + 1) * (ry1 - ry0 + 1)) / 60000)));
     for (let y = ry0; y <= ry1; y += step) for (let x = rx0; x <= rx1; x += step) {
       const i = y * width + x;
@@ -339,9 +413,13 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
     }
     const ringStd = ringCount ? Math.sqrt(Math.max(0, sumSq / ringCount - (sum / ringCount) ** 2)) : 0;
     if (ringStd >= 24) {
+      structured = true;
       const patched = yield* patchSteps(source, output, repair, width, height,
         { minX, minY, maxX, maxY }, selected);
-      if (patched) return patched;
+      if (patched) {
+        yield* tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY });
+        return makeImageData(output, width, height);
+      }
     }
   }
 
@@ -474,6 +552,7 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
     }
     if ((y & 31) === 31) yield 0.92 + 0.08 * (y / Math.max(1, maxY - minY));
   }
+  if (structured) yield* tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY });
   yield 1;
   return makeImageData(output, width, height);
 }

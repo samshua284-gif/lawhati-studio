@@ -53,6 +53,10 @@ check('handle hit', hitHandle(box, { x: 121, y: 159 }, 10) === 'se' && hitHandle
   const ok = src.includes('تحديد مربع') && src.includes("mode==='box'") && src.includes('boxHandles(box)')
     && src.includes('effectiveMask()') && src.includes('setBox(null)');
   check('box mode wired', ok, 'button + overlay + mask merge + clear');
+  // Hilal 0.2.8: handles smaller and translucent, touch target stays large.
+  const small = src.includes('width:7,height:7') && src.includes("background:'rgba(255,255,255,0.45)'")
+    && src.includes('Math.max(12,18/scale)');
+  check('handles small translucent', small, '7px half-transparent handles, 18px touch tolerance');
 }
 
 if (failed) { console.error(`test-retouch-box: ${failed} failing case(s)`); process.exit(1); }
