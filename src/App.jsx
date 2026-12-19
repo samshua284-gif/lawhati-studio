@@ -208,16 +208,16 @@ export default function App(){
      album=findLawhatiAlbum(await Media.getAlbums());
     }
     if(!album?.identifier)throw new Error('Could not locate the Lawhati Studio gallery album');
-    const saved=await Media.savePhoto({path:'data:'+mime+';base64,'+base64,albumIdentifier:album.identifier,fileName:baseName});
+    const saved=await Media.savePhoto({path:'data:'+mime+';base64,'+base64,albumIdentifier:album.identifier,fileName:uniqueBaseName});
     if(!saved?.filePath)throw new Error('Gallery plugin did not return a saved file path');
-    setNotice('تم حفظ الصورة في معرض الصور بنجاح.');
+    setNotice('تم الحفظ بنجاح في معرض الصور.');
     return;
    }
    const binary=atob(base64),bytes=new Uint8Array(binary.length);
    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
    const blob=new Blob([bytes],{type:mime});
    const url=URL.createObjectURL(blob),a=document.createElement('a');
-   a.href=url;a.download=fileName;a.style.display='none';document.body.appendChild(a);a.click();a.remove();
+   a.href=url;a.download=uniqueFileName;a.style.display='none';document.body.appendChild(a);a.click();a.remove();
    setTimeout(()=>URL.revokeObjectURL(url),60000);
    setNotice('بدأ تنزيل الصورة المحسّنة إلى جهازك.');
   }catch(error){
