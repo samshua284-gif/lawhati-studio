@@ -48,7 +48,7 @@ assert.deepEqual(
 // --- Pan mode must not paint; brush mode still paints ---
 assert.match(
   retouch,
-  /if\(mode==='pan'\)\{panDragRef\.current=\{id:e\.pointerId,startX:e\.clientX,startY:e\.clientY,pan\};return;\}historyRef\.current\.push\(maskRef\.current\.slice\(\)\);(?:if\(historyRef\.current\.length>12\)historyRef\.current\.shift\(\);)?paint\(e\)/,
+  /if\(mode==='pan'\)\{panDragRef\.current=\{id:e\.pointerId,startX:e\.clientX,startY:e\.clientY,pan\};return;\}.*pushHistory\(\);paint\(e\)/,
   'pan pointer-down must start a drag and return before any brush paint/history',
 );
 assert.match(

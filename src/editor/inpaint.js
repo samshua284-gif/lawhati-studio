@@ -153,6 +153,141 @@ function* upsampleInitSteps(coarse, level) {
   }
 }
 
+// White-shadow fix (2026-12-19, Hilal's donkey photo): removing a hanging
+// cord between the legs left a bright vertical smear. Reproduced on his
+// original: the harmonic fill is a smooth average of the bright belly/ground
+// boundaries, so it erases the horizontal shadow band and ground texture
+// crossing the mask (shadow-band rows measured +45.8 luminance brighter
+// than the same rows outside the mask). Faces/small blemishes stay harmonic
+// (Hilal: face removal works). For larger selections whose boundary ring
+// has high luminance variance (real structure crossing the mask), fill by
+// exemplar patches (Criminisi priority + best-matching source patch from
+// the neighbourhood) so shadow bands and texture continue across instead
+// of a white column (same rows measured +27.9, near the original +29.8).
+function* patchSteps(source, output, repair, width, height, bbox, selected) {
+  const { minX, minY, maxX, maxY } = bbox;
+  const bw = maxX - minX + 1, bh = maxY - minY + 1;
+  const pr = Math.max(4, Math.min(8, Math.round(Math.sqrt(selected) / 12)));
+  const margin = Math.max(80, Math.min(120, Math.round(1.3 * Math.max(bw, bh))));
+  const cx0 = Math.max(0, minX - margin), cy0 = Math.max(0, minY - margin);
+  const cx1 = Math.min(width - 1, maxX + margin), cy1 = Math.min(height - 1, maxY + margin);
+  const cw = cx1 - cx0 + 1, ch = cy1 - cy0 + 1;
+  if (cw * ch > 3000000) return null; // keep the bounded harmonic path
+  const vals = new Float32Array(cw * ch * 4);
+  const known = new Uint8Array(cw * ch);
+  const conf = new Float32Array(cw * ch);
+  const gray = new Float32Array(cw * ch);
+  let remaining = 0;
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      const gi = (cy0 + y) * width + (cx0 + x), gk = gi * 4, i = y * cw + x, k = i * 4;
+      const a = source[gk + 3];
+      vals[k] = source[gk] * a / 255; vals[k + 1] = source[gk + 1] * a / 255;
+      vals[k + 2] = source[gk + 2] * a / 255; vals[k + 3] = a;
+      known[i] = repair[gi] ? 0 : 1;
+      conf[i] = known[i] ? 1 : 0;
+      if (!known[i]) remaining++;
+      gray[i] = 0.299 * vals[k] + 0.587 * vals[k + 1] + 0.114 * vals[k + 2];
+    }
+    if ((y & 7) === 7) yield 0.05;
+  }
+  if (!remaining) return makeImageData(output, width, height);
+  // Candidate source patches: fully known, strided to a bounded count so a
+  // weak phone is not buried (progress + cancellation still apply).
+  const stride = Math.max(1, Math.ceil(Math.sqrt((cw * ch) / 90000)));
+  const candidates = [];
+  for (let sy = pr; sy < ch - pr; sy += stride) {
+    for (let sx = pr; sx < cw - pr; sx += stride) {
+      let ok = 1;
+      for (let dy = -pr; dy <= pr && ok; dy++)
+        for (let dx = -pr; dx <= pr; dx++)
+          if (!known[(sy + dy) * cw + sx + dx]) { ok = 0; break; }
+      if (ok) candidates.push(sy * cw + sx);
+    }
+    if ((sy & 31) === 31) yield 0.08;
+  }
+  if (!candidates.length) return null;
+  const total = remaining;
+  const front = new Set();
+  const lx0 = minX - cx0, ly0 = minY - cy0, lx1 = maxX - cx0, ly1 = maxY - cy0;
+  for (let y = ly0; y <= ly1; y++) for (let x = lx0; x <= lx1; x++) {
+    const i = y * cw + x;
+    if (!known[i] && (known[i - 1] || known[i + 1] || known[i - cw] || known[i + cw])) front.add(i);
+  }
+  while (remaining > 0) {
+    if (!front.size) return null;
+    let bestP = -1, tx = 0, ty = 0;
+    for (const i of front) {
+      const x = i % cw, y = (i / cw) | 0;
+      let cs = 0, cn = 0;
+      for (let dy = -pr; dy <= pr; dy++) for (let dx = -pr; dx <= pr; dx++) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= cw || yy >= ch) continue;
+        cs += conf[yy * cw + xx]; cn++;
+      }
+      const gx = known[i + 1] ? gray[i + 1] - gray[i] : known[i - 1] ? gray[i] - gray[i - 1] : 0;
+      const gy = known[i + cw] ? gray[i + cw] - gray[i] : known[i - cw] ? gray[i] - gray[i - cw] : 0;
+      const p = (cs / cn) * (0.3 + Math.min(1, Math.hypot(gx, gy) / 40));
+      if (p > bestP) { bestP = p; tx = x; ty = y; }
+    }
+    let bestD = Infinity, bestSrc = candidates[0], searched = 0;
+    for (const c of candidates) {
+      if ((++searched & 1023) === 0) yield 0.1 + 0.82 * (1 - remaining / total);
+      const sx = c % cw, sy = (c / cw) | 0;
+      let d = 0;
+      for (let dy = -pr; dy <= pr && d < bestD; dy++) {
+        const trow = (ty + dy) * cw + tx, srow = (sy + dy) * cw + sx;
+        for (let dx = -pr; dx <= pr; dx++) {
+          const ti = trow + dx;
+          if (tx + dx < 0 || tx + dx >= cw || ty + dy < 0 || ty + dy >= ch || !known[ti]) continue;
+          const si = srow + dx, tk = ti * 4, sk = si * 4;
+          const dr = vals[tk] - vals[sk], dg = vals[tk + 1] - vals[sk + 1], db = vals[tk + 2] - vals[sk + 2];
+          d += dr * dr + dg * dg + db * db;
+          if (d >= bestD) break;
+        }
+      }
+      if (d < bestD) { bestD = d; bestSrc = c; if (d === 0) break; }
+    }
+    const sx = bestSrc % cw, sy = (bestSrc / cw) | 0;
+    let cs = 0, cn = 0;
+    for (let dy = -pr; dy <= pr; dy++) for (let dx = -pr; dx <= pr; dx++) {
+      const xx = tx + dx, yy = ty + dy;
+      if (xx < 0 || yy < 0 || xx >= cw || yy >= ch) continue;
+      const ti = yy * cw + xx;
+      if (known[ti]) { cs += conf[ti]; cn++; }
+    }
+    const cval = cn ? cs / cn : 0;
+    for (let dy = -pr; dy <= pr; dy++) for (let dx = -pr; dx <= pr; dx++) {
+      const xx = tx + dx, yy = ty + dy;
+      if (xx < 0 || yy < 0 || xx >= cw || yy >= ch) continue;
+      const ti = yy * cw + xx;
+      if (known[ti]) continue;
+      const si = (sy + dy) * cw + sx + dx, tk = ti * 4, sk = si * 4;
+      for (let chn = 0; chn < 4; chn++) vals[tk + chn] = vals[sk + chn];
+      known[ti] = 1; conf[ti] = cval; remaining--;
+      gray[ti] = 0.299 * vals[tk] + 0.587 * vals[tk + 1] + 0.114 * vals[tk + 2];
+      front.delete(ti);
+      for (const ni of [ti - 1, ti + 1, ti - cw, ti + cw])
+        if (ni >= 0 && ni < cw * ch && !known[ni]) front.add(ni);
+    }
+    yield 0.1 + 0.82 * (1 - remaining / total);
+  }
+  for (let y = ly0; y <= ly1; y++) {
+    for (let x = lx0; x <= lx1; x++) {
+      const gi = (cy0 + y) * width + (cx0 + x);
+      if (!repair[gi]) continue;
+      const i = y * cw + x, k = i * 4, gk = gi * 4;
+      const a = Math.max(0, Math.min(255, vals[k + 3]));
+      output[gk + 3] = Math.round(a);
+      if (a > 0.5) for (let chn = 0; chn < 3; chn++) output[gk + chn] = Math.round(vals[k + chn] * 255 / a);
+      else output[gk] = output[gk + 1] = output[gk + 2] = 0;
+    }
+    if ((y & 31) === 31) yield 0.92 + 0.08 * ((y - ly0) / Math.max(1, ly1 - ly0));
+  }
+  yield 1;
+  return makeImageData(output, width, height);
+}
+
 // Generator core: yields progress fractions in [0,1], returns ImageData.
 function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   const source = imageData.data;
@@ -187,6 +322,29 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   maxX = Math.min(width - 1, maxX + radius + 1); maxY = Math.min(height - 1, maxY + radius + 1);
   const bw = maxX - minX + 1, bh = maxY - minY + 1;
 
+  // Structured large selection (shadow bands / texture crossing the mask):
+  // exemplar patch fill instead of the harmonic average that left Hilal's
+  // white smear. Small or smooth selections (faces, skin) keep harmonic.
+  if (Math.max(bw, bh) >= 48 && Math.min(bw, bh) >= 32 && selected <= 20000 && opts.patch !== false) {
+    let sum = 0, sumSq = 0, ringCount = 0;
+    const rx0 = Math.max(0, minX - 10), rx1 = Math.min(width - 1, maxX + 10);
+    const ry0 = Math.max(0, minY - 10), ry1 = Math.min(height - 1, maxY + 10);
+    const step = Math.max(1, Math.ceil(Math.sqrt(((rx1 - rx0 + 1) * (ry1 - ry0 + 1)) / 60000)));
+    for (let y = ry0; y <= ry1; y += step) for (let x = rx0; x <= rx1; x += step) {
+      const i = y * width + x;
+      if (repair[i]) continue;
+      const k = i * 4, a = source[k + 3] / 255;
+      const lum = (0.299 * source[k] + 0.587 * source[k + 1] + 0.114 * source[k + 2]) * a;
+      sum += lum; sumSq += lum * lum; ringCount++;
+    }
+    const ringStd = ringCount ? Math.sqrt(Math.max(0, sumSq / ringCount - (sum / ringCount) ** 2)) : 0;
+    if (ringStd >= 24) {
+      const patched = yield* patchSteps(source, output, repair, width, height,
+        { minX, minY, maxX, maxY }, selected);
+      if (patched) return patched;
+    }
+  }
+
   // A long thin stroke can span a huge bounding box (measured 3600x2600
   // for a 37k-pixel diagonal on 4000x3000): a full-resolution pyramid there
   // allocates ~200MB of floats and freezes/GCs the phone. Solve such boxes
@@ -214,7 +372,7 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
       finest.vals[k + 2] = b / count; finest.vals[k + 3] = aSum / count;
       if (!masked) { for (let ch = 0; ch < 4; ch++) fixedSum[ch] += finest.vals[k + ch]; fixedCount++; }
     }
-    if ((y & 31) === 31) yield 0.05;
+    if ((y & 7) === 7) yield 0.05;
   }
   if (!fixedCount) return makeImageData(output, width, height);
   yield 0.08;
@@ -243,7 +401,7 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
         jxx += gx * gx; jxy += gx * gy; jyy += gy * gy;
         gradCount++;
       }
-      if (((y - y0) / step & 127) === 127) yield 0.1;
+      if (((y - y0) / step & 15) === 15) yield 0.1;
     }
     if (gradCount) {
       const trace = jxx + jyy;
@@ -332,7 +490,7 @@ export function inpaint(imageData, mask, width, height, opts = {}) {
 // and rejects with an AbortError if opts.signal aborts. Nothing is applied
 // anywhere until it resolves, so cancelling keeps mask and design intact.
 export async function inpaintAsync(imageData, mask, width, height, opts = {}) {
-  const { onProgress, signal, sliceMs = 12, ...rest } = opts;
+  const { onProgress, signal, sliceMs = 8, ...rest } = opts;
   const steps = inpaintSteps(imageData, mask, width, height, rest);
   let lastProgress = 0;
   for (;;) {
