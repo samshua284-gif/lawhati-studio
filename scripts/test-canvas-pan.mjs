@@ -7,7 +7,7 @@
 // scrollTop by dy (board moves down by dy), and likewise horizontally.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, dragBoundPosition, boundTransformBox, clampImageItem, containRectInFrame, imageExportViewBox, trimWhiteMargins } from '../src/editor/canvasPan.js';
+import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, dragBoundPosition, touchDragPosition, boundTransformBox, clampImageItem, containRectInFrame, imageExportViewBox, trimWhiteMargins } from '../src/editor/canvasPan.js';
 import { fitCanvas } from '../src/editor/canvasFit.js';
 import { dragRetouchPan } from '../src/editor/retouchPan.js';
 
@@ -163,7 +163,7 @@ assert.match(canvas, /draggable=\{!panMode&&!it\.locked\}/, 'text not draggable 
 assert.match(canvas, /const node=panMode\?null:stage\.findOne/, 'transformer hidden in pan mode');
 assert.match(canvas, /clipX=\{0\} clipY=\{0\} clipWidth=\{900\} clipHeight=\{canvasHeight\}/, 'items clipped to board frame');
 assert.ok(canvas.indexOf('clipWidth={900}') < canvas.indexOf('stroke="#e9b94f" strokeWidth={5}'), 'gold frame drawn after (above) items, never hidden behind image');
-assert.match(canvas, /dragBoundFunc=\{bound\}/, 'image drag bounded by Konva dragBoundFunc');
+assert.match(canvas, /touchDragPosition\(start,point\(ev\),orig/, 'image drag bounded by touchDragPosition clamp (0.2.22)');
 assert.match(canvas, /boundBoxFunc=\{\(oldBox,newBox\)=>boundTransformBox\(oldBox,newBox,scale,canvasHeight,selectedAspect\)\}/, 'transformer box bounded at frame edges');
 assert.match(app, /setItems\(clampImages\(next,h\)\)/, 'every commit clamps stored image positions');
 assert.match(app, /setItems\(clampImages\(next\)\)/, 'property updates clamp stored image positions');
@@ -393,6 +393,65 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,canvasHeight,select
     'orientation back: clamped inside vertical frame');
   // Export geometry is the slid place (App.jsx draws x/y meet).
   assert.match(app, /x="'\+x\.x\+'" y="'\+x\.y\+'"/, 'export draws photo at its slid x/y');
+}
+
+// --- 0.2.22 real-shaped touch drag (Hilal: «الشد لم ينجح للعمودي
+// والافقي», horizontal left edge clipped outside the gold frame).
+// Feed touchstart/move/end SCREEN coordinates exactly as the phone
+// produces them, through touchDragPosition with the displayed
+// stage scale, then commit-clamp like the editor.
+{
+  const trim = { x: 0, y: 0.046, width: 1, height: 0.908 };
+  const base = { id: 'img1', type: 'image', frameContain: true, contentTrim: trim,
+    sourceWidth: 652, sourceHeight: 1000, src: 'data:image/jpeg;base64,PHOTO' };
+  const touchDrag = (item, boardH, displayW, moves) => {
+    const displayScale = displayW / 900; // stage rect width / 900
+    const start = { x: 200, y: 400 }; // touchstart client point
+    let last = { x: item.x, y: item.y };
+    for (const m of moves) // touchmove client points
+      last = touchDragPosition(start, m, item, item.width, item.height, boardH, displayScale);
+    return clampImageItem({ ...item, x: last.x, y: last.y }, boardH); // touchend commit
+  };
+  // Vertical: stage displayed 147px wide (scale .163), finger pulls
+  // down 236 screen px in steps, then far beyond the bottom.
+  const v0 = clampImageItem({ ...base, x: 0, y: 0, width: 900, height: 1253 }, 2700);
+  const vDown = touchDrag(v0, 2700, 147, [{ x: 200, y: 460 }, { x: 200, y: 560 }, { x: 200, y: 636 }]);
+  assert.ok(vDown.y > 1400 && vDown.y + vDown.height <= 2700 + 1e-9,
+    `touch vertical: finger down slides photo down (y=${vDown.y})`);
+  const vOver = touchDrag(vDown, 2700, 147, [{ x: 200, y: 1400 }]);
+  assert.ok(Math.abs(vOver.y + vOver.height - 2700) < 1e-6, 'touch vertical: over-drag stops flush at bottom');
+  const vUp = touchDrag(vOver, 2700, 147, [{ x: 200, y: -600 }]);
+  assert.equal(vUp.y, 0, 'touch vertical: finger up slides back to top');
+  // Horizontal: stage displayed 300px wide (wrap-measured), finger
+  // pulls right then left beyond both edges.
+  const h0 = clampImageItem({ ...base, x: 342, y: 0, width: 215, height: 300 }, 300);
+  const hRight = touchDrag(h0, 300, 300, [{ x: 300, y: 400 }, { x: 430, y: 400 }]);
+  assert.ok(Math.abs(hRight.x + hRight.width - 900) < 1e-6,
+    `touch horizontal: right edge flush inside frame (x=${hRight.x})`);
+  const hLeft = touchDrag(hRight, 300, 300, [{ x: -400, y: 400 }]);
+  assert.equal(hLeft.x, 0, 'touch horizontal: left edge flush at 0, inside frame');
+  const hMid = touchDrag(hLeft, 300, 300, [{ x: 314, y: 400 }]);
+  assert.ok(hMid.x > 300 && hMid.x + hMid.width < 900, 'touch horizontal: mid position kept');
+  // Orientation round-trip keeps it wholly inside, aspect intact.
+  const toV = clampImageItem(hMid, 2700);
+  const backH = clampImageItem(toV, 300);
+  for (const [it, bh] of [[toV, 2700], [backH, 300]]) {
+    assert.ok(it.x >= 0 && it.y >= 0 && it.x + it.width <= 900 + 1e-9 && it.y + it.height <= bh + 1e-9,
+      'orientation round-trip: wholly inside frame');
+    assert.ok(Math.abs(it.width / it.height - 652 / 908) < 1e-9, 'orientation round-trip: aspect kept');
+  }
+  const reopened = clampImageItem(JSON.parse(JSON.stringify(hMid)), 300);
+  assert.equal(reopened.x, hMid.x, 'touch horizontal: place survives save/reopen');
+  // The editor really uses this touch path, not Konva draggable,
+  // and measures the wrap so the horizontal stage cannot overflow.
+  assert.match(canvas, /onTouchStart:startTouchDrag/, 'photo touchstart starts custom drag');
+  assert.match(canvas, /addEventListener\('touchmove',move,\{passive:false\}\)/,
+    'window touchmove passive:false, page cannot steal gesture');
+  assert.match(canvas, /draggable=\{false\}/, 'photo not Konva-draggable');
+  assert.match(canvas, /wrapRef\.current\?\.clientWidth/, 'stage fitted to measured wrap width');
+  const css = readFileSync(`${root}src/style.css`, 'utf8');
+  assert.doesNotMatch(css, /\.konva-wrap canvas\{[^}]*max-width/,
+    'canvas not CSS-shrunk (touch scale stays true)');
 }
 
 console.log('canvas grab-pan direction tests passed');

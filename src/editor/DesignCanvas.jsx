@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Stage, Layer, Rect, Text, Image as KImage, Transformer, Ellipse, RegularPolygon, Star, Line, Arrow } from 'react-konva';
 import { fitCanvas } from './canvasFit.js';
-import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, dragBoundPosition, boundTransformBox, clampImageItem, containRectInFrame, imageContentAspect, trimWhiteMargins, orderFrameFillBehind } from './canvasPan.js';
+import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, touchDragPosition, boundTransformBox, clampImageItem, containRectInFrame, imageContentAspect, trimWhiteMargins, orderFrameFillBehind } from './canvasPan.js';
 
 // Near-white margin bands baked into the photo's own edges (a photo
 // of a printed photo on white paper) are not part of the photo
@@ -72,23 +72,57 @@ function Picture({item,selected,onPick,onPatch,canvasHeight=300,scale=1,canDrag}
     if(contained&&(trimChanged||item.coverFrame||item.coverTrim||item.coverBg||!item.frameContain))
       onPatch({contentTrim:trim,frameContain:true,coverFrame:undefined,coverTrim:undefined,coverBg:undefined,x:pos.x,y:pos.y,width:pos.width,height:pos.height},{silent:true});
   },[region]);
-  // Konva-native bound: applied before the position is set, in absolute
-  // stage pixels, so the image stops at every frame edge mid-drag and
-  // never exits the frame.
-  const bound=absPos=>dragBoundPosition(absPos,scale,pos.width,pos.height,canvasHeight);
-  const clampDrag=e=>{const n=e.target,p=clampImageWithinFrame(n.x(),n.y(),pos.width,pos.height,900,canvasHeight);n.x(p.x);n.y(p.y);};
-  // No onDragMove clamp: dragBoundFunc already bounds every move
-  // before Konva sets it, and resetting x/y mid-drag fights
-  // Konva's drag offset (the 0.2.13 lesson).
-  const handlers={onClick:onPick,onTap:onPick,onDragEnd:e=>{clampDrag(e);onPatch({x:e.target.x(),y:e.target.y()});},
+  // 0.2.22, Hilal: «وايضا الشد لم ينجح للعمودي والافقي» — Konva's
+  // draggable never moved the photo under his finger on the phone,
+  // although every geometry simulation passed. The photo therefore
+  // drags by its own one-finger touch path: touchstart on the photo
+  // records the finger's screen point, window touchmove (passive:
+  // false, preventDefault so neither page scroll nor the wrap can
+  // steal the gesture) moves the node through touchDragPosition
+  // clamped inside the frame, touchend commits the place. Mouse
+  // uses the same path. Transformer anchors still resize via Konva.
+  const startTouchDrag=e=>{
+    if(!canDrag||item.locked)return;
+    onPick();
+    const node=e.target,stage=node.getStage();
+    const t0=e.evt?.touches?.[0];
+    const start={x:t0?t0.clientX:e.evt.clientX,y:t0?t0.clientY:e.evt.clientY};
+    const orig={x:pos.x,y:pos.y};
+    const rect=stage?.container()?.getBoundingClientRect();
+    const displayScale=rect&&rect.width>0?rect.width/900:scale;
+    let moved=false,last=orig;
+    const point=ev=>{const t=ev.touches?.[0]||ev.changedTouches?.[0];return t?{x:t.clientX,y:t.clientY}:{x:ev.clientX,y:ev.clientY};};
+    const move=ev=>{
+      if(ev.cancelable)ev.preventDefault();
+      last=touchDragPosition(start,point(ev),orig,pos.width,pos.height,canvasHeight,displayScale);
+      if(Math.abs(last.x-orig.x)+Math.abs(last.y-orig.y)>0.5)moved=true;
+      node.x(last.x);node.y(last.y);node.getLayer()?.batchDraw();
+    };
+    const end=ev=>{
+      window.removeEventListener('touchmove',move);window.removeEventListener('touchend',end);
+      window.removeEventListener('touchcancel',end);window.removeEventListener('mousemove',move);
+      window.removeEventListener('mouseup',end);
+      if(moved)onPatch({x:last.x,y:last.y});
+    };
+    window.addEventListener('touchmove',move,{passive:false});
+    window.addEventListener('touchend',end);window.addEventListener('touchcancel',end);
+    window.addEventListener('mousemove',move);window.addEventListener('mouseup',end);
+    if(e.evt?.cancelable)e.evt.preventDefault();
+  };
+  const handlers={onClick:onPick,onTap:onPick,onTouchStart:startTouchDrag,onMouseDown:startTouchDrag,
     onTransformEnd:e=>{const n=e.target,f=fitImageWithinFrame(n.x(),n.y(),Math.max(20,n.width()*n.scaleX()),Math.max(20,n.height()*n.scaleY()),900,canvasHeight);onPatch({x:f.x,y:f.y,width:f.width,height:f.height,rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}};
   if(!image)return null;
-  return <KImage id={item.id} image={image} x={pos.x} y={pos.y} width={pos.width} height={pos.height} cropX={crop?crop.cropX:undefined} cropY={crop?crop.cropY:undefined} cropWidth={crop?crop.cropWidth:undefined} cropHeight={crop?crop.cropHeight:undefined} opacity={item.opacity??1} stroke={item.stroke||undefined} strokeWidth={item.strokeWidth||0} shadowColor={item.shadowColor||'#000000'} shadowBlur={item.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((item.shadowBlur||0)/2)} shadowEnabled={(item.shadowBlur||0)>0} rotation={item.rotation||0} locked={!!item.locked} draggable={canDrag&&!item.locked} dragBoundFunc={bound} {...handlers}/>;
+  return <KImage id={item.id} image={image} x={pos.x} y={pos.y} width={pos.width} height={pos.height} cropX={crop?crop.cropX:undefined} cropY={crop?crop.cropY:undefined} cropWidth={crop?crop.cropWidth:undefined} cropHeight={crop?crop.cropHeight:undefined} opacity={item.opacity??1} stroke={item.stroke||undefined} strokeWidth={item.strokeWidth||0} shadowColor={item.shadowColor||'#000000'} shadowBlur={item.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((item.shadowBlur||0)/2)} shadowEnabled={(item.shadowBlur||0)>0} rotation={item.rotation||0} locked={!!item.locked} draggable={false} {...handlers}/>;
 }
 export default function DesignCanvas({items,onCommit,selected,setSelected,background='#171411',canvasHeight=300}) {
  const stageRef=useRef(null),trRef=useRef(null),wrapRef=useRef(null),panRef=useRef(null),[frame,setFrame]=useState({w:900,h:520}),[zoom,setZoom]=useState(1),[mode,setMode]=useState('move');
  useEffect(()=>{window.__lawhatiStage=stageRef.current;return()=>{if(window.__lawhatiStage===stageRef.current)delete window.__lawhatiStage};},[]);
- useEffect(()=>{const resize=()=>setFrame({w:Math.max(280,Math.min(900,window.innerWidth<700?window.innerWidth-78:window.innerWidth-470)),h:Math.max(260,Math.min(660,window.innerHeight*.55))});resize();window.addEventListener('resize',resize);return()=>window.removeEventListener('resize',resize);},[]);
+ // Measure the wrap's real width (0.2.22): guessing innerWidth-78
+ // made the horizontal stage wider than its container, so in RTL
+ // flex-centring its left edge overflowed out of the wrap and the
+ // photo's left edge was clipped outside the gold frame (Hilal's
+ // horizontal screenshot), while the narrow vertical board fit.
+ useEffect(()=>{const resize=()=>{const wrapW=wrapRef.current?.clientWidth||0;setFrame({w:Math.max(200,Math.min(900,wrapW||(window.innerWidth<700?window.innerWidth-78:window.innerWidth-470))),h:Math.max(260,Math.min(660,window.innerHeight*.55))});};resize();window.addEventListener('resize',resize);const ro=typeof ResizeObserver!=='undefined'&&wrapRef.current?new ResizeObserver(resize):null;if(ro)ro.observe(wrapRef.current);return()=>{window.removeEventListener('resize',resize);ro?.disconnect();};},[]);
  useEffect(()=>{setZoom(1);},[canvasHeight]);
  // Two clearly separated gestures (0.2.13). Hilal, zoomed in, dragged to
  // reach the bottom of the frame and the image element itself was

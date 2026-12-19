@@ -220,6 +220,23 @@ export function orderFrameFillBehind(items, canvasHeight) {
   return ordered.some((it, i) => it !== items[i]) ? ordered : items;
 }
 
+// 0.2.22, Hilal: «وايضا الشد لم ينجح للعمودي والافقي» — the
+// one-finger touch drag on the photo itself still did not move it
+// on his phone, although the geometry simulation passed. So the
+// photo no longer relies on Konva's draggable at all: DesignCanvas
+// runs its own touchstart/touchmove/touchend drag (window listeners,
+// passive:false so the page cannot steal the gesture) and feeds the
+// finger's SCREEN coordinates through here. displayScale is screen
+// px per logical board unit (displayed stage width / 900), which
+// already accounts for the fitted stage scale and any CSS shrink.
+export function touchDragPosition(startClient, client, orig, width, height, canvasHeight, displayScale) {
+  const s = Number(displayScale) > 0 ? Number(displayScale) : 1;
+  return clampImageWithinFrame(
+    (Number(orig.x) || 0) + ((Number(client.x) || 0) - (Number(startClient.x) || 0)) / s,
+    (Number(orig.y) || 0) + ((Number(client.y) || 0) - (Number(startClient.y) || 0)) / s,
+    width, height, 900, canvasHeight);
+}
+
 export function clampImageItem(item, canvasHeight) {
   if (!item || item.type !== 'image') return item;
   if (item.frameContain || item.coverFrame || item.coverTrim || item.coverBg) {
