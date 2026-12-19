@@ -46,6 +46,8 @@ public class ImageEnhancementService extends Service {
         final byte[] rgba;
         final int width, height, outputWidth, outputHeight;
         final Callback callback;
+        volatile boolean paused;
+        volatile boolean cancelled;
         Task(byte[] rgba, int width, int height, int outputWidth, int outputHeight, Callback callback) {
             this.rgba = rgba; this.width = width; this.height = height;
             this.outputWidth = outputWidth; this.outputHeight = outputHeight; this.callback = callback;
@@ -53,6 +55,27 @@ public class ImageEnhancementService extends Service {
     }
 
     static synchronized void registerTask(String id, Task task) { TASKS.put(id, task); }
+    private static volatile Task currentTask;
+
+    // Pause/stop from the UI act on the one running task. The tile already
+    // inside ONNX inference cannot be interrupted, but no further tile runs,
+    // no progress is reported, and no result is delivered after cancel.
+    static void setCurrentPaused(boolean paused) {
+        Task task = currentTask;
+        if (task == null) return;
+        synchronized (task) { task.paused = paused; task.notifyAll(); }
+    }
+    static void cancelCurrent() {
+        Task task = currentTask;
+        if (task == null) return;
+        synchronized (task) { task.cancelled = true; task.paused = false; task.notifyAll(); }
+    }
+    private static void awaitControl(Task task) throws Exception {
+        synchronized (task) {
+            while (task.paused && !task.cancelled) task.wait();
+        }
+        if (task.cancelled) throw new Exception("ENHANCEMENT_CANCELLED");
+    }
     private static synchronized Task takeTask(String id) { return TASKS.remove(id); }
 
     @Override public void onCreate() {
@@ -84,6 +107,7 @@ public class ImageEnhancementService extends Service {
         String id = intent == null ? null : intent.getStringExtra("taskId");
         Task task = id == null ? null : takeTask(id);
         if (task == null) { stopSelf(startId); return START_NOT_STICKY; }
+        currentTask = task;
         EXECUTOR.execute(() -> runTask(task, startId));
         return START_NOT_STICKY;
     }
@@ -101,6 +125,7 @@ public class ImageEnhancementService extends Service {
         } catch (Throwable error) {
             task.callback.onError(error.getMessage() == null ? error.toString() : error.getMessage());
         } finally {
+            if (currentTask == task) currentTask = null;
             if (lock != null && lock.isHeld()) lock.release();
             stopForeground(true);
             stopSelf(startId);
@@ -138,6 +163,7 @@ public class ImageEnhancementService extends Service {
         float[] input = new float[plane * 3];
 
         for (int y0 : ys) for (int x0 : xs) {
+            awaitControl(task);
             for (int y = 0; y < TILE; y++) {
                 int sy = Math.min(task.height - 1, y0 + y);
                 for (int x = 0; x < TILE; x++) {
@@ -170,6 +196,7 @@ public class ImageEnhancementService extends Service {
                     }
                 }
             }
+            awaitControl(task);
             done++;
             task.callback.onProgress(done, total);
         }

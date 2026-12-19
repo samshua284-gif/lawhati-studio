@@ -15,6 +15,18 @@ import java.util.UUID;
 @CapacitorPlugin(name = "NativeImageEnhancement")
 public class NativeImageEnhancementPlugin extends Plugin {
     @PluginMethod
+    public void setPaused(PluginCall call) {
+        ImageEnhancementService.setCurrentPaused(Boolean.TRUE.equals(call.getBoolean("paused", false)));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void cancel(PluginCall call) {
+        ImageEnhancementService.cancelCurrent();
+        call.resolve();
+    }
+
+    @PluginMethod
     public void enhance(PluginCall call) {
         try {
             String encoded = call.getString("rgbaBase64");

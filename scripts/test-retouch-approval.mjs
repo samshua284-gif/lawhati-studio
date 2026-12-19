@@ -133,4 +133,109 @@ assert.ok(largeSrc.length > 300_000);
 assert.equal(JSON.parse(JSON.stringify(slim))[0].id, 'img1');
 assert.equal(JSON.parse(JSON.stringify(slim))[0].srcDropped, true);
 
+
+// Save inside the preview frame: after approving a retouch the preview opens
+// with the image 58vh tall, so a save button only below the image falls off
+// screen and forces leaving to the main interface. The preview must carry a
+// clear save button above the image, wired to the same saveEnhancedImage the
+// interface button uses, with in-preview status and a duplicate-press guard.
+const previewStart = app.indexOf('{enhancedPreviewOpen&&');
+assert.ok(previewStart >= 0, 'enhanced preview not found');
+const preview = app.slice(previewStart);
+const topSave = preview.indexOf('onClick={saveFromPreview}');
+const imageFrame = preview.indexOf('enhanced-image-pan');
+assert.ok(topSave >= 0 && topSave < imageFrame, 'preview save button must sit above the image frame, visible without scrolling');
+assert.match(preview, /حفظ في الاستوديو/, 'preview save button label');
+assert.match(preview, /disabled=\{previewSave\.status==='saving'\}/, 'preview save disabled while saving');
+assert.match(preview, /\{previewSave\.message&&/, 'in-preview save status message rendered');
+assert.ok(
+  (app.match(/حفظ في الاستوديو/g) || []).length >= 3,
+  'interface save button must remain alongside the preview save buttons',
+);
+assert.match(app, /const saveFromPreview=async\(\)=>\{[\s\S]*?await saveEnhancedImage\(\)/, 'preview save reuses saveEnhancedImage');
+
+// Execute the actual preview-save handler: duplicate guard, success, failure.
+const handlerStart = app.indexOf('const saveFromPreview=');
+const handlerEnd = app.indexOf('const shareEnhancedImage=', handlerStart);
+assert.ok(handlerStart >= 0 && handlerEnd > handlerStart, 'saveFromPreview handler not found');
+const handlerSnippet = app.slice(handlerStart, handlerEnd).trim().replace(/^const saveFromPreview=/, 'return ');
+for (const scenario of [
+  { name: 'already saving', state: { status: 'saving', message: '' }, result: { ok: true, message: 'x' }, calls: 0, final: null },
+  { name: 'success', state: { status: 'idle', message: '' }, result: { ok: true, message: 'تم الحفظ بنجاح في معرض الصور.' }, calls: 1, final: 'success' },
+  { name: 'failure', state: { status: 'idle', message: '' }, result: { ok: false, message: 'تعذر حفظ الصورة: quota' }, calls: 1, final: 'error' },
+]) {
+  let calls = 0;
+  const states = [];
+  const handler = new Function('previewSave', 'setPreviewSave', 'saveEnhancedImage', handlerSnippet)(
+    scenario.state,
+    (next) => states.push(next),
+    async () => { calls += 1; return scenario.result; },
+  );
+  await handler();
+  assert.equal(calls, scenario.calls, `${scenario.name}: save call count`);
+  if (scenario.final) {
+    assert.equal(states[0].status, 'saving', `${scenario.name}: saving state first`);
+    assert.equal(states.at(-1).status, scenario.final, `${scenario.name}: final status`);
+    assert.equal(states.at(-1).message, scenario.result.message, `${scenario.name}: honest message`);
+  }
+}
+
+
+// Pause/stop must really halt work and the counter in both engines. The
+// native Android service previously never received the flags, so on the
+// phone both buttons did nothing while progress kept advancing.
+const service = readFileSync(join(root, 'native/android/ImageEnhancementService.java'), 'utf8');
+const plugin = readFileSync(join(root, 'native/android/NativeImageEnhancementPlugin.java'), 'utf8');
+assert.match(plugin, /public void setPaused\(PluginCall call\)/, 'plugin exposes setPaused');
+assert.match(plugin, /public void cancel\(PluginCall call\)/, 'plugin exposes cancel');
+assert.match(service, /static void setCurrentPaused/, 'service pause control');
+assert.match(service, /static void cancelCurrent/, 'service cancel control');
+assert.ok((service.match(/awaitControl\(task\);/g) || []).length >= 2, 'service checkpoints before tile and before progress');
+assert.match(app, /NativeImageEnhancement\.setPaused\(\{paused\}\)/, 'pause button drives native service');
+assert.match(app, /NativeImageEnhancement\.cancel\(\)/, 'stop button drives native service');
+assert.match(app, /if\(enhanceControl\.current\.paused\|\|enhanceControl\.current\.cancelled\)return;/, 'counter frozen while paused/stopped');
+assert.match(app, /nativeError&&enhanceControl\.current\.cancelled/, 'cancel must not fall back to WASM or deliver a result');
+
+// Execute the actual WASM tile loop with a mock session: pause freezes the
+// counter, resume continues from the same tile, stop rejects with AbortError
+// and emits no further progress.
+const { upscaleRgbaWithSession } = await import('../src/editor/realEsrganCore.js');
+const mockOrt = { Tensor: class { constructor(type, data, dims) { this.type = type; this.data = data; this.dims = dims; } } };
+const mockSession = (delayMs) => ({
+  inputNames: ['in'], outputNames: ['out'],
+  run: async () => {
+    await new Promise((r) => setTimeout(r, delayMs));
+    return { out: { data: new Float32Array(3 * 512 * 512).fill(0.5), dims: [1, 3, 512, 512] } };
+  },
+});
+const rgba200 = new Uint8ClampedArray(200 * 200 * 4).fill(128);
+{
+  const control = { paused: false, cancelled: false };
+  const events = [];
+  const run = upscaleRgbaWithSession(mockOrt, mockSession(25), rgba200, 200, 200, 800, 800,
+    (done, total, phase) => events.push([done, phase]), control);
+  await new Promise((r) => setTimeout(r, 60));
+  control.paused = true;
+  await new Promise((r) => setTimeout(r, 40));
+  const frozenAt = events.length;
+  await new Promise((r) => setTimeout(r, 160));
+  assert.equal(events.length, frozenAt, 'counter must not advance while paused');
+  control.paused = false;
+  const output = await run;
+  assert.equal(output.length, 800 * 800 * 4, 'resume completes the image');
+  assert.equal(events.at(-1)[0], 9, 'resume continues to the last tile');
+}
+{
+  const control = { paused: false, cancelled: false };
+  const events = [];
+  const run = upscaleRgbaWithSession(mockOrt, mockSession(25), rgba200, 200, 200, 800, 800,
+    (done, total, phase) => events.push([done, phase]), control);
+  await new Promise((r) => setTimeout(r, 60));
+  control.cancelled = true;
+  await assert.rejects(run, (e) => e.name === 'AbortError', 'stop rejects with AbortError, no result delivered');
+  const stoppedAt = events.length;
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(events.length, stoppedAt, 'no progress after stop');
+}
+
 console.log('retouch approval regression tests passed');
