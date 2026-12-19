@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {Brush,Undo2,ZoomIn,ZoomOut,Eye,Check,RotateCcw,Trash2} from 'lucide-react';
+import {inpaint} from './inpaint.js';
 
 const loadImage=src=>new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;image.src=src;});
 const canvasToDataUrl=canvas=>new Promise((resolve,reject)=>{
@@ -20,55 +21,6 @@ const canvasToDataUrl=canvas=>new Promise((resolve,reject)=>{
   reader.readAsDataURL(blob);
  },type,0.9);
 });
-
-function inpaint(imageData,mask,width,height){
- const source=imageData.data,output=new Uint8ClampedArray(source),repair=new Uint8Array(mask.length);
- let selected=0;
- for(let i=0;i<mask.length;i++)if(mask[i])selected++;
- if(!selected)return new ImageData(output,width,height);
- const maxSelection=Math.max(12000,Math.min(40000,Math.floor(width*height*0.01)));
- if(selected>maxSelection)throw new Error('مساحة التحديد كبيرة لهذه الصورة. قلّل حجم الفرشاة أو قسّم المنطقة إلى أجزاء أصغر.');
- // Repair only pixels explicitly painted by the user. Expanding the mask
- // modifies untouched pixels around the blemish and can create a dark halo.
- for(let i=0;i<mask.length;i++)if(mask[i])repair[i]=1;
- const indices=[];
- for(let i=0;i<repair.length;i++)if(repair[i])indices.push(i);
- // Diffuse color inward from the untouched boundary in simultaneous layers.
- // Unlike single-pixel donor copying, this cannot introduce an isolated dark
- // donor pixel or a sharp patch boundary beside the repaired blemish.
- const filled=new Uint8Array(mask.length),values=new Uint8ClampedArray(source);
- for(let i=0;i<repair.length;i++)if(!repair[i])filled[i]=1;
- let remaining=indices.length,passes=0;
- while(remaining>0&&passes<Math.max(width,height)){
-  const updates=[];
-  for(const p of indices){
-   if(filled[p])continue;
-   const x=p%width,y=Math.floor(p/width);
-   let r=0,g=0,b=0,total=0;
-   for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
-    if(!dx&&!dy)continue;
-    const xx=x+dx,yy=y+dy;
-    if(xx<0||yy<0||xx>=width||yy>=height)continue;
-    const q=yy*width+xx;
-    if(!filled[q])continue;
-    const weight=(dx===0||dy===0)?1:0.7071,k=q*4;
-    r+=values[k]*weight;g+=values[k+1]*weight;b+=values[k+2]*weight;total+=weight;
-   }
-   if(total>0)updates.push([p,Math.round(r/total),Math.round(g/total),Math.round(b/total)]);
-  }
-  if(!updates.length)break;
-  for(const [p,r,g,b] of updates){const k=p*4;values[k]=r;values[k+1]=g;values[k+2]=b;filled[p]=1;}
-  remaining-=updates.length;passes++;
- }
- // Never paint outside the user's selection: this prevents a dark transition
- // ring from being introduced into otherwise untouched image pixels.
- for(const p of indices){
-  if(!filled[p])continue;
-  const k=p*4;
-  for(let ch=0;ch<3;ch++)output[k+ch]=values[k+ch];
- }
- return new ImageData(output,width,height);
-}
 
 export default function RetouchEditor({src,originalSrc,imageId,onApply,onClose}){
  const imageCanvas=useRef(null),maskCanvas=useRef(null),maskRef=useRef(null),historyRef=useRef([]);
@@ -109,6 +61,7 @@ export default function RetouchEditor({src,originalSrc,imageId,onApply,onClose})
   {compare?<div className="retouch-compare"><div><small>قبل التعديل</small><img src={src} alt="قبل التعديل"/></div><div><small>بعد التعديل</small><img src={currentSrc} alt="بعد التعديل"/></div></div>:<div className="retouch-stage"><div className="retouch-canvas-stack" style={{width:dimensions.w*scale,height:dimensions.h*scale}}><canvas ref={imageCanvas} style={{width:dimensions.w*scale,height:dimensions.h*scale}}/><canvas ref={maskCanvas} style={{width:dimensions.w*scale,height:dimensions.h*scale,touchAction:'none',cursor:'crosshair'}} onPointerDown={start} onPointerMove={move}/></div></div>}
   {operationError&&<p role="alert" className="muted tiny" style={{color:"#d97757",padding:"8px 10px",border:"1px solid currentColor",borderRadius:8}}>{operationError}</p>}
    <p className="muted tiny">ارسم فوق العيب أو العين التي تغيّر شكلها. التحديد الأحمر يوضح المنطقة. استعادة التفاصيل تنقل تفاصيل الأصل إلى المنطقة المحددة بانتقال ناعم.</p>
+  <p className="retouch-apply-note">ملاحظة: بعد الضغط على «اعتماد النتيجة» تظهر الصورة المعدّلة في المحرر مكان الصورة نفسها.</p>
   <div className="retouch-actions"><button type="button" className="secondary" onClick={undo} disabled={!historyRef.current.length}><Undo2 size={15}/> تراجع</button><button type="button" className="secondary" onClick={clear} disabled={!hasMask}><Trash2 size={15}/> مسح التحديد</button><button type="button" className="secondary" onClick={()=>setCompare(v=>!v)}><Eye size={15}/>{compare?'العودة للمحرر':'مقارنة قبل / بعد'}</button><button type="button" className="secondary" onClick={restoreMarked} disabled={!hasMask||busy}><RotateCcw size={15}/> استعادة التفاصيل من الأصل</button><button type="button" className="secondary" onClick={restoreOriginal} disabled={busy}><RotateCcw size={15}/> استعادة الأصل كاملاً</button><button type="button" className="primary" onClick={remove} disabled={!hasMask||busy}>{busy?'جارٍ إزالة العيب…':'إزالة العيب المحدد'}</button><button type="button" className="primary" onClick={applyResult} disabled={busy}>{busy?'جارٍ تطبيق النتيجة…':<><Check size={15}/> اعتماد النتيجة</>}</button><button type="button" className="secondary" onClick={onClose}>إغلاق</button></div>
  </div>;
 }

@@ -62,16 +62,23 @@ assert.match(
   'approval must track durable-save failure separately from applying the image',
 );
 
+// Hilal's note beside the approval button, in light transparent white.
+{
+  const retouch = readFileSync(join(root, 'src/editor/RetouchEditor.jsx'), 'utf8');
+  const style = readFileSync(join(root, 'src/style.css'), 'utf8');
+  assert.match(retouch, /retouch-apply-note">ملاحظة: بعد الضغط على «اعتماد النتيجة» تظهر الصورة المعدّلة في المحرر مكان الصورة نفسها\./,
+    'approval note must explain the edited image appears in the editor');
+  assert.ok(retouch.indexOf('retouch-apply-note') < retouch.indexOf('retouch-actions'),
+    'approval note should sit just above the action buttons');
+  assert.match(style, /\.retouch-apply-note\{color:rgba\(255,255,255,\.55\)/,
+    'approval note must be light transparent white');
+}
+
 // Execute the actual blemish-removal function on a large synthetic image.
-const retouchSource = readFileSync(join(root, 'src/editor/RetouchEditor.jsx'), 'utf8');
-const inpaintSource = retouchSource.slice(
-  retouchSource.indexOf('function inpaint'),
-  retouchSource.indexOf('export default function RetouchEditor'),
-);
 globalThis.ImageData = class ImageData {
   constructor(data, width, height) { this.data = data; this.width = width; this.height = height; }
 };
-const inpaint = new Function(`${inpaintSource}; return inpaint;`)();
+const { inpaint } = await import('../src/editor/inpaint.js');
 {
   const width = 2000, height = 1500;
   const data = new Uint8ClampedArray(width * height * 4);
