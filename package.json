@@ -1,13 +1,13 @@
 {
   "name": "lawhati-studio",
   "private": true,
-  "version": "0.2.3",
+  "version": "0.2.4",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node scripts/test-retouch-approval.mjs && node scripts/test-inpaint.mjs && node scripts/test-selected-image-preview.mjs",
+    "test": "node scripts/test-retouch-approval.mjs && node scripts/test-inpaint.mjs && node scripts/test-selected-image-preview.mjs && node scripts/test-print-resolution.mjs",
     "configure:android": "node scripts/configure-android-release.mjs"
   },
   "dependencies": {
