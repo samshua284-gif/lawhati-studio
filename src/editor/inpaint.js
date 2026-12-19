@@ -164,10 +164,10 @@ function* upsampleInitSteps(coarse, level) {
 // exemplar patches (Criminisi priority + best-matching source patch from
 // the neighbourhood) so shadow bands and texture continue across instead
 // of a white column (same rows measured +27.9, near the original +29.8).
-function* patchSteps(source, output, repair, width, height, bbox, selected) {
+function* patchSteps(source, output, repair, width, height, bbox, selected, patchRadius) {
   const { minX, minY, maxX, maxY } = bbox;
   const bw = maxX - minX + 1, bh = maxY - minY + 1;
-  const pr = Math.max(4, Math.min(8, Math.round(Math.sqrt(selected) / 12)));
+  const pr = patchRadius ?? Math.max(4, Math.min(8, Math.round(Math.sqrt(selected) / 12)));
   const margin = Math.max(80, Math.min(120, Math.round(1.3 * Math.max(bw, bh))));
   const cx0 = Math.max(0, minX - margin), cy0 = Math.max(0, minY - margin);
   const cx1 = Math.min(width - 1, maxX + margin), cy1 = Math.min(height - 1, maxY + margin);
@@ -301,7 +301,7 @@ function* patchSteps(source, output, repair, width, height, bbox, selected) {
 // luminance to the median of the known neighbours on the same row (legs and
 // bright ground together), smoothed vertically, feathered from the mask
 // edge so no hard step appears. Texture from the fill is preserved.
-function* tonalCorrectSteps(source, output, repair, width, height, bbox) {
+function* tonalCorrectSteps(source, output, repair, width, height, bbox, scale = 1) {
   const { minX, minY, maxX, maxY } = bbox;
   const bw = maxX - minX + 1, bh = maxY - minY + 1;
   if (bw < 16 || bh < 16) return;
@@ -316,12 +316,12 @@ function* tonalCorrectSteps(source, output, repair, width, height, bbox) {
     for (let x = minX; x <= maxX; x++) { const i = y * width + x; if (repair[i]) { fillSum += lumAt(output, i); fillN++; } }
     if (refs.length >= 8 && fillN) {
       refs.sort((a, b) => a - b);
-      delta[y - minY] = refs[refs.length >> 1] - fillSum / fillN;
+      delta[y - minY] = (refs[refs.length >> 1] - fillSum / fillN) * scale;
     }
     if ((y & 15) === 15) yield 0.93;
   }
   // Smooth vertically (two box passes) so correction cannot band.
-  const win = Math.max(5, Math.round(bh / 10) | 1), half = win >> 1;
+  const win = Math.max(3, Math.round(bh / 24) | 1), half = win >> 1;
   for (let pass = 0; pass < 2; pass++) {
     const src = Float32Array.from(delta);
     for (let y = 0; y < bh; y++) {
@@ -344,7 +344,10 @@ function* tonalCorrectSteps(source, output, repair, width, height, bbox) {
     if (x < bw - 1) dist[i] = Math.min(dist[i], dist[i + 1] + 1);
     if (y < bh - 1) dist[i] = Math.min(dist[i], dist[i + bw] + 1);
   }
-  const featherR = Math.max(3, Math.min(8, bw / 8));
+  // Wide feather (0.2.9): an 8px feather left a visible rectangle edge on
+  // Hilal's box; spreading the correction over half the narrow side makes
+  // it a gradient with no edge to see.
+  const featherR = Math.max(6, Math.min(bw, bh) / 3);
   for (let y = minY; y <= maxY; y++) {
     const d = delta[y - minY];
     if (Math.abs(d) < 0.5) continue;
@@ -357,6 +360,95 @@ function* tonalCorrectSteps(source, output, repair, width, height, bbox) {
       for (let ch = 0; ch < 3; ch++) output[k + ch] = Math.max(0, Math.min(255, output[k + ch] + shift));
     }
     if ((y & 15) === 15) yield 0.96;
+  }
+}
+
+// Texture injection for the smooth fill (0.2.9): Hilal field-tested 0.2.8
+// and the white column was gone but a rectangle patch with clear edges and
+// foreign texture stood between the donkey's legs. Comparing fills visually
+// on his photo (enlarged crops, not just luminance): every patch radius,
+// mirrored clones and directional interpolation left a rectangle or a ghost
+// leg; the harmonic fill was cleanest but too smooth/bright. So a tall
+// narrow structured selection now gets harmonic + half-strength row tonal
+// + this: the high-frequency residual of the side strips, mirrored in and
+// crossfaded, so ground grain continues across without copying structures.
+function* textureSteps(source, output, repair, width, height, bbox, amp = 0.65) {
+  const { minX, minY, maxX, maxY } = bbox;
+  const bw = maxX - minX + 1;
+  const strip = Math.max(8, Math.round(bw * 0.3));
+  const resid = (x, y, c) => {
+    let s = 0, n = 0;
+    for (let yy = Math.max(0, y - 4); yy <= Math.min(height - 1, y + 4); yy++) { s += source[(yy * width + x) * 4 + c]; n++; }
+    return source[(y * width + x) * 4 + c] - s / n;
+  };
+  const fadeR = Math.max(6, bw / 4);
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      const i = y * width + x;
+      if (!repair[i]) continue;
+      const t = (x - minX + 0.5) / bw, k = i * 4;
+      const lx = Math.max(0, minX - 1 - Math.round(t * strip));
+      const rx = Math.min(width - 1, maxX + 1 + Math.round((1 - t) * strip));
+      const edgeDist = Math.min(x - minX, maxX - x, y - minY, maxY - y);
+      const fade = Math.min(1, Math.max(0, edgeDist) / fadeR);
+      for (let c = 0; c < 3; c++)
+        output[k + c] = Math.max(0, Math.min(255,
+          output[k + c] + (resid(lx, y, c) * (1 - t) + resid(rx, y, c) * t) * amp * fade));
+    }
+    if ((y & 15) === 15) yield 0.97;
+  }
+}
+
+// Poisson (gradient-domain) blend of a finished fill (0.2.9): keep the
+// fill's internal texture/gradients but force its boundary to equal the
+// untouched source, so no rectangle edge can show. Correction is harmonic
+// over the repair mask with Dirichlet values (source - fill) on the ring.
+function* poissonBlendSteps(source, output, repair, width, height, bbox) {
+  const { minX, minY, maxX, maxY } = bbox;
+  const bw = maxX - minX + 1, bh = maxY - minY + 1;
+  if (bw * bh > 400000) return;
+  const corr = new Float32Array(bw * bh * 3);
+  const isBoundary = (x, y) => {
+    const i = y * width + x;
+    return x === minX || x === maxX || y === minY || y === maxY ||
+      !repair[i - 1] || !repair[i + 1] || !repair[i - width] || !repair[i + width];
+  };
+  for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
+    const i = y * width + x;
+    if (!repair[i] || !isBoundary(x, y)) continue;
+    const k = i * 4, ci = ((y - minY) * bw + (x - minX)) * 3;
+    for (let c = 0; c < 3; c++) corr[ci + c] = source[k + c] - output[k + c];
+  }
+  yield 0.94;
+  for (let iter = 0; iter < 900; iter++) {
+    let maxDelta = 0;
+    for (let y = minY + 1; y < maxY; y++) {
+      for (let x = minX + 1; x < maxX; x++) {
+        const i = y * width + x;
+        if (!repair[i] || isBoundary(x, y)) continue;
+        const ci = ((y - minY) * bw + (x - minX)) * 3;
+        for (let c = 0; c < 3; c++) {
+          const avg = (corr[ci - 3 + c] + corr[ci + 3 + c] + corr[ci - bw * 3 + c] + corr[ci + bw * 3 + c]) / 4;
+          const next = corr[ci + c] + 1.7 * (avg - corr[ci + c]);
+          const d = Math.abs(next - corr[ci + c]);
+          if (d > maxDelta) maxDelta = d;
+          corr[ci + c] = next;
+        }
+      }
+      if ((y & 15) === 15) yield 0.95;
+    }
+    yield 0.96;
+    if (maxDelta < 0.05) break;
+  }
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      const i = y * width + x;
+      if (!repair[i]) continue;
+      const k = i * 4, ci = ((y - minY) * bw + (x - minX)) * 3;
+      for (let c = 0; c < 3; c++)
+        output[k + c] = Math.max(0, Math.min(255, output[k + c] + corr[ci + c]));
+    }
+    if ((y & 31) === 31) yield 0.98;
   }
 }
 
@@ -398,6 +490,12 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   // exemplar patch fill instead of the harmonic average that left Hilal's
   // white smear. Small or smooth selections (faces, skin) keep harmonic.
   let structured = false;
+  // Tall narrow structured selection (Hilal's box between the legs): patch
+  // fill copies leg/bag structures and stands as a rectangle (0.2.8 field
+  // report); visually compared on his photo, harmonic + gentle tonal +
+  // texture was cleanest. Other structured shapes keep patch fill, now
+  // Poisson-blended so its edges cannot show either.
+  const narrowLong = Math.max(bw, bh) / Math.max(1, Math.min(bw, bh)) >= 1.8;
   if (Math.max(bw, bh) >= 48 && Math.min(bw, bh) >= 32 && selected <= 40000 && opts.patch !== false) {
     let sum = 0, sumSq = 0, ringCount = 0;
     const ringPad = Math.max(10, Math.min(40, Math.round(Math.min(bw, bh) / 4)));
@@ -414,11 +512,14 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
     const ringStd = ringCount ? Math.sqrt(Math.max(0, sumSq / ringCount - (sum / ringCount) ** 2)) : 0;
     if (ringStd >= 24) {
       structured = true;
-      const patched = yield* patchSteps(source, output, repair, width, height,
-        { minX, minY, maxX, maxY }, selected);
-      if (patched) {
-        yield* tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY });
-        return makeImageData(output, width, height);
+      if (!narrowLong) {
+        const patched = yield* patchSteps(source, output, repair, width, height,
+          { minX, minY, maxX, maxY }, selected, opts.patchRadius);
+        if (patched) {
+          yield* tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY });
+          yield* poissonBlendSteps(source, output, repair, width, height, { minX, minY, maxX, maxY });
+          return makeImageData(output, width, height);
+        }
       }
     }
   }
@@ -552,7 +653,10 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
     }
     if ((y & 31) === 31) yield 0.92 + 0.08 * (y / Math.max(1, maxY - minY));
   }
-  if (structured) yield* tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY });
+  if (structured) {
+    yield* tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, narrowLong ? 0.75 : 1);
+    if (narrowLong) yield* textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY });
+  }
   yield 1;
   return makeImageData(output, width, height);
 }

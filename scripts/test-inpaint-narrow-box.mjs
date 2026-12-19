@@ -53,6 +53,14 @@ for (const [W, H] of [[670, 1194], [1170, 2085]]) {
   diff /= bh; inside /= bh; ref /= bh;
   check(`narrow box ${W}px`, Math.abs(diff) <= 14,
     `selected=${selected} inside=${inside.toFixed(1)} neighbourMedian=${ref.toFixed(1)} diff=${diff.toFixed(1)} ${ms.toFixed(0)}ms`);
+  // 0.2.9: luminance alone passed while Hilal saw a rectangle patch.
+  // Edge discontinuity at the box border must stay near the natural
+  // texture level (patch fill measured 22.9 on his photo; smooth fill 2.8).
+  const rx0 = bx - 3, rx1 = bx + bw + 2, ry0 = by - 3, ry1 = by + bh + 2;
+  let edge = 0, en = 0;
+  for (let y = ry0; y <= ry1; y++) { edge += Math.abs(lum(out, rx0, y) - lum(out, rx0 - 1, y)) + Math.abs(lum(out, rx1, y) - lum(out, rx1 + 1, y)); en += 2; }
+  for (let x = rx0; x <= rx1; x++) { edge += Math.abs(lum(out, x, ry0) - lum(out, x, ry0 - 1)) + Math.abs(lum(out, x, ry1) - lum(out, x, ry1 + 1)); en += 2; }
+  check(`narrow box ${W}px no rectangle edge`, edge / en <= 12, `edgeJump=${(edge / en).toFixed(1)}`);
 }
 
 if (failed) { console.error(`test-inpaint-narrow-box: ${failed} failing case(s)`); process.exit(1); }

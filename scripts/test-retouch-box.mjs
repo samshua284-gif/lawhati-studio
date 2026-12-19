@@ -25,6 +25,25 @@ check('resize nw', eq(resizeBox(box, 'nw', { x: 20, y: 30 }, 335, 597), { x: 20,
 check('resize e only', eq(resizeBox(box, 'e', { x: 200, y: 999 }, 335, 597), { x: 50, y: 60, w: 150, h: 100 }), 'edge handle one axis');
 check('resize min size', resizeBox(box, 'se', { x: 51, y: 61 }, 335, 597).w >= 8, 'minimum 8px');
 check('handle hit', hitHandle(box, { x: 121, y: 159 }, 10) === 'se' && hitHandle(box, { x: 85, y: 61 }, 10) === 'n' && hitHandle(box, { x: 85, y: 110 }, 10) === null, 'corner/edge/none');
+// Every edge and corner draggable directly (no drawn handles, 0.2.9).
+check('all edges hit', hitHandle(box, { x: 51, y: 110 }, 10) === 'w' && hitHandle(box, { x: 119, y: 110 }, 10) === 'e'
+  && hitHandle(box, { x: 85, y: 159 }, 10) === 's' && hitHandle(box, { x: 85, y: 61 }, 10) === 'n', 'w/e/s/n');
+check('all corners hit', hitHandle(box, { x: 51, y: 61 }, 10) === 'nw' && hitHandle(box, { x: 119, y: 61 }, 10) === 'ne'
+  && hitHandle(box, { x: 51, y: 159 }, 10) === 'sw' && hitHandle(box, { x: 119, y: 159 }, 10) === 'se', 'nw/ne/sw/se');
+// Narrow box: both sides within tolerance — nearest edge to the finger wins,
+// left and right never tangle (Hilal: «مربع التحديد يشتبك اليسار مع اليمين»).
+{
+  const narrow = { x: 100, y: 60, w: 24, h: 160 };
+  const left = hitHandle(narrow, { x: 104, y: 140 }, 18);
+  const right = hitHandle(narrow, { x: 120, y: 140 }, 18);
+  const midLeft = hitHandle(narrow, { x: 111, y: 140 }, 18);
+  const midRight = hitHandle(narrow, { x: 113, y: 140 }, 18);
+  check('narrow box nearest edge', left === 'w' && right === 'e' && midLeft === 'w' && midRight === 'e',
+    `left=${left} right=${right} midLeft=${midLeft} midRight=${midRight}`);
+  // Resizing the chosen side of a narrow box moves only that side.
+  check('narrow resize w', eq(resizeBox(narrow, 'w', { x: 88, y: 140 }, 335, 597), { x: 88, y: 60, w: 36, h: 160 }), 'right side anchored');
+  check('narrow resize e', eq(resizeBox(narrow, 'e', { x: 140, y: 140 }, 335, 597), { x: 100, y: 60, w: 40, h: 160 }), 'left side anchored');
+}
 
 // Mask rasterisation exact, and merged over an existing brush mask.
 {
@@ -50,13 +69,15 @@ check('handle hit', hitHandle(box, { x: 121, y: 159 }, 10) === 'se' && hitHandle
 // Wiring: mode button, hint, overlay handles, clear clears the box.
 {
   const src = readFileSync(new URL('../src/editor/RetouchEditor.jsx', import.meta.url), 'utf8');
-  const ok = src.includes('تحديد مربع') && src.includes("mode==='box'") && src.includes('boxHandles(box)')
+  const ok = src.includes('تحديد مربع') && src.includes("mode==='box'")
     && src.includes('effectiveMask()') && src.includes('setBox(null)');
   check('box mode wired', ok, 'button + overlay + mask merge + clear');
-  // Hilal 0.2.8: handles smaller and translucent, touch target stays large.
-  const small = src.includes('width:7,height:7') && src.includes("background:'rgba(255,255,255,0.45)'")
-    && src.includes('Math.max(12,18/scale)');
-  check('handles small translucent', small, '7px half-transparent handles, 18px touch tolerance');
+  // Hilal 0.2.9: dashed frame, NO drawn handle squares anywhere, edges and
+  // corners dragged directly with a comfortable invisible touch tolerance.
+  const dashed = src.includes("border:'2.5px dashed") && !src.includes('boxHandles')
+    && !src.includes('width:7,height:7') && src.includes('Math.max(12,18/scale)')
+    && src.includes('اسحب حواف الإطار المتقطع');
+  check('dashed frame no handles', dashed, 'dashed border, no handle squares, 18px edge tolerance');
 }
 
 if (failed) { console.error(`test-retouch-box: ${failed} failing case(s)`); process.exit(1); }

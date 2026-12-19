@@ -49,12 +49,36 @@ export function boxHandles(box) {
   ];
 }
 
-// Which handle (if any) is under point, within tolerance image pixels.
+// Which edge/corner (if any) is under point, within tolerance image
+// pixels. No handles are drawn (Hilal 2026-12-19: «مربع متقطع بدون
+// مربعات» and the left/right sides tangled on a narrow box): the frame
+// edges themselves are the touch targets, and when both sides of a narrow
+// box are within tolerance the NEAREST edge to the finger wins, so left
+// and right never fight. A corner is chosen only near an actual corner.
 export function hitHandle(box, point, tolerance) {
   if (!box) return null;
-  for (const [name, hx, hy] of boxHandles(box))
-    if (Math.abs(point.x - hx) <= tolerance && Math.abs(point.y - hy) <= tolerance) return name;
-  return null;
+  const right = box.x + box.w, bottom = box.y + box.h;
+  const inX = point.x >= box.x - tolerance && point.x <= right + tolerance;
+  const inY = point.y >= box.y - tolerance && point.y <= bottom + tolerance;
+  if (!inX || !inY) return null;
+  const edges = [
+    ['w', Math.abs(point.x - box.x)],
+    ['e', Math.abs(point.x - right)],
+    ['n', Math.abs(point.y - box.y)],
+    ['s', Math.abs(point.y - bottom)],
+  ].filter(([, d]) => d <= tolerance).sort((a, b) => a[1] - b[1]);
+  if (!edges.length) return null;
+  const [first, second] = edges;
+  // Corner: a perpendicular edge is also within tolerance AND the point is
+  // near that corner along both axes (not merely near a long edge).
+  if (second && 'we'.includes(first[0]) !== 'we'.includes(second[0])) {
+    const cornerX = first[0] === 'w' || second[0] === 'w' ? box.x : right;
+    const cornerY = first[0] === 'n' || second[0] === 'n' ? box.y : bottom;
+    if (Math.hypot(point.x - cornerX, point.y - cornerY) <= tolerance * 1.4)
+      return (first[0] === 'n' || second[0] === 'n' ? 'n' : 's') +
+             (first[0] === 'w' || second[0] === 'w' ? 'w' : 'e');
+  }
+  return first[0];
 }
 
 export function insideBox(box, point) {
