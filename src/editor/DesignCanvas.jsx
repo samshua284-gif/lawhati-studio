@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Stage, Layer, Rect, Text, Image as KImage, Transformer, Ellipse, RegularPolygon, Star, Line, Arrow } from 'react-konva';
 import { fitCanvas } from './canvasFit.js';
-import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, dragBoundPosition, boundTransformBox } from './canvasPan.js';
+import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, dragBoundPosition, boundTransformBox, clampImageItem, coverCrop, COVER_FILL_RATIO } from './canvasPan.js';
 
 function useImage(src) {
   const [loaded,setLoaded]=useState({src:null,image:null});
@@ -24,14 +24,19 @@ function Picture({item,selected,onPick,onPatch,canvasHeight=300,scale=1,canDrag}
   // saved by an older version with the image outside the frame shows it
   // back inside immediately (Hilal 0.2.12: «الصوره تخرج من حواف الإطار
   // وتبتعد خارجا»).
-  const pos=fitImageWithinFrame(item.x,item.y,item.width,item.height,900,canvasHeight);
+  const fitted=clampImageItem(item,canvasHeight);
+  const pos={x:fitted.x,y:fitted.y,width:fitted.width,height:fitted.height};
+  // 0.2.15 cover fill: a frame-filling image fills the frame edge to
+  // edge with a symmetric crop of the excess (one scale both axes, no
+  // stretch), so no white strip of the photo's own edge remains.
+  const crop=fitted.coverFrame&&image?coverCrop(image.naturalWidth,image.naturalHeight,900,canvasHeight):null;
   // Konva-native bound: applied before the position is set, in absolute
   // stage pixels, so the image stops at every frame edge mid-drag and
   // an oversized image slides only until its far edge meets the frame
   // edge — no gap, no white strip.
   const bound=absPos=>dragBoundPosition(absPos,scale,pos.width,pos.height,canvasHeight);
   const clampDrag=e=>{const n=e.target,p=clampImageWithinFrame(n.x(),n.y(),pos.width,pos.height,900,canvasHeight);n.x(p.x);n.y(p.y);};
-  return image?<KImage id={item.id} image={image} x={pos.x} y={pos.y} width={pos.width} height={pos.height} opacity={item.opacity??1} stroke={item.stroke||undefined} strokeWidth={item.strokeWidth||0} shadowColor={item.shadowColor||'#000000'} shadowBlur={item.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((item.shadowBlur||0)/2)} shadowEnabled={(item.shadowBlur||0)>0} rotation={item.rotation||0} locked={!!item.locked} draggable={canDrag&&!item.locked} dragBoundFunc={bound}
+  return image?<KImage id={item.id} image={image} x={pos.x} y={pos.y} width={pos.width} height={pos.height} cropX={crop?crop.cropX:undefined} cropY={crop?crop.cropY:undefined} cropWidth={crop?crop.cropWidth:undefined} cropHeight={crop?crop.cropHeight:undefined} opacity={item.opacity??1} stroke={item.stroke||undefined} strokeWidth={item.strokeWidth||0} shadowColor={item.shadowColor||'#000000'} shadowBlur={item.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((item.shadowBlur||0)/2)} shadowEnabled={(item.shadowBlur||0)>0} rotation={item.rotation||0} locked={!!item.locked} draggable={canDrag&&!item.locked} dragBoundFunc={bound}
     onClick={onPick} onTap={onPick} onDragMove={clampDrag} onDragEnd={e=>{clampDrag(e);onPatch({x:e.target.x(),y:e.target.y()});}}
     onTransformEnd={e=>{const n=e.target,f=fitImageWithinFrame(n.x(),n.y(),Math.max(20,n.width()*n.scaleX()),Math.max(20,n.height()*n.scaleY()),900,canvasHeight);onPatch({x:f.x,y:f.y,width:f.width,height:f.height,rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}}/>:null;
 }
@@ -64,7 +69,9 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  // (0.2.11): a vertical board used to scale to screen width and stretch
  // far beyond the screen. Zoom enlarges from that fitted size.
  const fit=fitCanvas(frame.w,frame.h,canvasHeight), scale=fit.scale*zoom;
- const patch=(id,p)=>{const next=items.map(x=>{if(x.id!==id)return x;const merged={...x,...p};if(merged.type==='image'){const f=fitImageWithinFrame(merged.x,merged.y,merged.width,merged.height,900,canvasHeight);merged.x=f.x;merged.y=f.y;merged.width=f.width;merged.height=f.height;}return merged;});if(next.some((x,i)=>JSON.stringify(x)!==JSON.stringify(items[i])))onCommit(next);};
+ const patch=(id,p)=>{const next=items.map(x=>{if(x.id!==id)return x;let merged={...x,...p};if(merged.type==='image'){// Explicitly resizing below frame-filling releases the cover fill, so a cover image can still be shrunk deliberately at 100%.
+ if(('width' in p||'height' in p)&&(merged.width<COVER_FILL_RATIO*900||merged.height<COVER_FILL_RATIO*canvasHeight))merged={...merged,coverFrame:false};
+ merged=clampImageItem(merged,canvasHeight);}return merged;});if(next.some((x,i)=>JSON.stringify(x)!==JSON.stringify(items[i])))onCommit(next);};
  // Grab-pan the viewport: dragging moves the board WITH the finger
  // (native scrolling moved it against the finger), clamped at the
  // frame edges so over-drag stops exactly at the edge and the bottom

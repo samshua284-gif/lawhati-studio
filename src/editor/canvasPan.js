@@ -101,12 +101,59 @@ export function boundTransformBox(oldBox, newBox, scale, canvasHeight) {
   return { ...newBox, x: f.x * s, y: f.y * s, width: f.width * s, height: f.height * s };
 }
 
+// 0.2.15, Hilal chose «املئي الإطار مع قصّ بسيط من الحواف» after
+// 0.2.14 succeeded («جميل جدا») but thin white strips of the photo's
+// own edge still showed at the frame: the photo's aspect ratio
+// differs from the board's, so fitting it wholly inside leaves a
+// margin on one axis. A frame-filling image now COVERS the frame
+// edge to edge: it is scaled by one factor on both axes (no stretch,
+// no distortion) and the excess is cropped symmetrically from the
+// two opposite sides (cover). Only an image that already fills at
+// least 85% of the frame on BOTH axes counts as frame-filling, so a
+// deliberately placed small image/logo is never blown up to the
+// board. Once cover, the stored geometry is exactly the frame
+// (0,0,900,canvasHeight) with coverFrame set; zoom stays view-only,
+// so zoom-out returns it to exactly that place, and every commit
+// path (including load of his current design) applies it at once.
+export const COVER_FILL_RATIO = 0.85;
+
+export function isFrameFillingImage(item, canvasHeight) {
+  if (!item || item.type !== 'image') return false;
+  const f = fitImageWithinFrame(item.x, item.y, item.width, item.height, 900, canvasHeight);
+  return f.width >= COVER_FILL_RATIO * 900 && f.height >= COVER_FILL_RATIO * canvasHeight;
+}
+
+// Centered cover crop of a source image into the frame: one scale
+// factor for both axes, excess cropped equally from both sides.
+export function coverCrop(sourceWidth, sourceHeight, frameWidth, frameHeight) {
+  const sw = Math.max(1, Number(sourceWidth) || 1);
+  const sh = Math.max(1, Number(sourceHeight) || 1);
+  const scale = Math.max(frameWidth / sw, frameHeight / sh);
+  const cropWidth = frameWidth / scale;
+  const cropHeight = frameHeight / scale;
+  return {
+    cropX: (sw - cropWidth) / 2,
+    cropY: (sh - cropHeight) / 2,
+    cropWidth,
+    cropHeight,
+    scale,
+    croppedFraction: 1 - (cropWidth * cropHeight) / (sw * sh),
+  };
+}
+
 // Clamp a stored image item (any commit path: drag, transform, align,
 // keyboard, import, orientation, undo, load) so it sits wholly inside
 // the frame: oversized images scale down proportionally to fit, and
 // a design saved with the image outside returns inside immediately.
+// A frame-filling (or already cover) image instead fills the frame
+// exactly, edge to edge, with the symmetric cover crop at render.
 export function clampImageItem(item, canvasHeight) {
   if (!item || item.type !== 'image') return item;
+  if (item.coverFrame || isFrameFillingImage(item, canvasHeight)) {
+    return item.coverFrame && item.x === 0 && item.y === 0 && item.width === 900 && item.height === canvasHeight
+      ? item
+      : { ...item, x: 0, y: 0, width: 900, height: canvasHeight, coverFrame: true };
+  }
   const f = fitImageWithinFrame(item.x, item.y, item.width, item.height, 900, canvasHeight);
   return f.x === item.x && f.y === item.y && f.width === item.width && f.height === item.height
     ? item

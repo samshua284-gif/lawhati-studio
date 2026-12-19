@@ -7,7 +7,7 @@
 // scrollTop by dy (board moves down by dy), and likewise horizontally.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, dragBoundPosition, boundTransformBox, clampImageItem } from '../src/editor/canvasPan.js';
+import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, dragBoundPosition, boundTransformBox, clampImageItem, coverCrop, isFrameFillingImage } from '../src/editor/canvasPan.js';
 import { fitCanvas } from '../src/editor/canvasFit.js';
 import { dragRetouchPan } from '../src/editor/retouchPan.js';
 
@@ -104,7 +104,7 @@ for (const zoom of [1.25, 2]) {
   }
   assert.equal(scroll.top, maxTop, `zoom ${zoom}: pan reaches the bottom edge`);
   assert.equal(scroll.top + clientH, stageH, `zoom ${zoom}: bottom of board fully visible, no gap beyond`);
-  assert.deepEqual(clampImageItem(item, 2700), item, `zoom ${zoom}: image item unmoved inside board while panning`);
+  assert.deepEqual(clampImageItem(item, 2700), { ...item, coverFrame: true }, `zoom ${zoom}: full-frame image geometry unmoved inside board while panning (0.2.15 cover flag only)`);
   // Over-drag further: stops exactly at the edge, board not lost.
   assert.equal(dragCanvasScroll(scroll, 0, -9999, { maxLeft: 0, maxTop, rtl: true }).top, maxTop, `zoom ${zoom}: over-drag stops at bottom edge`);
 }
@@ -202,5 +202,55 @@ assert.match(app, /setItems\(clampImages\(future\[0\]\)\)/, 'redo clamps');
 assert.match(app, /setItems\(clampImages\(p\.items,/, 'import clamps with imported board height');
 assert.match(app, /setItems\(clampedNext\)/, 'retouch result clamps');
 assert.match(app, /useEffect\(\(\)=>\{setItems\(cur=>\{const next=clampImages\(cur\);/, 'load/board-height change returns outside image inside');
+
+// --- 0.2.15 cover fill: «املئي الإطار مع قصّ بسيط من الحواف» ---
+// Hilal's photo aspect differs from the board, so fitting it wholly
+// inside left thin white strips at the frame. A frame-filling image
+// now covers the frame edge to edge: one scale on both axes (no
+// stretch/distortion), excess cropped symmetrically from both sides.
+for (const [boardH, stored, srcW, srcH] of [
+  // Horizontal 300x100 board, near-full photo with white strips.
+  [300, { x: 0, y: 12, width: 900, height: 276 }, 1200, 380],
+  // Vertical 100x300 board, near-full portrait photo.
+  [2700, { x: 0, y: 100, width: 900, height: 2500 }, 850, 2400],
+]) {
+  const covered = clampImageItem({ type: 'image', ...stored }, boardH);
+  assert.deepEqual(
+    { x: covered.x, y: covered.y, width: covered.width, height: covered.height, coverFrame: covered.coverFrame },
+    { x: 0, y: 0, width: 900, height: boardH, coverFrame: true },
+    `board ${boardH}: image fills frame edge to edge, no white strip`);
+  const crop = coverCrop(srcW, srcH, 900, boardH);
+  // No distortion: cropped region has exactly the frame aspect, and
+  // both axes share one scale factor.
+  assert.ok(Math.abs(crop.cropWidth / crop.cropHeight - 900 / boardH) < 1e-9, `board ${boardH}: crop aspect equals frame aspect`);
+  assert.ok(Math.abs(900 / crop.cropWidth - boardH / crop.cropHeight) < 1e-9, `board ${boardH}: single scale, no stretch`);
+  // Symmetric crop: equal amounts from both opposite sides.
+  assert.ok(Math.abs(crop.cropX - (srcW - crop.cropWidth - crop.cropX)) < 1e-9, `board ${boardH}: horizontal crop symmetric`);
+  assert.ok(Math.abs(crop.cropY - (srcH - crop.cropHeight - crop.cropY)) < 1e-9, `board ${boardH}: vertical crop symmetric`);
+  assert.ok(crop.croppedFraction > 0 && crop.croppedFraction < 0.15, `board ${boardH}: only a small crop (${(crop.croppedFraction * 100).toFixed(1)}%)`);
+  // Zoom stays view-only: geometry identical after zoom-out, and the
+  // cover survives a board-orientation change at the new frame size.
+  assert.deepEqual(clampImageItem(covered, boardH), covered, `board ${boardH}: cover geometry stable (zoom-out returns to same place)`);
+  const otherH = boardH === 300 ? 2700 : 300;
+  const flipped = clampImageItem(covered, otherH);
+  assert.deepEqual({ x: flipped.x, y: flipped.y, width: flipped.width, height: flipped.height },
+    { x: 0, y: 0, width: 900, height: otherH }, `board ${boardH}: cover refills frame after orientation change`);
+}
+// A deliberately placed small image/logo is never blown up to cover.
+{
+  const small = { type: 'image', x: 300, y: 60, width: 280, height: 180 };
+  assert.equal(isFrameFillingImage(small, 300), false, 'small image is not frame-filling');
+  assert.deepEqual(clampImageItem(small, 300), small, 'small image untouched by cover fill');
+  const wideOnly = { type: 'image', x: 0, y: 100, width: 900, height: 100 };
+  assert.equal(isFrameFillingImage(wideOnly, 300), false, 'wide-but-short image is not frame-filling');
+  assert.deepEqual(clampImageItem(wideOnly, 300), wideOnly, 'wide-but-short image untouched');
+}
+// Wiring: Konva crop props in the canvas, slice in SVG/PDF export,
+// explicit shrink releases cover.
+assert.match(canvas, /cropX=\{crop\?crop\.cropX:undefined\}/, 'cover crop applied in Konva image');
+assert.match(canvas, /coverCrop\(image\.naturalWidth,image\.naturalHeight,900,canvasHeight\)/, 'crop from natural photo size');
+assert.match(canvas, /coverFrame:false/, 'explicit shrink releases cover fill');
+assert.match(app, /x\.coverFrame\?'xMidYMid slice':'none'/, 'SVG export cover-crops symmetrically');
+assert.match(app, /item\.coverFrame\?'xMidYMid slice':'none'/, 'PDF bleed image cover-crops symmetrically');
 
 console.log('canvas grab-pan direction tests passed');

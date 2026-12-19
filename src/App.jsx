@@ -483,7 +483,7 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
     const tspans=lines.map((line,j)=>'<tspan x="'+tx+'" dy="'+(j===0?0:step)+'">'+esc(line)+'</tspan>').join('');
     return '<text x="'+tx+'" y="'+(x.y+(x.fontSize||24))+'" text-anchor="'+anchor+'" font-family="'+esc(x.fontFamily||'Tahoma,Arial,sans-serif')+'" font-size="'+(x.fontSize||24)+'" font-weight="'+(x.bold?'700':'400')+'" letter-spacing="'+(x.letterSpacing||0)+'" opacity="'+opacity+'" fill="'+esc(x.fill||'#000000')+'"'+(x.stroke&&x.strokeWidth?' stroke="'+esc(x.stroke)+'" stroke-width="'+x.strokeWidth+'" paint-order="stroke"':'')+filter+rotate+'>'+tspans+'</text>';
    }
-   return '<image href="'+esc(x.src)+'" x="'+x.x+'" y="'+x.y+'" width="'+x.width+'" height="'+x.height+'" opacity="'+opacity+'"'+filter+rotate+' preserveAspectRatio="none"/>';
+   return '<image href="'+esc(x.src)+'" x="'+x.x+'" y="'+x.y+'" width="'+x.width+'" height="'+x.height+'" opacity="'+opacity+'"'+filter+rotate+' preserveAspectRatio="'+(x.coverFrame?'xMidYMid slice':'none')+'"/>';
   }).join('');
   const physical=physicalSize&&Number.isFinite(Number(print.width))&&Number(print.width)>0&&Number.isFinite(Number(print.height))&&Number(print.height)>0;
   const svgWidth=physical?esc(print.width)+'cm':'900',svgHeight=physical?esc(print.height)+'cm':String(canvasHeight);
@@ -507,7 +507,7 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
    const reachesEdge=x<=0||y<=0||x+w>=900||y+h>=canvasHeight;
    if(!reachesEdge)return '';
    const cx=x+w/2,cy=y+h/2,rotate=item.rotation?' transform="rotate('+Number(item.rotation)+' '+cx+' '+cy+')"':'';
-   return '<image href="'+escBleed(item.src)+'" x="'+(x+bleedX)+'" y="'+(y+bleedY)+'" width="'+w+'" height="'+h+'" opacity="'+(Number.isFinite(item.opacity)?Math.max(0,Math.min(1,item.opacity)):1)+'"'+rotate+' preserveAspectRatio="none"/>';
+   return '<image href="'+escBleed(item.src)+'" x="'+(x+bleedX)+'" y="'+(y+bleedY)+'" width="'+w+'" height="'+h+'" opacity="'+(Number.isFinite(item.opacity)?Math.max(0,Math.min(1,item.opacity)):1)+'"'+rotate+' preserveAspectRatio="'+(item.coverFrame?'xMidYMid slice':'none')+'"/>';
   }).join('');
   const svg='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="'+viewW+'" height="'+viewH+'" viewBox="0 0 '+viewW+' '+viewH+'"><rect width="'+viewW+'" height="'+viewH+'" fill="'+escBleed(bg)+'"/>'+imageBleed+ nestedSvg+cropMarks+'</svg>';
   const html='<!doctype html><html lang="ar"><head><meta charset="utf-8"><title>Lawhati print</title><style>@page{size:'+pageW+'cm '+pageH+'cm;margin:0}html,body{margin:0;padding:0;width:'+pageW+'cm;height:'+pageH+'cm}.sheet{position:relative;width:'+pageW+'cm;height:'+pageH+'cm;overflow:hidden}svg{width:'+pageW+'cm;height:'+pageH+'cm;display:block;print-color-adjust:exact;-webkit-print-color-adjust:exact}</style></head><body><main class="sheet">'+svg+'</main></body></html>';
