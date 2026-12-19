@@ -19,7 +19,7 @@ jobs:
           node-version: 20
       - run: npm install
       - name: Verify shared photo storage plugin source
-        run: test -s native/android/PublicMediaPlugin.java && test -s scripts/install-public-media-plugin.sh
+        run: test -s native/android/PublicMediaPlugin.java && test -s native/android/EnhancementWakeLockPlugin.java && test -s scripts/install-public-media-plugin.sh
       - name: Download and verify Real-ESRGAN model for app bundle
         shell: bash
         run: |
