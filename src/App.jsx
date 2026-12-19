@@ -382,7 +382,7 @@ export default function App(){
    alphaCtx.imageSmoothingEnabled=true;alphaCtx.imageSmoothingQuality='high';
    alphaCtx.drawImage(image,0,0,width,height);
    const alpha=alphaCtx.getImageData(0,0,width,height).data;
-   blendWithNaturalBase(result,alpha,width,height,enhancementLook==='natural'?0.68:1);
+   blendWithNaturalBase(result,alpha,width,height,enhancementLook==='natural'?0.45:1);
    if(auto)await enhancePixels(result,width,height,{auto:true,tone:enhancementLook==='strong',sharpen:enhancementLook==='strong'?0.2:0});
    outputCanvas=document.createElement('canvas');outputCanvas.width=width;outputCanvas.height=height;
    const outputCtx=outputCanvas.getContext('2d');
