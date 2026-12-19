@@ -20,7 +20,7 @@ public class NativeImageEnhancementPlugin extends Plugin {
             String encoded = call.getString("rgbaBase64");
             int width = call.getInt("width", 0), height = call.getInt("height", 0);
             int outputWidth = call.getInt("outputWidth", 0), outputHeight = call.getInt("outputHeight", 0);
-            if (encoded == null || width < 1 || height < 1 || outputWidth != width * 4 || outputHeight != height * 4) {
+            if (encoded == null || width < 1 || height < 1 || (outputWidth + 3) / 4 != width || (outputHeight + 3) / 4 != height) {
                 call.reject("أبعاد أو بيانات الصورة غير صالحة."); return;
             }
             byte[] rgba = Base64.decode(encoded, Base64.DEFAULT);
