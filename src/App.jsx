@@ -193,11 +193,11 @@ export default function App(){
     const saved=new Map(entries);
     let changed=false;
     const restored=current.map(item=>{
-     const data=saved.get(item.id);
-     if(item.type==='image'&&item.upscaled&&data&&(!item.src||item.srcDropped)){
-      changed=true;return {...item,src:data,srcDropped:false};
-     }
-     return item;
+     const data=saved.get(item.id),original=saved.get(item.id+'-original');
+     let restored=item;
+     if(item.type==='image'&&item.upscaled&&data&&(!item.src||item.srcDropped)){restored={...restored,src:data,srcDropped:false};changed=true;}
+     if(item.type==='image'&&item.upscaled&&original&&(!item.enhancedOriginalSrc||item.enhancedOriginalSrcDropped)){restored={...restored,enhancedOriginalSrc:original,enhancedOriginalSrcDropped:false};changed=true;}
+     return restored;
     });
     return changed?restored:current;
    });
@@ -295,6 +295,8 @@ export default function App(){
  };
  const loadImage=src=>new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;image.src=src;});
 
+ const applyRetouchResult=async data=>{if(!active||active.type!=='image'||!active.upscaled)return;try{await storeEnhancedAsset(active.id,data);update(active.id,{src:data,enhancedOriginalSrc:active.enhancedOriginalSrc||active.src,srcDropped:false});setRetouchOpen(false);setNotice('تم اعتماد التعديلات على الصورة.');}catch(error){console.error('Could not save retouched image',error);setNotice('تعذر حفظ التعديل؛ بقيت الصورة السابقة دون تغيير.');}};
+
  const enhanceOnDevice=async(auto=false)=>{
   if(!active||active.type!=='image'||!active.src||enhanceLoading)return;
   enhanceControl.current={paused:false,cancelled:false};setEnhancePaused(false);
@@ -385,9 +387,10 @@ export default function App(){
    if(!outputCtx)throw new Error('Output canvas is unavailable');
    outputCtx.putImageData(new ImageData(result,width,height),0,0);
    const {data}=await encodeCanvas(outputCanvas);
+   await storeEnhancedAsset(active.id+'-original',active.src);
    await storeEnhancedAsset(active.id,data);
    update(active.id,{
-    src:data,sourceWidth:width,sourceHeight:height,upscaled:true,
+    src:data,enhancedOriginalSrc:active.src,sourceWidth:width,sourceHeight:height,upscaled:true,
     localEnhanced:true,autoEnhanced:auto,enhancementMethod:auto?(usedNativeEngine?'real-esrgan-x4-android-auto':'real-esrgan-x4-wasm-auto'):(usedNativeEngine?'real-esrgan-x4-android':'real-esrgan-x4-wasm')
    });
    setEnhanceProgress(100);setEnhanceStage('اكتمل التحسين بنجاح.');
