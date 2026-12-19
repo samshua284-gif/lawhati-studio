@@ -119,6 +119,7 @@ const persistDesign=items=>{
   if(x.type!=='image')return x;
   const y={...x};
   if(y.upscaled&&typeof y.src==='string'&&y.src.length>300000){y.src='';y.srcDropped=true;}
+   if(y.upscaled&&typeof y.enhancedOriginalSrc==='string'&&y.enhancedOriginalSrc.length>300000){y.enhancedOriginalSrc='';y.enhancedOriginalSrcDropped=true;}
   if(typeof y.originalSrc==='string'&&y.originalSrc.length>300000)delete y.originalSrc;
   if(typeof y.src==='string'&&y.src.length>1500000&&typeof y.originalSrc==='string')y.src=y.originalSrc;
   return y;
