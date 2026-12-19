@@ -1,4 +1,4 @@
-# Rebuild trigger for the enhanced-save confirmation update.
+# Rebuild trigger for native foreground ONNX inference and Android background processing.
 name: Build Lawhati Android APK
 
 on:
