@@ -360,7 +360,7 @@ const applyRetouchResult=async data=>{if(!active||active.type!=='image'||!active
     const progressListener=await NativeImageEnhancement.addListener('progress',event=>{
      const done=Number(event?.done)||0,total=Number(event?.total)||1;
      setEnhanceTiles({done,total});
-     setEnhanceProgress(Math.round(done/total*100));
+     setEnhanceProgress(Math.min(98,Math.round(done/total*100)));
      setEnhanceStage('جارٍ تحسين الجزء '+Math.min(done+1,total)+' من '+total+' عبر خدمة Android…');
     });
     let nativeError=null;
@@ -382,7 +382,7 @@ const applyRetouchResult=async data=>{if(!active||active.type!=='image'||!active
       sourcePixels.data,workW,workH,width,height,modelUrl,
       (done,total,phase)=>{
        setEnhanceTiles({done,total});
-       setEnhanceProgress(Math.round(done/total*100));
+       setEnhanceProgress(Math.min(98,Math.round(done/total*100)));
        setEnhanceStage(phase==='processing'
         ?'جارٍ تحسين الجزء '+Math.min(done+1,total)+' من '+total+'…'
         :'اكتمل تحسين '+done+' من '+total+' أجزاء');
@@ -395,7 +395,7 @@ const applyRetouchResult=async data=>{if(!active||active.type!=='image'||!active
      sourcePixels.data,workW,workH,width,height,modelUrl,
      (done,total,phase)=>{
       setEnhanceTiles({done,total});
-      setEnhanceProgress(Math.round(done/total*100));
+      setEnhanceProgress(Math.min(98,Math.round(done/total*100)));
       setEnhanceStage(phase==='processing'
        ?'جارٍ تحسين الجزء '+Math.min(done+1,total)+' من '+total+'…'
        :'اكتمل تحسين '+done+' من '+total+' أجزاء');
