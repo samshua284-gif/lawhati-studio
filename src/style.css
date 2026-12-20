@@ -55,3 +55,18 @@ html[dir="ltr"] .footer span:last-child{margin-right:0;margin-left:auto}
 html[dir="ltr"] .print-cta span{margin-right:0;margin-left:auto}
 html[dir="ltr"] .divider-v{border-left:0;border-right:1px solid #3a342c}
 @media(max-width:650px){html[dir="ltr"] .footer span:last-child{margin-left:0}}
+
+/* Phone topbar: two rows so nothing is clipped in either language.
+   Row 1: brand + language switch. Row 2: connection pill + print button. */
+@media(max-width:700px){
+ .topbar{height:auto;min-height:0;flex-wrap:wrap;align-content:center;row-gap:7px;column-gap:8px;padding:9px 12px}
+ .top-actions{display:contents}
+ .brand{order:1;flex:1 1 auto;min-width:0;gap:9px}
+ .brand-mark{width:36px;height:36px;font-size:22px;flex:none}
+ .brand b{font-size:16px;line-height:1.15;white-space:nowrap}
+ .brand small{font-size:9px;line-height:1.25;white-space:nowrap}
+ .lang-btn{order:2;flex:none;padding:7px 12px;white-space:nowrap}
+ .connection{order:3;flex:none;font-size:10px;padding:7px 10px;white-space:nowrap}
+ .topbar .primary{order:4;flex:1 1 auto;min-width:0;padding:9px 12px;font-size:13px;white-space:nowrap}
+ .save-state{display:none}
+}
