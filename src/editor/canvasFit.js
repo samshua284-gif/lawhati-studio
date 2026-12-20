@@ -14,31 +14,17 @@ export function fitCanvas(availWidth, availHeight, canvasHeight) {
   return { scale, width: Math.round(900 * scale), height: Math.round(ch * scale) };
 }
 
-// 0.2.44, Hilal after the 0.2.43 stretch succeeded in both
-// orientations: «عند تحريك العرض تتوسع الصوره مع توسع العرض ولا
-// تكون مساحه في العرض الا بتصغير الصوره» — zooming enlarged the
-// board to fill the whole scrollable view, so view-pan had no
-// space around the board to move in; the only way to get space
-// was shrinking the photo itself. The zoomed view therefore
-// carries empty space AROUND the board (padding in the scroll
-// content, view-only): he can pan in every direction and see
-// space beyond every board edge, while the photo's stored size
-// and its fill of the frame never change. At 100% there is no
-// padding, so the fitted board shows exactly as before.
-export function panSpace(viewWidth, viewHeight, zoom) {
-  if (!(Number(zoom) > 1)) return { x: 0, y: 0 };
-  return {
-    x: Math.round(Math.max(0, Number(viewWidth) || 0) * 0.45),
-    y: Math.round(Math.max(0, Number(viewHeight) || 0) * 0.45),
-  };
-}
-
-// Scroll position that centres the board in the view when the
-// zoom changes, so the space around it is reachable both ways
-// instead of the board starting pinned to one corner. RTL
-// containers scroll from 0 down to -maxLeft.
-export function centeredPanScroll(scrollWidth, scrollHeight, clientWidth, clientHeight, rtl) {
-  const maxLeft = Math.max(0, (Number(scrollWidth) || 0) - (Number(clientWidth) || 0));
-  const maxTop = Math.max(0, (Number(scrollHeight) || 0) - (Number(clientHeight) || 0));
-  return { left: (rtl ? -maxLeft : maxLeft) / 2 + 0, top: maxTop / 2 };
+// 0.2.45, Hilal's choice after 0.2.44 failed on his phone
+// («نفس السابق يزيد حجم الصورة مع زيادة تحريك العرض ولا تزيد
+// مساحة إطار المحرر»): «يكبر إطار المحرر على الشاشة والصورة
+// بحجمها» — increasing the view (+/%) grows the editor frame
+// container itself on screen, while the photo's screen size
+// stays exactly as at 100% and changes only by its handles.
+// So the view percentage multiplies the container height,
+// never the stage scale. At 100% the container is the fitted
+// board height, exactly as before.
+export function editorFrameHeight(boardDisplayHeight, zoom) {
+  const h = Math.max(1, Number(boardDisplayHeight) || 1);
+  const z = Math.max(1, Number(zoom) || 1);
+  return Math.round(h * z);
 }
