@@ -24,11 +24,11 @@ const canvasToDataUrl=canvas=>new Promise((resolve,reject)=>{
  },type,0.9);
 });
 
-export default function RetouchEditor({src,originalSrc,imageId,onApply,onClose,canRestoreEnhanced,onRestoreEnhanced}){
- const imageCanvas=useRef(null),maskCanvas=useRef(null),maskRef=useRef(null),historyRef=useRef([]),stageRef=useRef(null),panDragRef=useRef(null),removeAbortRef=useRef(null),boxDragRef=useRef(null);
+export default function RetouchEditor({src,originalSrc,imageId,onApply,onClose,canRestoreEnhanced,preRetouchAvailable,onRestoreEnhanced}){
+ const imageCanvas=useRef(null),maskCanvas=useRef(null),maskRef=useRef(null),historyRef=useRef([]),stageRef=useRef(null),panDragRef=useRef(null),removeAbortRef=useRef(null),boxDragRef=useRef(null),baselineSrcRef=useRef(src),editedRef=useRef(false);
  const [dimensions,setDimensions]=useState({w:0,h:0,fit:1});
  const [box,setBox]=useState(null),[brushSize,setBrushSize]=useState(22),[zoom,setZoom]=useState(1),[mode,setMode]=useState('brush'),[pan,setPan]=useState({x:0,y:0}),[viewport,setViewport]=useState({w:0,h:0}),[hasMask,setHasMask]=useState(false),[busy,setBusy]=useState(false),[compare,setCompare]=useState(false),[revision,setRevision]=useState(0),[currentSrc,setCurrentSrc]=useState(src),[operationError,setOperationError]=useState(''),[removeProgress,setRemoveProgress]=useState(null);
- useEffect(()=>{let alive=true;loadImage(src).then(img=>{if(!alive)return;const w=img.naturalWidth,h=img.naturalHeight,c=imageCanvas.current,m=maskCanvas.current;if(!c||!m)return;c.width=m.width=w;c.height=m.height=h;c.getContext('2d').drawImage(img,0,0);maskRef.current=new Uint8Array(w*h);historyRef.current=[];const maxW=Math.max(240,Math.min(window.innerWidth-64,900)),maxH=Math.max(240,window.innerHeight*.48);setDimensions({w,h,fit:Math.min(maxW/w,maxH/h,1)});setCurrentSrc(src);setHasMask(false);setBox(null);setPan({x:0,y:0});setMode('brush');setCompare(false);setRevision(v=>v+1);}).catch(()=>{});return()=>{alive=false};},[src]);
+ useEffect(()=>{baselineSrcRef.current=src;editedRef.current=false;let alive=true;loadImage(src).then(img=>{if(!alive)return;const w=img.naturalWidth,h=img.naturalHeight,c=imageCanvas.current,m=maskCanvas.current;if(!c||!m)return;c.width=m.width=w;c.height=m.height=h;c.getContext('2d').drawImage(img,0,0);maskRef.current=new Uint8Array(w*h);historyRef.current=[];const maxW=Math.max(240,Math.min(window.innerWidth-64,900)),maxH=Math.max(240,window.innerHeight*.48);setDimensions({w,h,fit:Math.min(maxW/w,maxH/h,1)});setCurrentSrc(src);setHasMask(false);setBox(null);setPan({x:0,y:0});setMode('brush');setCompare(false);setRevision(v=>v+1);}).catch(()=>{});return()=>{alive=false};},[src]);
  const scale=dimensions.fit*zoom;
  const contentSize={width:dimensions.w*scale,height:dimensions.h*scale};
  useEffect(()=>{const stage=stageRef.current;if(!stage)return;const measure=()=>{const r=stage.getBoundingClientRect();if(r.width>0&&r.height>0)setViewport({w:r.width,h:r.height});};measure();const observer=typeof ResizeObserver!=='undefined'?new ResizeObserver(measure):null;observer?.observe(stage);window.addEventListener('resize',measure);return()=>{observer?.disconnect();window.removeEventListener('resize',measure);};},[]);
@@ -45,7 +45,7 @@ export default function RetouchEditor({src,originalSrc,imageId,onApply,onClose,c
  const clear=()=>{pushHistory();maskRef.current=new Uint8Array(dimensions.w*dimensions.h);setBox(null);setHasMask(false);setRevision(v=>v+1)};
  const clearSelection=()=>{maskRef.current=new Uint8Array(dimensions.w*dimensions.h);historyRef.current=[];setBox(null);setHasMask(false);setRevision(v=>v+1)};
  const effectiveMask=()=>box?boxToMask(box,dimensions.w,dimensions.h,maskRef.current.slice()):maskRef.current;
- const remove=async()=>{if(!hasMask||busy)return;setBusy(true);setOperationError('');setRemoveProgress(0);const controller=new AbortController();removeAbortRef.current=controller;try{const c=imageCanvas.current,ctx=c.getContext('2d',{willReadFrequently:true}),result=await inpaintAsync(ctx.getImageData(0,0,dimensions.w,dimensions.h),effectiveMask(),dimensions.w,dimensions.h,{signal:controller.signal,onProgress:p=>setRemoveProgress(Math.round(p*100))});ctx.putImageData(result,0,0);setCurrentSrc(await canvasToDataUrl(c));clearSelection();}catch(error){if(error?.name==='AbortError'){setOperationError('أُلغيت إزالة العيب، وبقي التحديد والتصميم كما هما.');}else{console.error('Local blemish removal failed',error);setOperationError(error?.message||'تعذرت معالجة هذه الصورة. جرّب تحديداً أصغر.');}}finally{removeAbortRef.current=null;setRemoveProgress(null);setBusy(false)}};
+ const remove=async()=>{if(!hasMask||busy)return;setBusy(true);setOperationError('');setRemoveProgress(0);const controller=new AbortController();removeAbortRef.current=controller;try{const c=imageCanvas.current,ctx=c.getContext('2d',{willReadFrequently:true}),result=await inpaintAsync(ctx.getImageData(0,0,dimensions.w,dimensions.h),effectiveMask(),dimensions.w,dimensions.h,{signal:controller.signal,onProgress:p=>setRemoveProgress(Math.round(p*100))});ctx.putImageData(result,0,0);setCurrentSrc(await canvasToDataUrl(c));editedRef.current=true;clearSelection();}catch(error){if(error?.name==='AbortError'){setOperationError('أُلغيت إزالة العيب، وبقي التحديد والتصميم كما هما.');}else{console.error('Local blemish removal failed',error);setOperationError(error?.message||'تعذرت معالجة هذه الصورة. جرّب تحديداً أصغر.');}}finally{removeAbortRef.current=null;setRemoveProgress(null);setBusy(false)}};
  const cancelRemove=()=>{removeAbortRef.current?.abort();};
  const restoreMarked=async()=>{if(!hasMask||!originalSrc||busy)return;setBusy(true);try{
   const img=await loadImage(originalSrc),w=dimensions.w,h=dimensions.h;
@@ -60,7 +60,7 @@ export default function RetouchEditor({src,originalSrc,imageId,onApply,onClose,c
   mc.putImageData(alpha,0,0);const feather=document.createElement('canvas');feather.width=rw;feather.height=rh;const fc=feather.getContext('2d',{willReadFrequently:true});fc.filter='blur(5px)';fc.drawImage(mask,0,0);const blend=fc.getImageData(0,0,rw,rh).data;
   const c=imageCanvas.current,ctx=c.getContext('2d',{willReadFrequently:true}),current=ctx.getImageData(left,top,rw,rh);
   for(let i=0;i<rw*rh;i++){const amount=blend[i*4+3]/255;if(amount<=0)continue;const p=i*4;for(let ch=0;ch<3;ch++)current.data[p+ch]=Math.round(current.data[p+ch]*(1-amount)+clean[p+ch]*amount);}
-  ctx.putImageData(current,left,top);setCurrentSrc(await canvasToDataUrl(c));clearSelection();
+  ctx.putImageData(current,left,top);setCurrentSrc(await canvasToDataUrl(c));editedRef.current=true;clearSelection();
  }catch(error){console.error('Restore original details failed',error);}finally{setBusy(false)}};
 
  const applyResult=async()=>{if(busy)return;const result=currentSrc;if(!result||typeof result!=='string'||!result.startsWith('data:image/')){setOperationError('لا توجد نتيجة صورة صالحة للاعتماد.');return;}setBusy(true);setOperationError('');try{const applied=await onApply(result,imageId);if(applied!==true)throw new Error('تعذر تطبيق النتيجة على مساحة العمل.');}catch(error){console.error('Could not apply retouch result',error);setOperationError(error?.message||'تعذر اعتماد النتيجة.');setBusy(false);}};
@@ -68,8 +68,26 @@ export default function RetouchEditor({src,originalSrc,imageId,onApply,onClose,c
  // the enhanced pre-removal image, the src effect above reloads
  // the canvas with it, selection/history clear, and editing
  // continues here; busy clears on success as well as failure.
- const restoreEnhanced=async()=>{if(busy||!canRestoreEnhanced||!onRestoreEnhanced)return;setBusy(true);setOperationError('');try{const restored=await onRestoreEnhanced();if(restored!==true)setOperationError('تعذر العثور على الصورة المحسّنة المحفوظة قبل إزالة العيب.');}catch(error){console.error('Could not restore enhanced image',error);setOperationError('تعذرت استعادة الصورة المحسّنة.');}finally{setBusy(false);}};
- const restoreOriginal=async()=>{if(!originalSrc||busy)return;setBusy(true);try{const img=await loadImage(originalSrc),c=imageCanvas.current,m=maskCanvas.current,w=img.naturalWidth,h=img.naturalHeight;c.width=m.width=w;c.height=m.height=h;c.getContext('2d').drawImage(img,0,0);maskRef.current=new Uint8Array(w*h);historyRef.current=[];setBox(null);setDimensions(d=>({...d,w,h,fit:Math.min(Math.max(240,Math.min(window.innerWidth-64,900))/w,Math.max(240,window.innerHeight*.48)/h,1)}));setCurrentSrc(originalSrc);setHasMask(false);setRevision(v=>v+1);}catch(error){console.error(error)}finally{setBusy(false)}};
+ const restoreEnhanced=async()=>{if(busy||!canRestoreEnhanced||!onRestoreEnhanced)return;setBusy(true);setOperationError('');try{
+  // 0.2.41: a blemish removed inside this menu (before «اعتماد
+  // النتيجة») lives only on this canvas — the app item still holds
+  // the enhanced image and knows of no approved removal, so asking
+  // it restored nothing while its notice sounded like success.
+  // Undo the in-menu removal here, back to the enhanced baseline.
+  if(editedRef.current&&!preRetouchAvailable){
+   const baseline=baselineSrcRef.current,img=await loadImage(baseline),c=imageCanvas.current,m=maskCanvas.current;
+   if(!c||!m)throw new Error('canvas missing');
+   const w=img.naturalWidth,h=img.naturalHeight;c.width=m.width=w;c.height=m.height=h;
+   c.getContext('2d').drawImage(img,0,0);maskRef.current=new Uint8Array(w*h);historyRef.current=[];
+   setDimensions({w,h,fit:Math.min(Math.max(240,Math.min(window.innerWidth-64,900))/w,Math.max(240,window.innerHeight*.48)/h,1)});
+   setCurrentSrc(baseline);editedRef.current=false;setBox(null);setHasMask(false);setCompare(false);setPan({x:0,y:0});setRevision(v=>v+1);
+   setOperationError('تمت استعادة الصورة المحسّنة قبل إزالة العيب، ويمكنك متابعة التعديل.');
+   return;
+  }
+  if(!editedRef.current&&!preRetouchAvailable){setOperationError('الصورة المحسّنة كما هي؛ لم تُزل عيبًا بعد، فلا شيء لاستعادته.');return;}
+  const restored=await onRestoreEnhanced();if(restored!==true)setOperationError('تعذر العثور على الصورة المحسّنة المحفوظة قبل إزالة العيب.');
+ }catch(error){console.error('Could not restore enhanced image',error);setOperationError('تعذرت استعادة الصورة المحسّنة.');}finally{setBusy(false);}};
+ const restoreOriginal=async()=>{if(!originalSrc||busy)return;setBusy(true);try{const img=await loadImage(originalSrc),c=imageCanvas.current,m=maskCanvas.current,w=img.naturalWidth,h=img.naturalHeight;c.width=m.width=w;c.height=m.height=h;c.getContext('2d').drawImage(img,0,0);maskRef.current=new Uint8Array(w*h);historyRef.current=[];setBox(null);setDimensions(d=>({...d,w,h,fit:Math.min(Math.max(240,Math.min(window.innerWidth-64,900))/w,Math.max(240,window.innerHeight*.48)/h,1)}));setCurrentSrc(originalSrc);editedRef.current=true;setHasMask(false);setRevision(v=>v+1);}catch(error){console.error(error)}finally{setBusy(false)}};
  return <div className="retouch-editor" onClick={e=>e.stopPropagation()}>
   <div className="retouch-toolbar"><label><Brush size={15}/> حجم الفرشاة <b>{brushSize}px</b></label><input aria-label="حجم الفرشاة" type="range" min="4" max="100" step="2" value={brushSize} onChange={e=>setBrushSize(+e.target.value)}/><button type="button" onClick={()=>setZoom(z=>Math.max(.5,z-.25))} disabled={zoom<=.5}><ZoomOut size={15}/></button><span>{Math.round(zoom*100)}٪</span><button type="button" onClick={()=>setZoom(z=>Math.min(4,z+.25))} disabled={zoom>=4}><ZoomIn size={15}/></button><button type="button" className="retouch-mode-btn" aria-pressed={mode==='brush'} onClick={()=>setMode('brush')}><Brush size={15}/> الفرشاة</button><button type="button" className="retouch-mode-btn" aria-pressed={mode==='box'} onClick={()=>setMode('box')}><Square size={15}/> تحديد مربع</button><button type="button" className="retouch-mode-btn" aria-pressed={mode==='pan'} onClick={()=>setMode('pan')}><Move size={15}/> تحريك الصورة</button></div>
   <p className="retouch-mode-hint">{mode==='pan'?'وضع تحريك الصورة: اسحب الصورة لتحريكها دون رسم أي تحديد.':mode==='box'?'وضع تحديد مربع: اسحب لرسم مربع فوق الشيء، حرّكه من داخله، واسحب حواف الإطار المتقطع أو زواياه لتغيير مقاسه، ثم اضغط «إزالة العيب المحدد».':'وضع الفرشاة: ارسم فوق العيب، أو اختر «تحديد مربع» لتحديد شيء كامل بمربع. إذا واجهتك مشكلة أزل العيب بالمربع ثم الفرشاة.'}</p>
