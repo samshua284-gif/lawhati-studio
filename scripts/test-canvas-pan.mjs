@@ -38,9 +38,9 @@ assert.deepEqual(dragCanvasScroll({ left: -170, top: 210 }, -drag, 0), { left: -
 // Wiring: pan only from a press on the stage itself (elements still drag
 // via Konva), native touch scrolling disabled while zoomed so it cannot
 // fight/invert the grab, and the helper drives the scroll assignment.
-assert.match(canvas, /if\(!panMode\)\{if\(onStage\)setSelected\(null\);return;\}/, 'outside pan mode a stage press only deselects');
+assert.match(canvas, /if\(!panMode&&!\(zoom>1&&onStage\)\)\{if\(onStage\)setSelected\(null\);return;\}/, '0.2.49: empty-frame press pans even in element-move when zoomed');
 assert.match(canvas, /touchAction:'none'/, 'native scroll never steals canvas touch drag (zoom pan and element slide)');
-assert.match(canvas, /const next=dragCanvasScroll\(pan,dx,dy,\{maxLeft:w\.scrollWidth-w\.clientWidth,maxTop:w\.scrollHeight-w\.clientHeight,rtl:getComputedStyle\(w\)\.direction==='rtl'\}\);w\.scrollLeft=next\.left;w\.scrollTop=next\.top;/, 'scroll follows grab helper with frame-edge bounds');
+assert.match(canvas, /const maxTop=w\.scrollHeight-w\.clientHeight;const next=dragCanvasScroll\(pan,dx,dy,\{maxLeft:w\.scrollWidth-w\.clientWidth,maxTop,rtl:getComputedStyle\(w\)\.direction==='rtl'\}\);w\.scrollLeft=next\.left;w\.scrollTop=next\.top;if\(maxTop<=0&&window\.scrollTo\)window\.scrollTo\(0,Math\.max\(0,\(pan\.pageTop\|\|0\)-dy\)\);/, 'scroll follows grab helper; taller-than-screen frame scrolls the page vertically');
 assert.doesNotMatch(canvas, /onDragMove:clampDrag/, 'no mid-drag x/y reset fighting Konva drag offset; dragBoundFunc bounds every move');
 
 // --- Frame-edge clamp: over-drag stops exactly at the edge ---

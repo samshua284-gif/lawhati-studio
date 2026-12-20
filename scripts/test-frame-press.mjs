@@ -116,6 +116,7 @@ export async function pressMatrix(canvasHeight) {
     return selected;
   };
   const stage = () => findAll(container, n => n.type === 'konva-Stage')[0];
+  const wrap = () => findAll(container, n => n.props?.className === 'konva-wrap')[0];
   const photo = () => findAll(container, n => n.type === 'konva-Image')[0];
   const text = () => findAll(container, n => n.type === 'konva-Text')[0];
   const button = label => findAll(container, n =>
@@ -144,7 +145,12 @@ export async function pressMatrix(canvasHeight) {
   await press('move mode', () => button('تحريك العنصر').props.onClick());
   log.push(['zoomed move photo', await press('photo', () => photo().props.onTouchStart(photoEvent()))]);
   log.push(['zoomed move text', await press('text', () => text().props.onTap())]);
-  log.push(['zoomed move background', await press('bg', () => stage().props.onTouchStart(stageEvent()))]);
+  // 0.2.49: empty-frame press in element-move starts a frame
+  // scroll; deselect happens on release if it was only a tap.
+  log.push(['zoomed move background', await press('bg', () => {
+    stage().props.onTouchStart(stageEvent());
+    wrap().props.onPointerUp({ clientX: 10, clientY: 10 });
+  })]);
   // Back to pan, zoom out to 100%, press photo once more.
   await press('pan mode', () => button('تحريك العرض').props.onClick());
   await press('zoom-', () => button('−').props.onClick());
@@ -176,7 +182,7 @@ for (const [label, canvasHeight] of [['horizontal 300x100', 300], ['vertical 100
   assert.equal(got['zoomed pan text'], 'shop', `${label}: zoomed pan press text`);
   assert.equal(got['zoomed move photo'], 'photo', `${label}: zoomed move press photo`);
   assert.equal(got['zoomed move text'], 'shop', `${label}: zoomed move press text`);
-  assert.equal(got['zoomed move background'], null, `${label}: zoomed move press background`);
+  assert.equal(got['zoomed move background'], 'shop', `${label}: 0.2.49 zoomed move background tap keeps selection/handles`);
   assert.equal(got['back 100% photo'], 'photo', `${label}: back at 100% press photo`);
   assert.ok(Number.isFinite(rotateAnchorOffset) && rotateAnchorOffset !== 0,
     `${label}: rotate stem offset computed (${rotateAnchorOffset})`);

@@ -212,7 +212,7 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  // box equal to the photo's VISIBLE part inside the frame, with
  // the same Konva anchors as before (0.2.26) at the visible
  // edges; expanding scales the real rect past the frame clipped.
- useEffect(()=>{const stage=stageRef.current;if(!stage||!trRef.current)return;const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne('#'+selected+(sel?.type==='image'?'-proxy':''));trRef.current.nodes(node&&!node.attrs.locked?[node]:[]);trRef.current.getLayer()?.batchDraw();},[selected,items,panMode]);
+ useEffect(()=>{const stage=stageRef.current;if(!stage||!trRef.current)return;const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne('#'+selected+(sel?.type==='image'?'-proxy':''));trRef.current.nodes(node&&!node.attrs.locked?[node]:[]);trRef.current.getLayer()?.batchDraw();},[selected,items,panMode,mode,zoom,effW,effH,scale]);
  // Fit the whole board inside the preview frame in both directions
  // (0.2.11): a vertical board used to scale to screen width and stretch
  // far beyond the screen. Zoom enlarges from that fitted size.
@@ -234,12 +234,29 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  // may land on any element — elements are not draggable then, so the
  // image cannot be pulled out of place while revealing the rest.
  const evtPoint=e=>{const t=e.evt?.touches?.[0]||e.evt?.changedTouches?.[0];return t?{x:t.clientX,y:t.clientY}:{x:e.evt?.clientX??0,y:e.evt?.clientY??0};};
- const startPan=e=>{const onStage=e.target===e.target.getStage();if(!panMode){if(onStage)setSelected(null);return;}const p=evtPoint(e),w=wrapRef.current;panRef.current={startX:p.x,startY:p.y,left:w?w.scrollLeft:0,top:w?w.scrollTop:0,moved:false,onStage};};
+ // 0.2.49, Hilal's two screenshots (vertical 150%, horizontal
+ // 200%, both in «تحريك العنصر»): «لا استطيع تحريك الاطار
+ // للأعلى ليتضح الاطار السفلي الفارغ في العمودي لكي امرر
+ // التمديد وكذلك في الافقي لليسار لااستطيع التمرير لتمديد
+ // الا بعد وضع تحريك العرض» — scrolling the frame must work
+ // in element-move too, without switching mode, so he can
+ // reach the empty bottom of the vertical frame and the side
+ // of the horizontal frame and extend by the handles. In
+ // element-move a drag that starts on the EMPTY frame (stage
+ // background, not on an element or a handle) therefore pans
+ // the frame exactly as view-pan does; element and handle
+ // drags are untouched, and a tap on the empty frame without
+ // moving still just deselects (endPan). The vertical frame
+ // is taller than the screen and its wrap has no internal
+ // vertical scroll range, so the vertical half scrolls the
+ // page itself: drag up, the frame moves up and its empty
+ // bottom comes into view.
+ const startPan=e=>{const onStage=e.target===e.target.getStage();if(!panMode&&!(zoom>1&&onStage)){if(onStage)setSelected(null);return;}const p=evtPoint(e),w=wrapRef.current;panRef.current={startX:p.x,startY:p.y,left:w?w.scrollLeft:0,top:w?w.scrollTop:0,pageTop:window.scrollY||0,moved:false,onStage};};
  // A press in the enlarged frame area around the board also
  // starts the view-pan; a press on the stage refines onStage.
- const startWrapPan=e=>{if(!panMode)return;const w=wrapRef.current;panRef.current={startX:e.clientX,startY:e.clientY,left:w?w.scrollLeft:0,top:w?w.scrollTop:0,moved:false,onStage:false};};
- const movePan=e=>{const pan=panRef.current,w=wrapRef.current;if(!pan||!w)return;const dx=e.clientX-pan.startX,dy=e.clientY-pan.startY;if(Math.abs(dx)+Math.abs(dy)>4)pan.moved=true;const next=dragCanvasScroll(pan,dx,dy,{maxLeft:w.scrollWidth-w.clientWidth,maxTop:w.scrollHeight-w.clientHeight,rtl:getComputedStyle(w).direction==='rtl'});w.scrollLeft=next.left;w.scrollTop=next.top;};
- const endPan=()=>{const pan=panRef.current;panRef.current=null;if(pan&&!pan.moved&&pan.onStage)setSelected(null);};
+ const startWrapPan=e=>{if(!panMode)return;const w=wrapRef.current;panRef.current={startX:e.clientX,startY:e.clientY,left:w?w.scrollLeft:0,top:w?w.scrollTop:0,pageTop:window.scrollY||0,moved:false,onStage:false};};
+ const movePan=e=>{const pan=panRef.current,w=wrapRef.current;if(!pan||!w)return;const dx=e.clientX-pan.startX,dy=e.clientY-pan.startY;if(Math.abs(dx)+Math.abs(dy)>4)pan.moved=true;const maxTop=w.scrollHeight-w.clientHeight;const next=dragCanvasScroll(pan,dx,dy,{maxLeft:w.scrollWidth-w.clientWidth,maxTop,rtl:getComputedStyle(w).direction==='rtl'});w.scrollLeft=next.left;w.scrollTop=next.top;if(maxTop<=0&&window.scrollTo)window.scrollTo(0,Math.max(0,(pan.pageTop||0)-dy));};
+ const endPan=()=>{const pan=panRef.current;panRef.current=null;if(pan&&!pan.moved&&pan.onStage&&mode!=='move')setSelected(null);}; // 0.2.49: in element-move the photo handles must stay visible («احيان تختفي مقابض الصوره لتحريكها») — an empty-frame tap/scroll there never drops the selection
  const selectedItem=items.find(it=>it.id===selected);
  const selectedAspect=selectedItem?.type==='image'?(()=>{if(selectedItem.cropAspect>0)return selectedItem.cropAspect;const a=imageContentAspect(selectedItem);return a?a.width/a.height:(selectedItem.height?selectedItem.width/selectedItem.height:undefined);})():undefined;
  const selectedGeom=selectedItem?.type==='image'?clampImageItem(selectedItem,selectedItem.frameContain?(selectedItem.containFrameHeight||baseH):effH,selectedItem.frameContain?900:effW):null;
@@ -329,7 +346,7 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  // field-confirmed successes stay: photo contained inside the gold
  // frame edges in both orientations, natural aspect, photo slide,
  // texts above images.
- const modeBtn=(value,label,disabled)=><button type="button" className="secondary" aria-pressed={mode===value} disabled={disabled} onClick={()=>setMode(value)} style={{minWidth:44,fontSize:12,lineHeight:1.4,padding:'6px 10px',...(mode===value?{background:'#e9b94f',color:'#171411',fontWeight:'bold'}:{})}}>{label}</button>;
+ const modeBtn=(value,label,disabled)=><button type="button" className="secondary" aria-pressed={mode===value} disabled={disabled} onClick={()=>{setMode(value);if(value==='move'&&(!selectedItem||selectedItem.locked)){const img=[...items].reverse().find(it=>it.type==='image'&&!it.hidden&&!it.locked);if(img)setSelected(img.id);}}} style={{minWidth:44,fontSize:12,lineHeight:1.4,padding:'6px 10px',...(mode===value?{background:'#e9b94f',color:'#171411',fontWeight:'bold'}:{})}}>{label}</button>;
  return <div><div style={{display:'flex',justifyContent:'center',alignItems:'center',gap:12,marginBottom:8,flexWrap:'wrap'}}><button type="button" className="secondary" aria-label="تصغير اللوحة" disabled={zoom<=1} onClick={()=>setZoom(z=>Math.max(1,Math.round((z-.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>−</button><b style={{minWidth:52,textAlign:'center',fontSize:12}}>{Math.round(zoom*100)}٪</b><button type="button" className="secondary" aria-label="تكبير اللوحة" disabled={zoom>=4} onClick={()=>setZoom(z=>Math.min(4,Math.round((z+.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>+</button>{modeBtn('pan','تحريك العرض',zoom<=1)}{modeBtn('move','تحريك العنصر',false)}<button type="button" className="secondary" disabled={!selectedItem||!!selectedItem.locked} onClick={()=>{const a=autoAlignGeometry(selectedItem,effH,effW);if(a)patch(selectedItem.id,a);}} style={{minWidth:44,fontSize:12,lineHeight:1.4,padding:'6px 10px'}}>محاذاة تلقائيًا</button></div><div ref={wrapRef} className="konva-wrap" dir="ltr" onPointerDown={startWrapPan} onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} style={{overflow:'hidden',justifyContent:effW*scale>frame.w?'flex-start':'center',alignItems:'center',height:frameHeight,touchAction:'none',cursor:panMode?'grab':'default'}}><Stage ref={stageRef} width={Math.round(effW*scale)} height={Math.round(effH*scale)} scaleX={scale} scaleY={scale} onMouseDown={startPan} onTouchStart={startPan}>
  {/* 0.2.33: items and handles clip at the GOLD editor frame itself
      (inset FRAME_INSET), not merely the board edges — Hilal: «نجح
