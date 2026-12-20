@@ -124,10 +124,27 @@ assert.ok(app.includes('planPrintPdf({widthCm:Number(print.width),heightCm:Numbe
 assert.ok(!app.includes('planPrintPdf({widthCm:effectiveWidthCm'),
   'editor frame growth must not leak into the PDF plan');
 assert.ok(app.includes('printPlan.effectiveDpi') && app.includes('printPlan.capped'));
-assert.ok(app.includes('buildPrintPdf({strips'), 'PDF built from rendered strips');
+assert.ok(app.includes('buildPrintPdfParts({strips'), 'PDF built from rendered strips as Blob parts, no full-size copy');
 assert.ok(app.includes('planPrintStrips(plan)'), 'export renders strip by strip');
 assert.ok(!app.includes('canvas.height=plan.pixelHeight'), 'no single full-page canvas');
 assert.ok(app.includes('تعذر إنشاء ملف PDF عند مرحلة'), 'error names the failing stage');
+// 0.2.59 field reports: all 11 strips completed, then saving failed,
+// and the progress notice kept vanishing between strips (2 s timer).
+// Progress, assembly, saving, success and failure notices are all
+// persistent (duration 0) until Hilal closes them.
+assert.ok(app.includes('جارٍ تجهيز ملف PDF للطباعة بالمقاس الفعلي… ")+stage,0)'),
+  'PDF progress notice stays visible until 11/11 and saving');
+assert.ok(app.includes('تصميمك ما زال محفوظاً داخل التطبيق."),0)'),
+  'PDF failure notice stays until closed');
+assert.ok(app.includes('فافحص حدود القص مع المطبعة."),0)'),
+  'PDF success notice stays until closed');
+// The native Downloads plugin must accept the PDF mime type: its
+// whitelist rejected application/pdf, so every print PDF failed at
+// the save stage after the strips completed (0.2.58 field failure).
+const downloadJava = readFileSync(new URL('../native/android/PublicDownloadPlugin.java', import.meta.url), 'utf8');
+assert.ok(downloadJava.includes('!"application/pdf".equals(mimeType)'),
+  'PublicDownload accepts application/pdf');
+assert.ok(downloadJava.includes('".pdf"'), 'PublicDownload keeps the .pdf extension');
 assert.ok(app.includes('printPdfFileName(projectName,boardOrientation(print))'));
 assert.ok(!app.includes('win.print()'), 'no browser print window for the PDF');
 assert.ok(app.includes('دقة PDF الفعلية') && app.includes('بكسل PDF الفعلي'));

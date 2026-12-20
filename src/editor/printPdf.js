@@ -115,7 +115,7 @@ function utf16Hex(text) {
 // print shop, and crop marks in the bleed area when bleed is on.
 // strips: [{ jpegBytes, y, height }] in page pixels from the top,
 // as planned by planPrintStrips. A single jpegBytes is one strip.
-export function buildPrintPdf({ jpegBytes, strips, plan, title = '' } = {}) {
+export function buildPrintPdfParts({ jpegBytes, strips, plan, title = '' } = {}) {
   const parts = strips?.length ? strips
     : (jpegBytes?.length ? [{ jpegBytes, y: 0, height: plan?.pixelHeight }] : null);
   if (!plan || !parts?.length || parts.some(s => !s.jpegBytes?.length)) {
@@ -183,7 +183,15 @@ export function buildPrintPdf({ jpegBytes, strips, plan, title = '' } = {}) {
   xref += 'trailer\n<< /Size ' + (objects.length + 1) + ' /Root 1 0 R /Info ' + infoObject + ' 0 R >>\n'
     + 'startxref\n' + xrefAt + '\n%%EOF\n';
   push(enc.encode(xref));
-  const out = new Uint8Array(offset);
+  // Return the chunks themselves: the caller hands them to Blob as
+  // parts, so no second full-size copy of the PDF is built beside
+  // the retained strip JPEGs on a weak phone (0.2.59).
+  return chunks;
+}
+
+export function buildPrintPdf(options = {}) {
+  const chunks = buildPrintPdfParts(options);
+  const out = new Uint8Array(chunks.reduce((a, c) => a + c.length, 0));
   let at = 0;
   for (const chunk of chunks) { out.set(chunk, at); at += chunk.length; }
   return out;

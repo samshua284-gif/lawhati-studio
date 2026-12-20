@@ -49,6 +49,7 @@ public class PublicDownloadPlugin extends Plugin {
             return;
         }
         if (!"application/json".equals(mimeType)
+                && !"application/pdf".equals(mimeType)
                 && !"image/png".equals(mimeType)
                 && !"image/svg+xml".equals(mimeType)) {
             call.reject("صيغة الملف غير مدعومة.");
@@ -57,7 +58,8 @@ public class PublicDownloadPlugin extends Plugin {
 
         String safeName = safeFileName(requestedName);
         String extension = "application/json".equals(mimeType) ? ".json"
-                : ("image/png".equals(mimeType) ? ".png" : ".svg");
+                : ("application/pdf".equals(mimeType) ? ".pdf"
+                : ("image/png".equals(mimeType) ? ".png" : ".svg"));
         if (!safeName.toLowerCase(Locale.ROOT).endsWith(extension)) {
             safeName += extension;
         }

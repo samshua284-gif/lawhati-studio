@@ -21,7 +21,7 @@ import {storeEnhancedAsset,getEnhancedAsset,persistDesignHonest,loadInitialDesig
 import {saveBlobToDownloads} from './editor/downloadSave.js';
 import {baseProjectName,buildProjectPayload,cleanProjectName,orientationLabel,projectFileName,projectNameFromFile} from './editor/projectName.js';
 import {tr,getLang,setLang} from './i18n.js';
-import {planPrintPdf,buildPrintPdf,printPdfFileName,planPrintStrips} from './editor/printPdf.js';
+import {planPrintPdf,buildPrintPdfParts,printPdfFileName,planPrintStrips} from './editor/printPdf.js';
 const CATS=[{id:'sign',label:tr("لافتات ولوحات"),icon:Store,material:'Flex',w:300,h:100,finish:'Satin',dpi:300},{id:'banner',label:tr("بنرات وإعلانات"),icon:FileImage,material:'Flex',w:300,h:100,finish:'Matte',dpi:150},{id:'fabric',label:tr("أقمشة وملابس"),icon:Shirt,material:'Polyester',w:100,h:100,finish:tr("حسب الخامة"),dpi:150},{id:'sticker',label:tr("استيكر وملصقات"),icon:Sticker,material:'Vinyl',w:100,h:50,finish:'Glossy',dpi:300},{id:'paper',label:tr("مطبوعات ورقية"),icon:Printer,material:'Paper',w:21,h:29.7,finish:'Matte',dpi:300}];
 const TEMPLATES=[
  {id:'fashion',name:tr("ملابس وأزياء"),tag:tr("أناقة وبساطة"),bg:'#171b24',gold:'#e7c66d',title:tr("عالم الأناقة"),sub:tr("أحدث صيحات الموضة • جودة تليق بك"),offer:tr("تشكيلات جديدة")},
@@ -544,7 +544,7 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
    for(let i=0;i<stripPlan.length;i++){
     const strip=stripPlan[i];
     stage=tr("رسم شريط ")+(i+1)+'/'+stripPlan.length;
-    setNotice(tr("جارٍ تجهيز ملف PDF للطباعة بالمقاس الفعلي… ")+stage);
+    setNotice(tr("جارٍ تجهيز ملف PDF للطباعة بالمقاس الفعلي… ")+stage,0);
     const viewY=strip.y/plan.pixelHeight*viewH,viewStripH=strip.height/plan.pixelHeight*viewH;
     const svg='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="'+plan.pixelWidth+'" height="'+strip.height+'" viewBox="0 '+viewY+' '+viewW+' '+viewStripH+'" preserveAspectRatio="none"><rect x="0" y="'+viewY+'" width="'+viewW+'" height="'+viewStripH+'" fill="'+escBleed(bg)+'"/>'+nestedSvg+'</svg>';
     const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}));
@@ -562,11 +562,13 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
     await new Promise(r=>setTimeout(r,0));
    }
    stage=tr("تجميع ملف PDF");
-   const pdf=buildPrintPdf({strips,plan,title:(projectName||'lawhati-project')+' - '+fmtCm(plan.trimWidthCm)+'x'+fmtCm(plan.trimHeightCm)+'cm'});
+   setNotice(tr("جارٍ تجهيز ملف PDF للطباعة بالمقاس الفعلي… ")+stage,0);
+   const pdfParts=buildPrintPdfParts({strips,plan,title:(projectName||'lawhati-project')+' - '+fmtCm(plan.trimWidthCm)+'x'+fmtCm(plan.trimHeightCm)+'cm'});strips.length=0;
    stage=tr("حفظ الملف في التنزيلات");
-   const saved=await saveToDownloads(new Blob([pdf],{type:'application/pdf'}),printPdfFileName(projectName,boardOrientation(print)));
-   setNotice(tr("حُفظ PDF للطباعة في التنزيلات باسم ")+saved.fileName+tr(" — صفحة ")+fmtCm(plan.pageWidthCm)+' × '+fmtCm(plan.pageHeightCm)+tr(" سم (قص ")+fmtCm(plan.trimWidthCm)+' × '+fmtCm(plan.trimHeightCm)+tr(" سم + هامش ")+plan.bleedMm+tr(" مم)، ")+plan.pixelWidth.toLocaleString('en')+' × '+plan.pixelHeight.toLocaleString('en')+tr(" بكسل بدقة فعلية ")+plan.effectiveDpi+' DPI'+(plan.capped?tr(" بسقف ذاكرة آمن للمقاسات الكبيرة."):'.')+tr(" الخلفية تمتد إلى الهامش؛ النصوص والأشكال لا تُمدد تلقائياً، فافحص حدود القص مع المطبعة."));
-  }catch(e){setNotice(tr("تعذر إنشاء ملف PDF عند مرحلة ")+stage+tr(" (")+String(e?.message||e)+tr("). تصميمك ما زال محفوظاً داخل التطبيق."));}
+   setNotice(tr("جارٍ تجهيز ملف PDF للطباعة بالمقاس الفعلي… ")+stage,0);
+   const saved=await saveToDownloads(new Blob(pdfParts,{type:'application/pdf'}),printPdfFileName(projectName,boardOrientation(print)));
+   setNotice(tr("حُفظ PDF للطباعة في التنزيلات باسم ")+saved.fileName+tr(" — صفحة ")+fmtCm(plan.pageWidthCm)+' × '+fmtCm(plan.pageHeightCm)+tr(" سم (قص ")+fmtCm(plan.trimWidthCm)+' × '+fmtCm(plan.trimHeightCm)+tr(" سم + هامش ")+plan.bleedMm+tr(" مم)، ")+plan.pixelWidth.toLocaleString('en')+' × '+plan.pixelHeight.toLocaleString('en')+tr(" بكسل بدقة فعلية ")+plan.effectiveDpi+' DPI'+(plan.capped?tr(" بسقف ذاكرة آمن للمقاسات الكبيرة."):'.')+tr(" الخلفية تمتد إلى الهامش؛ النصوص والأشكال لا تُمدد تلقائياً، فافحص حدود القص مع المطبعة."),0);
+  }catch(e){setNotice(tr("تعذر إنشاء ملف PDF عند مرحلة ")+stage+tr(" (")+String(e?.message||e)+tr("). تصميمك ما زال محفوظاً داخل التطبيق."),0);}
  };
  const choose=c=>{const nextH=Math.max(300,Math.round(900*c.h/c.w)),ratio=nextH/baseCanvasHeight;if(Math.abs(ratio-1)>.001)commit(items.map(it=>({...it,y:it.y*ratio,height:it.height?it.height*ratio:it.height,fontSize:it.fontSize?Math.max(12,it.fontSize*ratio):it.fontSize})),nextH);setPrint(p=>({...p,kind:c.id,material:c.material,width:c.w,height:c.h,finish:c.finish,dpi:c.dpi,frameGrow:1,frameWidth:900,orientationStates:undefined}));};
  const changeBoardOrientation=target=>{const r=switchBoardOrientation(print,items,target);if(!r)return;commit(r.items,r.canvasHeight,undefined,r.canvasWidth);setPrint(r.print);setNotice(target==='vertical'?tr("صارت اللوحة عمودية: ")+r.print.width+' × '+r.print.height+tr(" سم."):tr("صارت اللوحة أفقية: ")+r.print.width+' × '+r.print.height+tr(" سم."));};
