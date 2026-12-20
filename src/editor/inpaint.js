@@ -49,7 +49,7 @@ export function maxSelectionFor(width, height, element = false) {
 // progress and honouring cancellation. inpaint() keeps the old synchronous
 // behaviour for tests.
 
-function dilateFromIndices(indices, width, height, radius) {
+function* dilateSteps(indices, width, height, radius) {
   const out = new Uint8Array(width * height);
   if (radius <= 0) {
     for (const i of indices) out[i] = 1;
@@ -59,12 +59,14 @@ function dilateFromIndices(indices, width, height, radius) {
   for (let dy = -radius; dy <= radius; dy++)
     for (let dx = -radius; dx <= radius; dx++)
       if (dx * dx + dy * dy <= radius * radius) offsets.push([dx, dy]);
+  let n = 0;
   for (const i of indices) {
     const x = i % width, y = (i / width) | 0;
     for (const [dx, dy] of offsets) {
       const xx = x + dx, yy = y + dy;
       if (xx >= 0 && yy >= 0 && xx < width && yy < height) out[yy * width + xx] = 1;
     }
+    if ((++n & 16383) === 0) yield 0.02;
   }
   return out;
 }
@@ -124,33 +126,57 @@ function neighbourWeights(strength, gx, gy) {
   });
 }
 
+// Yields the number of masked indices processed since the last yield, so
+// the caller can report progress by real work done. (0.2.69, Hilal: the
+// counter stood at 90% for a long time removing a tilted air conditioner
+// and likewise for blemishes — progress was capped at 0.9 after ~120
+// yield chunks while the finest level still had most of its iterations
+// to run, so most of the solve happened behind a frozen 90%.)
 function* relaxSteps(level, maxIters, omega, neighbours) {
   const { w, h, vals } = level;
   const indices = maskedIndices(level);
+  const ndx = [], ndy = [], nw = [], noff = [];
+  let totalW = 0;
+  for (const { dx, dy, w: weight } of neighbours) {
+    ndx.push(dx); ndy.push(dy); nw.push(weight); noff.push((dy * w + dx) * 4); totalW += weight;
+  }
+  const nn = ndx.length;
   for (let iter = 0; iter < maxIters; iter++) {
-    let maxDelta = 0;
+    let maxDelta = 0, sinceYield = 0;
     for (let n = 0; n < indices.length; n++) {
       const i = indices[n];
       const x = i % w, y = (i / w) | 0, k = i * 4;
-      let weightSum = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0;
-      for (const { dx, dy, w: weight } of neighbours) {
-        const xx = x + dx, yy = y + dy;
-        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
-        const q = (yy * w + xx) * 4;
-        s0 += vals[q] * weight; s1 += vals[q + 1] * weight; s2 += vals[q + 2] * weight; s3 += vals[q + 3] * weight;
-        weightSum += weight;
+      let s0 = 0, s1 = 0, s2 = 0, s3 = 0, weightSum = totalW;
+      if (x > 0 && x < w - 1 && y > 0 && y < h - 1) {
+        for (let j = 0; j < nn; j++) {
+          const q = k + noff[j], weight = nw[j];
+          s0 += vals[q] * weight; s1 += vals[q + 1] * weight;
+          s2 += vals[q + 2] * weight; s3 += vals[q + 3] * weight;
+        }
+      } else {
+        weightSum = 0;
+        for (let j = 0; j < nn; j++) {
+          const xx = x + ndx[j], yy = y + ndy[j];
+          if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+          const q = (yy * w + xx) * 4, weight = nw[j];
+          s0 += vals[q] * weight; s1 += vals[q + 1] * weight;
+          s2 += vals[q + 2] * weight; s3 += vals[q + 3] * weight;
+          weightSum += weight;
+        }
+        if (!weightSum) continue;
       }
-      if (!weightSum) continue;
-      const sums = [s0, s1, s2, s3];
-      for (let ch = 0; ch < 4; ch++) {
-        const next = vals[k + ch] + omega * (sums[ch] / weightSum - vals[k + ch]);
-        const delta = Math.abs(next - vals[k + ch]);
-        if (delta > maxDelta) maxDelta = delta;
-        vals[k + ch] = next;
-      }
-      if ((n & 16383) === 16383) yield;
+      const inv = omega / weightSum;
+      let next = vals[k] + (s0 - vals[k] * weightSum) * inv;
+      let delta = Math.abs(next - vals[k]); if (delta > maxDelta) maxDelta = delta; vals[k] = next;
+      next = vals[k + 1] + (s1 - vals[k + 1] * weightSum) * inv;
+      delta = Math.abs(next - vals[k + 1]); if (delta > maxDelta) maxDelta = delta; vals[k + 1] = next;
+      next = vals[k + 2] + (s2 - vals[k + 2] * weightSum) * inv;
+      delta = Math.abs(next - vals[k + 2]); if (delta > maxDelta) maxDelta = delta; vals[k + 2] = next;
+      next = vals[k + 3] + (s3 - vals[k + 3] * weightSum) * inv;
+      delta = Math.abs(next - vals[k + 3]); if (delta > maxDelta) maxDelta = delta; vals[k + 3] = next;
+      if ((++sinceYield & 4095) === 0) { yield sinceYield; sinceYield = 0; }
     }
-    yield;
+    if (sinceYield) yield sinceYield;
     if (maxDelta < 0.2) break;
   }
 }
@@ -171,7 +197,7 @@ function* upsampleInitSteps(coarse, level) {
       const bot = coarse.vals[(y1 * coarse.w + x0) * 4 + ch] * (1 - fx) + coarse.vals[(y1 * coarse.w + x1) * 4 + ch] * fx;
       level.vals[k + ch] = top * (1 - fy) + bot * fy;
     }
-    if ((n & 8191) === 8191) yield;
+    if ((n & 2047) === 2047) yield;
   }
 }
 
@@ -189,7 +215,7 @@ function* upsampleInitSteps(coarse, level) {
 function* patchSteps(source, output, repair, width, height, bbox, selected, patchRadius) {
   const { minX, minY, maxX, maxY } = bbox;
   const bw = maxX - minX + 1, bh = maxY - minY + 1;
-  const pr = patchRadius ?? Math.max(4, Math.min(8, Math.round(Math.sqrt(selected) / 12)));
+  const pr = patchRadius ?? Math.max(4, Math.min(6, Math.round(Math.sqrt(selected) / 12)));
   const margin = Math.max(80, Math.min(120, Math.round(1.3 * Math.max(bw, bh))));
   const cx0 = Math.max(0, minX - margin), cy0 = Math.max(0, minY - margin);
   const cx1 = Math.min(width - 1, maxX + margin), cy1 = Math.min(height - 1, maxY + margin);
@@ -216,7 +242,11 @@ function* patchSteps(source, output, repair, width, height, bbox, selected, patc
   if (!remaining) return makeImageData(output, width, height);
   // Candidate source patches: fully known, strided to a bounded count so a
   // weak phone is not buried (progress + cancellation still apply).
-  const stride = Math.max(1, Math.ceil(Math.sqrt((cw * ch) / 90000)));
+  // Bounded candidate count (0.2.69): 6,000 candidates measured the same
+  // fill quality as 90,000 on a wall/ceiling element case at a fraction
+  // of the search time, so a large element patch fill is phone-viable.
+  const stride = cw * ch <= 60000 ? 1
+    : Math.max(1, Math.ceil(Math.sqrt((cw * ch) / 6000)));
   const candidates = [];
   for (let sy = pr; sy < ch - pr; sy += stride) {
     for (let sx = pr; sx < cw - pr; sx += stride) {
@@ -229,6 +259,21 @@ function* patchSteps(source, output, repair, width, height, bbox, selected, patc
     if ((sy & 31) === 31) yield 0.08;
   }
   if (!candidates.length) return null;
+  // Candidate patch means, for a cheap prefilter each step (0.2.69: a
+  // large element patch fill searched every candidate at every step —
+  // 28s host on a 177k-pixel tilted-element box. Mean-colour ordering
+  // so the exact search's early break bites; no candidate is dropped.)
+  const candMean = new Float32Array(candidates.length * 3);
+  for (let ci = 0; ci < candidates.length; ci++) {
+    const c = candidates[ci], sx = c % cw, sy = (c / cw) | 0;
+    let m0 = 0, m1 = 0, m2 = 0, n = 0;
+    for (let dy = -pr; dy <= pr; dy += 2) for (let dx = -pr; dx <= pr; dx += 2) {
+      const k = ((sy + dy) * cw + sx + dx) * 4;
+      m0 += vals[k]; m1 += vals[k + 1]; m2 += vals[k + 2]; n++;
+    }
+    candMean[ci * 3] = m0 / n; candMean[ci * 3 + 1] = m1 / n; candMean[ci * 3 + 2] = m2 / n;
+    if ((ci & 2047) === 2047) yield 0.09;
+  }
   const total = remaining;
   const front = new Set();
   const lx0 = minX - cx0, ly0 = minY - cy0, lx1 = maxX - cx0, ly1 = maxY - cy0;
@@ -252,14 +297,37 @@ function* patchSteps(source, output, repair, width, height, bbox, selected, patc
       const p = (cs / cn) * (0.3 + Math.min(1, Math.hypot(gx, gy) / 40));
       if (p > bestP) { bestP = p; tx = x; ty = y; }
     }
-    let bestD = Infinity, bestSrc = candidates[0], searched = 0;
-    for (const c of candidates) {
-      if ((++searched & 1023) === 0) yield 0.1 + 0.82 * (1 - remaining / total);
+    // Prefilter by patch-mean colour against the target's known mean.
+    let tm0 = 0, tm1 = 0, tm2 = 0, tn = 0;
+    for (let dy = -pr; dy <= pr; dy++) for (let dx = -pr; dx <= pr; dx++) {
+      const xx = tx + dx, yy = ty + dy;
+      if (xx < 0 || yy < 0 || xx >= cw || yy >= ch || !known[yy * cw + xx]) continue;
+      const k = (yy * cw + xx) * 4;
+      tm0 += vals[k]; tm1 += vals[k + 1]; tm2 += vals[k + 2]; tn++;
+    }
+    let pool = candidates;
+    if (tn && candidates.length > 1200) {
+      tm0 /= tn; tm1 /= tn; tm2 /= tn;
+      const diffs = new Float32Array(candidates.length);
+      const order = new Int32Array(candidates.length);
+      for (let ci = 0; ci < candidates.length; ci++) {
+        const d0 = candMean[ci * 3] - tm0, d1 = candMean[ci * 3 + 1] - tm1, d2 = candMean[ci * 3 + 2] - tm2;
+        diffs[ci] = d0 * d0 + d1 * d1 + d2 * d2; order[ci] = ci;
+      }
+      // Order by mean diff only: the full exact search still runs, but
+      // a good match early makes the per-candidate early break bite.
+      order.sort((a, b) => diffs[a] - diffs[b]);
+      pool = Array.from(order, ci => candidates[ci]);
+    }
+    let bestD = Infinity, bestSrc = pool[0], searched = 0;
+    const cmpStep = 1;
+    for (const c of pool) {
+      if ((++searched & 511) === 0) yield 0.1 + 0.82 * (1 - remaining / total);
       const sx = c % cw, sy = (c / cw) | 0;
       let d = 0;
-      for (let dy = -pr; dy <= pr && d < bestD; dy++) {
+      for (let dy = -pr; dy <= pr && d < bestD; dy += cmpStep) {
         const trow = (ty + dy) * cw + tx, srow = (sy + dy) * cw + sx;
-        for (let dx = -pr; dx <= pr; dx++) {
+        for (let dx = -pr; dx <= pr; dx += cmpStep) {
           const ti = trow + dx;
           if (tx + dx < 0 || tx + dx >= cw || ty + dy < 0 || ty + dy >= ch || !known[ti]) continue;
           const si = srow + dx, tk = ti * 4, sk = si * 4;
@@ -323,65 +391,81 @@ function* patchSteps(source, output, repair, width, height, bbox, selected, patc
 // luminance to the median of the known neighbours on the same row (legs and
 // bright ground together), smoothed vertically, feathered from the mask
 // edge so no hard step appears. Texture from the fill is preserved.
-function* tonalCorrectSteps(source, output, repair, width, height, bbox, scale = 1, featherDiv = 3) {
+function* tonalCorrectSteps(source, output, repair, width, height, bbox, scale = 1, featherDiv = 3, perChannel = false) {
   const { minX, minY, maxX, maxY } = bbox;
   const bw = maxX - minX + 1, bh = maxY - minY + 1;
   if (bw < 16 || bh < 16) return;
   const refHalf = Math.max(24, Math.min(160, Math.round(bw * 1.5)));
   const lumAt = (data, i) => { const k = i * 4, a = data[k + 3] / 255; return (0.299 * data[k] + 0.587 * data[k + 1] + 0.114 * data[k + 2]) * a; };
-  const delta = new Float32Array(bh);
+  // Per-channel mode (0.2.69 element on a wall under a coloured
+  // ceiling): a luminance-only shift cannot turn a pale blue harmonic
+  // average back into cream wall — the hue itself must match the row's
+  // neighbours, channel by channel.
+  const delta = new Float32Array(bh * 3);
   for (let y = minY; y <= maxY; y++) {
-    const refs = [];
-    for (let x = Math.max(0, minX - refHalf); x < minX; x++) { const i = y * width + x; if (!repair[i]) refs.push(lumAt(source, i)); }
-    for (let x = maxX + 1; x <= Math.min(width - 1, maxX + refHalf); x++) { const i = y * width + x; if (!repair[i]) refs.push(lumAt(source, i)); }
-    let fillSum = 0, fillN = 0;
-    for (let x = minX; x <= maxX; x++) { const i = y * width + x; if (repair[i]) { fillSum += lumAt(output, i); fillN++; } }
+    const refs = [], refCh = [[], [], []];
+    for (let x = Math.max(0, minX - refHalf); x < minX; x++) { const i = y * width + x; if (!repair[i]) { refs.push(lumAt(source, i)); if (perChannel) for (let c = 0; c < 3; c++) refCh[c].push(source[i * 4 + c]); } }
+    for (let x = maxX + 1; x <= Math.min(width - 1, maxX + refHalf); x++) { const i = y * width + x; if (!repair[i]) { refs.push(lumAt(source, i)); if (perChannel) for (let c = 0; c < 3; c++) refCh[c].push(source[i * 4 + c]); } }
+    let fillSum = 0, fillN = 0; const fillCh = [0, 0, 0];
+    for (let x = minX; x <= maxX; x++) { const i = y * width + x; if (repair[i]) { fillSum += lumAt(output, i); fillN++; if (perChannel) for (let c = 0; c < 3; c++) fillCh[c] += output[i * 4 + c]; } }
     if (refs.length >= 8 && fillN) {
-      refs.sort((a, b) => a - b);
-      delta[y - minY] = (refs[refs.length >> 1] - fillSum / fillN) * scale;
+      if (perChannel) {
+        for (let c = 0; c < 3; c++) {
+          refCh[c].sort((a, b) => a - b);
+          delta[(y - minY) * 3 + c] = (refCh[c][refCh[c].length >> 1] - fillCh[c] / fillN) * scale;
+        }
+      } else {
+        refs.sort((a, b) => a - b);
+        const d = (refs[refs.length >> 1] - fillSum / fillN) * scale;
+        delta[(y - minY) * 3] = delta[(y - minY) * 3 + 1] = delta[(y - minY) * 3 + 2] = d;
+      }
     }
-    if ((y & 15) === 15) yield 0.93;
+    if ((y & 3) === 3) yield 0.93;
   }
   // Smooth vertically (two box passes) so correction cannot band.
   const win = Math.max(3, Math.round(bh / 24) | 1), half = win >> 1;
   for (let pass = 0; pass < 2; pass++) {
     const src = Float32Array.from(delta);
-    for (let y = 0; y < bh; y++) {
+    const cap = perChannel ? 95 : 70;
+    for (let y = 0; y < bh; y++) for (let c = 0; c < 3; c++) {
       let s = 0, n = 0;
-      for (let yy = Math.max(0, y - half); yy <= Math.min(bh - 1, y + half); yy++) { s += src[yy]; n++; }
-      delta[y] = Math.max(-70, Math.min(70, s / n));
+      for (let yy = Math.max(0, y - half); yy <= Math.min(bh - 1, y + half); yy++) { s += src[yy * 3 + c]; n++; }
+      delta[y * 3 + c] = Math.max(-cap, Math.min(cap, s / n));
     }
   }
   // Chamfer distance inside repair mask for edge feathering.
   const dist = new Float32Array(bw * bh);
-  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++)
+  for (let y = 0; y < bh; y++) { for (let x = 0; x < bw; x++)
     dist[y * bw + x] = repair[(minY + y) * width + minX + x] ? 1e9 : 0;
+    if ((y & 31) === 31) yield 0.945; }
   for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
     const i = y * bw + x; if (!dist[i]) continue;
     if (x > 0) dist[i] = Math.min(dist[i], dist[i - 1] + 1);
     if (y > 0) dist[i] = Math.min(dist[i], dist[i - bw] + 1);
   }
-  for (let y = bh - 1; y >= 0; y--) for (let x = bw - 1; x >= 0; x--) {
+  for (let y = bh - 1; y >= 0; y--) { for (let x = bw - 1; x >= 0; x--) {
     const i = y * bw + x; if (!dist[i]) continue;
     if (x < bw - 1) dist[i] = Math.min(dist[i], dist[i + 1] + 1);
     if (y < bh - 1) dist[i] = Math.min(dist[i], dist[i + bw] + 1);
-  }
+  } if ((y & 31) === 31) yield 0.95; }
   // Wide feather (0.2.9): an 8px feather left a visible rectangle edge on
   // Hilal's box; spreading the correction over half the narrow side makes
   // it a gradient with no edge to see.
   const featherR = Math.max(6, Math.min(bw, bh) / featherDiv);
   for (let y = minY; y <= maxY; y++) {
-    const d = delta[y - minY];
-    if (Math.abs(d) < 0.5) continue;
+    const d0 = delta[(y - minY) * 3], d1 = delta[(y - minY) * 3 + 1], d2 = delta[(y - minY) * 3 + 2];
+    if (Math.abs(d0) < 0.5 && Math.abs(d1) < 0.5 && Math.abs(d2) < 0.5) continue;
     for (let x = minX; x <= maxX; x++) {
       const i = y * width + x;
       if (!repair[i]) continue;
       const t = Math.min(1, dist[(y - minY) * bw + (x - minX)] / featherR);
       const wgt = t * t * (3 - 2 * t);
-      const k = i * 4, shift = d * wgt;
-      for (let ch = 0; ch < 3; ch++) output[k + ch] = Math.max(0, Math.min(255, output[k + ch] + shift));
+      const k = i * 4;
+      output[k] = Math.max(0, Math.min(255, output[k] + d0 * wgt));
+      output[k + 1] = Math.max(0, Math.min(255, output[k + 1] + d1 * wgt));
+      output[k + 2] = Math.max(0, Math.min(255, output[k + 2] + d2 * wgt));
     }
-    if ((y & 15) === 15) yield 0.96;
+    if ((y & 7) === 7) yield 0.96;
   }
 }
 
@@ -398,18 +482,33 @@ function* textureSteps(source, output, repair, width, height, bbox, amp = 0.65, 
   const { minX, minY, maxX, maxY } = bbox;
   const bw = maxX - minX + 1;
   const strip = Math.max(8, Math.round(bw * 0.3));
-  const resid = (x, y, c) => {
-    let s = 0, n = 0;
-    if (twoD) {
-      // 2D residual (0.2.10): the vertical-only detrend injected horizontal
-      // streaks; ground grain runs both ways, so detrend with a 9x9 box.
-      for (let yy = Math.max(0, y - 4); yy <= Math.min(height - 1, y + 4); yy++)
-        for (let xx = Math.max(0, x - 4); xx <= Math.min(width - 1, x + 4); xx++) { s += source[(yy * width + xx) * 4 + c]; n++; }
-    } else {
-      for (let yy = Math.max(0, y - 4); yy <= Math.min(height - 1, y + 4); yy++) { s += source[(yy * width + x) * 4 + c]; n++; }
+  // Integral image over the sampled region: the residual averages are
+  // identical to the old 81-tap rescans, without their long synchronous
+  // chunks on a large element box (0.2.69, measured 168ms host gap).
+  const ex0 = Math.max(0, minX - strip - 6), ex1 = Math.min(width - 1, maxX + strip + 6);
+  const ey0 = Math.max(0, minY - 6), ey1 = Math.min(height - 1, maxY + 6);
+  const ew = ex1 - ex0 + 1, eh = ey1 - ey0 + 1;
+  const integral = [new Float64Array((ew + 1) * (eh + 1)), new Float64Array((ew + 1) * (eh + 1)), new Float64Array((ew + 1) * (eh + 1))];
+  for (let y = 0; y < eh; y++) {
+    let r0 = 0, r1 = 0, r2 = 0;
+    for (let x = 0; x < ew; x++) {
+      const k = ((ey0 + y) * width + ex0 + x) * 4;
+      r0 += source[k]; r1 += source[k + 1]; r2 += source[k + 2];
+      integral[0][(y + 1) * (ew + 1) + x + 1] = integral[0][y * (ew + 1) + x + 1] + r0;
+      integral[1][(y + 1) * (ew + 1) + x + 1] = integral[1][y * (ew + 1) + x + 1] + r1;
+      integral[2][(y + 1) * (ew + 1) + x + 1] = integral[2][y * (ew + 1) + x + 1] + r2;
     }
-    return source[(y * width + x) * 4 + c] - s / n;
+    if ((y & 31) === 31) yield 0.97;
+  }
+  const boxAvg = (x, y, c, halfX) => {
+    const x0 = Math.max(ex0, x - halfX) - ex0, x1 = Math.min(ex1, x + halfX) - ex0;
+    const y0 = Math.max(ey0, y - 4) - ey0, y1 = Math.min(ey1, y + 4) - ey0;
+    const I = integral[c], st = ew + 1;
+    return (I[(y1 + 1) * st + x1 + 1] - I[y0 * st + x1 + 1] - I[(y1 + 1) * st + x0] + I[y0 * st + x0]) /
+      ((x1 - x0 + 1) * (y1 - y0 + 1));
   };
+  const resid = (x, y, c) =>
+    source[(y * width + x) * 4 + c] - boxAvg(x, y, c, twoD ? 4 : 0);
   const fadeR = Math.max(6, bw / 4);
   for (let y = minY; y <= maxY; y++) {
     for (let x = minX; x <= maxX; x++) {
@@ -424,7 +523,7 @@ function* textureSteps(source, output, repair, width, height, bbox, amp = 0.65, 
         output[k + c] = Math.max(0, Math.min(255,
           output[k + c] + (resid(lx, y, c) * (1 - t) + resid(rx, y, c) * t) * amp * fade));
     }
-    if ((y & 15) === 15) yield 0.97;
+    if ((y & 7) === 7) yield 0.97;
   }
 }
 
@@ -444,13 +543,31 @@ function* grainSteps(source, output, repair, width, height, bbox, mult = 0.55, n
   const lumAt = (x, y) => { const k = (y * width + x) * 4; return 0.299 * source[k] + 0.587 * source[k + 1] + 0.114 * source[k + 2]; };
   const resid = [];
   const stripW = Math.max(8, bw);
-  for (let y = minY + 5; y <= maxY - 5; y += 2) {
+  // Luminance integral image: same 9x9 residual averages as the old
+  // 81-tap rescans, without long synchronous chunks (0.2.69).
+  const gx0 = Math.max(0, minX - stripW - 6), gx1 = Math.min(width - 1, maxX + stripW + 6);
+  const gy0 = Math.max(0, minY - 6), gy1 = Math.min(height - 1, maxY + 6);
+  const gw = gx1 - gx0 + 1, gh = gy1 - gy0 + 1;
+  const lumInt = new Float64Array((gw + 1) * (gh + 1));
+  for (let y = 0; y < gh; y++) {
+    let run = 0;
+    for (let x = 0; x < gw; x++) {
+      run += lumAt(gx0 + x, gy0 + y);
+      lumInt[(y + 1) * (gw + 1) + x + 1] = lumInt[y * (gw + 1) + x + 1] + run;
+    }
+    if ((y & 31) === 31) yield 0.975;
+  }
+  const lumAvg9 = (x, y) => {
+    const x0 = x - 4 - gx0, x1 = x + 4 - gx0, y0 = y - 4 - gy0, y1 = y + 4 - gy0, st = gw + 1;
+    return (lumInt[(y1 + 1) * st + x1 + 1] - lumInt[y0 * st + x1 + 1] -
+      lumInt[(y1 + 1) * st + x0] + lumInt[y0 * st + x0]) / 81;
+  };
+  // Bounded residual sample: the sigma estimate needs thousands of
+  // samples, not hundreds of thousands whose sort blocks the phone.
+  const yStep = Math.max(2, Math.ceil(bh / 160)), xStep = Math.max(2, Math.ceil(stripW / 140));
+  for (let y = minY + 5; y <= maxY - 5; y += yStep) {
     for (const [x0, x1] of [[Math.max(5, minX - stripW), minX - 6], [maxX + 6, Math.min(width - 6, maxX + stripW)]]) {
-      for (let x = x0; x <= x1; x += 2) {
-        let s = 0;
-        for (let yy = y - 4; yy <= y + 4; yy++) for (let xx = x - 4; xx <= x + 4; xx++) s += lumAt(xx, yy);
-        resid.push(lumAt(x, y) - s / 81);
-      }
+      for (let x = x0; x <= x1; x += xStep) resid.push(lumAt(x, y) - lumAvg9(x, y));
     }
     if ((y & 15) === 15) yield 0.975;
   }
@@ -490,7 +607,7 @@ function* grainSteps(source, output, repair, width, height, bbox, mult = 0.55, n
       const k = i * 4;
       for (let c = 0; c < 3; c++) output[k + c] = Math.max(0, Math.min(255, output[k + c] + add));
     }
-    if ((y & 15) === 15) yield 0.985;
+    if ((y & 3) === 3) yield 0.985;
   }
   if (field && fN) {
     const mean = fSum / fN;
@@ -504,7 +621,7 @@ function* grainSteps(source, output, repair, width, height, bbox, mult = 0.55, n
         const k = i * 4;
         for (let c = 0; c < 3; c++) output[k + c] = Math.max(0, Math.min(255, output[k + c] + add));
       }
-      if ((y & 15) === 15) yield 0.99;
+      if ((y & 3) === 3) yield 0.99;
     }
   }
 }
@@ -614,6 +731,7 @@ function* cloneTextureSteps(source, output, repair, width, height, bbox) {
       if (dx0 < blurR || dy0 < blurR || dx1 > width - 1 - blurR || dy1 > height - 1 - blurR) continue;
       let clean = true, n = 0; const mean = [0, 0, 0]; let resSq = 0, gradSq = 0, dark = 0, edge = 0;
       for (let y = dy0; y <= dy1 && clean; y += 2) {
+        if (((y - dy0) & 31) === 30) yield 0.955;
         for (let x = dx0; x <= dx1; x += 2) {
           const i = y * width + x;
           if (repair[i]) { clean = false; break; }
@@ -714,9 +832,9 @@ function* poissonBlendSteps(source, output, repair, width, height, bbox) {
           corr[ci + c] = next;
         }
       }
-      if ((y & 15) === 15) yield 0.95;
+      if ((y & 15) === 15) yield 0.94 + 0.04 * (iter / 900);
     }
-    yield 0.96;
+    yield 0.94 + 0.04 * ((iter + 1) / 900);
     if (maxDelta < 0.05) break;
   }
   for (let y = minY; y <= maxY; y++) {
@@ -738,13 +856,13 @@ function* poissonBlendSteps(source, output, repair, width, height, bbox) {
 // continuing above/below the box within its central columns and add them
 // (dilated sideways) to the repair mask, so the whole cord is erased, not
 // just the part inside the rectangle. Bright ground rows stop the scan.
-function extendDarkContinuation(source, repair, width, height, bbox) {
+function* extendDarkContinuation(source, repair, width, height, bbox) {
   const { minX, maxX } = bbox;
   let { minY, maxY } = bbox;
   const bw = maxX - minX + 1, bh = maxY - minY + 1;
   const lumAt = (x, y) => { const k = (y * width + x) * 4; return 0.299 * source[k] + 0.587 * source[k + 1] + 0.114 * source[k + 2]; };
   const cx0 = minX + Math.round(bw * 0.2), cx1 = maxX - Math.round(bw * 0.2);
-  const scan = (dir) => {
+  const scan = function* (dir) {
     let empty = 0;
     for (let step = 1; step <= Math.round(bh / 2); step++) {
       const y = dir < 0 ? minY - step : maxY + step;
@@ -764,9 +882,25 @@ function extendDarkContinuation(source, repair, width, height, bbox) {
         }
         if (dir < 0) bbox.minY = Math.min(bbox.minY, y); else bbox.maxY = Math.max(bbox.maxY, y);
       } else if (++empty >= 3) break;
+      if ((step & 7) === 7) yield 0.03;
     }
   };
-  scan(-1); scan(1);
+  yield* scan(-1); yield* scan(1);
+}
+
+// Remap a finishing stage's own progress yields into [lo,hi] of the whole
+// removal, preserving its return value (0.2.69: finishing stages used to
+// yield fixed 0.93..0.99 values, so the counter jumped then stood still).
+function* mapSteps(gen, lo, hi, srcLo = 0, srcHi = 1) {
+  let step = gen.next();
+  while (!step.done) {
+    if (typeof step.value === 'number') {
+      const t = Math.max(0, Math.min(1, (step.value - srcLo) / Math.max(1e-9, srcHi - srcLo)));
+      yield lo + (hi - lo) * t;
+    } else yield lo;
+    step = gen.next();
+  }
+  return step.value;
 }
 
 // Generator core: yields progress fractions in [0,1], returns ImageData.
@@ -788,7 +922,7 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   if (selected > maxSelection) throw new Error(tr("مساحة التحديد كبيرة لهذه الصورة. قلّل حجم الفرشاة أو قسّم المنطقة إلى أجزاء أصغر."));
   yield 0.02;
 
-  const repair = dilateFromIndices(selectedIndices, width, height, opts.dilate ?? 3);
+  const repair = yield* dilateSteps(selectedIndices, width, height, opts.dilate ?? 3);
 
   // Bounding box of the repair area plus a 1px fixed margin, from the
   // selected indices expanded by the dilation radius (no full-image scan).
@@ -804,7 +938,7 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   let bw = maxX - minX + 1, bh = maxY - minY + 1;
   if (Math.max(bw, bh) / Math.max(1, Math.min(bw, bh)) >= 1.8 && Math.min(bw, bh) >= 24 && opts.extendCord !== false) {
     const ext = { minX, minY, maxX, maxY };
-    extendDarkContinuation(source, repair, width, height, ext);
+    yield* extendDarkContinuation(source, repair, width, height, ext);
     minY = ext.minY; maxY = ext.maxY; bw = maxX - minX + 1; bh = maxY - minY + 1;
   }
 
@@ -846,6 +980,73 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
     return makeImageData(output, width, height);
   }
 
+  // Large element removal (0.2.69, Hilal: the tilted air conditioner
+  // left a white patch): the harmonic average of ceiling and cream
+  // wall reads pale where the element was (measured RMSE 29.1 on a
+  // cream-wall/coloured-ceiling tilted-element scene). Exemplar patch
+  // fill continues the wall and the ceiling line (RMSE 16.7), run at
+  // half scale on the crop around the box so a weak phone can carry
+  // it, then per-channel row tonal + texture + grain at full size.
+  if (opts.element && selected > 40000 && bw >= 96 && bh >= 64 && opts.patch !== false) {
+    const margin = 120, S = 2;
+    const cx0 = Math.max(0, minX - margin), cy0 = Math.max(0, minY - margin);
+    const cx1 = Math.min(width - 1, maxX + margin), cy1 = Math.min(height - 1, maxY + margin);
+    const sw = Math.ceil((cx1 - cx0 + 1) / S), sh = Math.ceil((cy1 - cy0 + 1) / S);
+    const smallSource = new Uint8ClampedArray(sw * sh * 4);
+    const smallOutput = new Uint8ClampedArray(sw * sh * 4);
+    const smallRepair = new Uint8Array(sw * sh);
+    let smallSelected = 0;
+    for (let y = 0; y < sh; y++) {
+      for (let x = 0; x < sw; x++) {
+        let r = 0, g = 0, b = 0, a = 0, n = 0, masked = 0;
+        for (let dy = 0; dy < S; dy++) for (let dx = 0; dx < S; dx++) {
+          const gx = cx0 + x * S + dx, gy = cy0 + y * S + dy;
+          if (gx > cx1 || gy > cy1) continue;
+          const gi = gy * width + gx, gk = gi * 4;
+          r += source[gk]; g += source[gk + 1]; b += source[gk + 2]; a += source[gk + 3]; n++;
+          if (repair[gi]) masked++;
+        }
+        const k = (y * sw + x) * 4;
+        smallSource[k] = r / n; smallSource[k + 1] = g / n;
+        smallSource[k + 2] = b / n; smallSource[k + 3] = a / n;
+        if (masked) { smallRepair[y * sw + x] = 1; smallSelected++; }
+      }
+      if ((y & 15) === 15) yield 0.04;
+    }
+    smallOutput.set(smallSource);
+    const smallBbox = {
+      minX: Math.max(0, Math.floor((minX - cx0) / S)), minY: Math.max(0, Math.floor((minY - cy0) / S)),
+      maxX: Math.min(sw - 1, Math.ceil((maxX - cx0) / S)), maxY: Math.min(sh - 1, Math.ceil((maxY - cy0) / S)),
+    };
+    const patched = yield* mapSteps(
+      patchSteps(smallSource, smallOutput, smallRepair, sw, sh, smallBbox, smallSelected, opts.patchRadius),
+      0.05, 0.85, 0.05, 1);
+    if (patched) {
+      for (let y = minY; y <= maxY; y++) {
+        for (let x = minX; x <= maxX; x++) {
+          const gi = y * width + x;
+          if (!repair[gi]) continue;
+          const sx = Math.min(sw - 1, Math.max(0, (x - cx0 + 0.5) / S - 0.5));
+          const sy = Math.min(sh - 1, Math.max(0, (y - cy0 + 0.5) / S - 0.5));
+          const x0 = Math.floor(sx), y0 = Math.floor(sy);
+          const x1 = Math.min(sw - 1, x0 + 1), y1 = Math.min(sh - 1, y0 + 1);
+          const fx = sx - x0, fy = sy - y0, gk = gi * 4;
+          for (let c = 0; c < 4; c++) {
+            const top = smallOutput[(y0 * sw + x0) * 4 + c] * (1 - fx) + smallOutput[(y0 * sw + x1) * 4 + c] * fx;
+            const bot = smallOutput[(y1 * sw + x0) * 4 + c] * (1 - fx) + smallOutput[(y1 * sw + x1) * 4 + c] * fx;
+            output[gk + c] = Math.round(top * (1 - fy) + bot * fy);
+          }
+        }
+        if ((y & 15) === 15) yield 0.86 + 0.04 * ((y - minY) / Math.max(1, maxY - minY));
+      }
+      yield* mapSteps(tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 1, 6, true), 0.90, 0.95, 0.93, 0.96);
+      yield* mapSteps(textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.9, true), 0.95, 0.98, 0.97, 0.97);
+      yield* mapSteps(grainSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.55), 0.98, 0.998, 0.975, 0.985);
+      yield 1;
+      return makeImageData(output, width, height);
+    }
+  }
+
   // Structured large selection (shadow bands / texture crossing the mask):
   // exemplar patch fill instead of the harmonic average that left Hilal's
   // white smear. Small or smooth selections (faces, skin) keep harmonic.
@@ -873,11 +1074,11 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
     if (ringStd >= 24 || opts.forcePatch) {
       structured = true;
       if (!narrowLong || opts.forcePatch) {
-        const patched = yield* patchSteps(source, output, repair, width, height,
-          { minX, minY, maxX, maxY }, selected, opts.patchRadius);
+        const patched = yield* mapSteps(patchSteps(source, output, repair, width, height,
+          { minX, minY, maxX, maxY }, selected, opts.patchRadius), 0.05, 0.80, 0.05, 1);
         if (patched) {
-          yield* tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY });
-          yield* poissonBlendSteps(source, output, repair, width, height, { minX, minY, maxX, maxY });
+          yield* mapSteps(tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }), 0.80, 0.90, 0.93, 0.96);
+          yield* mapSteps(poissonBlendSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }), 0.90, 0.995, 0.94, 0.98);
           return makeImageData(output, width, height);
         }
       }
@@ -974,18 +1175,25 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
       for (let ch = 0; ch < 4; ch++) coarsest.vals[k + ch] = fixedSum[ch] / fixedCount;
     }
   }
+  // Progress by real solve work (masked indices x iterations), so the
+  // counter moves through the whole solve instead of standing at 90%
+  // while the finest level finishes (0.2.69). Early convergence on a
+  // level only moves it forward faster.
+  const levelWork = levels.map((level, li) =>
+    maskedIndices(level).length * (li === 0 ? 600 : 300));
+  const totalWork = Math.max(1, levelWork.reduce((a, b) => a + b, 0));
+  let doneWork = 0;
   for (let li = levels.length - 1; li >= 0; li--) {
     if (li < levels.length - 1) yield* upsampleInitSteps(levels[li + 1], levels[li]);
-    const levelShare = 0.65 / levels.length;
-    const base = 0.25 + levelShare * (levels.length - 1 - li);
     const maxIters = li === 0 ? 600 : 300;
-    let iter = 0;
-    for (const _ of relaxSteps(levels[li], maxIters, 1.7, neighbours)) {
-      iter++;
-      yield Math.min(0.9, base + levelShare * Math.min(1, iter / 120));
+    for (const chunk of relaxSteps(levels[li], maxIters, 1.7, neighbours)) {
+      doneWork += chunk;
+      yield 0.12 + 0.74 * Math.min(1, doneWork / totalWork);
     }
+    doneWork = Math.max(doneWork, levelWork.slice(li).reduce((a, b) => a + b, 0));
+    yield 0.12 + 0.74 * Math.min(1, doneWork / totalWork);
   }
-  yield 0.92;
+  yield 0.86;
 
   for (let y = 0; y <= maxY - minY; y++) {
     for (let x = 0; x <= maxX - minX; x++) {
@@ -1011,7 +1219,7 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
         output[gk] = output[gk + 1] = output[gk + 2] = 0;
       }
     }
-    if ((y & 31) === 31) yield 0.92 + 0.08 * (y / Math.max(1, maxY - minY));
+    if ((y & 31) === 31) yield 0.86 + 0.04 * (y / Math.max(1, maxY - minY));
   }
   if (elementTransparent) {
     for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
@@ -1036,9 +1244,21 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
     // 0.2.32: real neighbour texture clone first (see cloneTextureSteps);
     // synthetic grain only when no clean donor / smooth surroundings.
     const cloned = opts.textureMode === 'grain' || opts.textureMode === 'none' ? false
-      : yield* cloneTextureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY });
+      : yield* mapSteps(cloneTextureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }), 0.90, 0.94, 0.93, 0.97);
     if (!cloned && opts.textureMode !== 'none' && opts.textureMode !== 'clone')
-      yield* grainSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, opts.grain ?? 1.2, true);
+      yield* mapSteps(grainSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, opts.grain ?? 1.2, true), 0.94, 0.96, 0.975, 0.99);
+  }
+  // Large element on a wall (0.2.69, Hilal: removing the tilted air
+  // conditioner left a white patch): the harmonic average of ceiling
+  // and cream wall reads pale white where the element was. Match each
+  // filled row to the wall beside it and continue its texture/grain,
+  // as structured selections already do. Measured on a cream wall
+  // with a coloured ceiling above and a tilted element box crossing
+  // the line: RMSE inside the box 27.6 -> 17.7, no white patch.
+  if (opts.element && !structured && bw >= 96 && bh >= 64) {
+    yield* mapSteps(tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 1, 6, true), 0.96, 0.98, 0.93, 0.96);
+    yield* mapSteps(textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.9, true), 0.98, 0.99, 0.97, 0.97);
+    yield* mapSteps(grainSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.55), 0.99, 0.998, 0.975, 0.985);
   }
   if (structured) {
     // 0.2.10 final tuning, compared visually on Hilal's photo enlarged:
@@ -1052,10 +1272,10 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
     // and +1.72 -> +0.27, no rectangle edge, no ghost leg).
     const tonalIters = narrowLong ? (opts.tonalIters ?? 2) : 1;
     for (let t = 0; t < tonalIters; t++)
-      yield* tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, narrowLong ? (opts.tonalScale ?? 0.6) : 1, opts.featherDiv ?? (narrowLong ? 6 : 3));
+      yield* mapSteps(tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, narrowLong ? (opts.tonalScale ?? 0.6) : 1, opts.featherDiv ?? (narrowLong ? 6 : 3)), 0.90, 0.95, 0.93, 0.96);
     if (narrowLong) {
-      yield* textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, opts.textureAmp ?? 1.4, opts.texture2d ?? false);
-      yield* grainSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, opts.grain ?? 1.0);
+      yield* mapSteps(textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, opts.textureAmp ?? 1.4, opts.texture2d ?? false), 0.95, 0.98, 0.97, 0.97);
+      yield* mapSteps(grainSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, opts.grain ?? 1.0), 0.98, 0.998, 0.975, 0.985);
     }
   }
   yield 1;

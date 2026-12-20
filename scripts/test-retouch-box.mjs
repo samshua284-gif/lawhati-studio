@@ -2,7 +2,7 @@
 // selection beside the brush. Geometry must be exact in image pixels at
 // any zoom/pan, and the box must rasterise to the removal mask correctly.
 import { readFileSync } from 'node:fs';
-import { boxFromCorners, moveBox, resizeBox, hitHandle, insideBox, boxToMask, screenToImage } from '../src/editor/retouchBox.js';
+import { boxFromCorners, moveBox, resizeBox, hitHandle, insideBox, boxToMask, screenToImage, hitRotateHandle, rotateHandlePoint, rotateBoxTo, pointerAngle, boxAngle, fromBoxLocal } from '../src/editor/retouchBox.js';
 
 let failed = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}: ${detail}`); if (!ok) failed++; };
@@ -78,6 +78,54 @@ check('all corners hit', hitHandle(box, { x: 51, y: 61 }, 10) === 'nw' && hitHan
     && !src.includes('width:7,height:7') && src.includes('Math.max(12,18/scale)')
     && src.includes('اسحب حواف الإطار المتقطع');
   check('dashed frame no handles', dashed, 'dashed border, no handle squares, 18px edge tolerance');
+}
+
+// Tilted box (0.2.69, Hilal: «اجعلى مربع التحديد يقبل الميلان»): realistic
+// touch sequence — draw around a tilted element, grab the round rotate
+// handle above it, swing the finger to -12 degrees, then move and resize
+// the tilted box; the mask is the tilted rectangle itself.
+{
+  const W = 1600, H = 2000, scale = 0.35, stem = 34 / scale, tol = Math.max(12, 18 / scale);
+  let b = boxFromCorners({ x: 800, y: 440 }, { x: 1350, y: 760 }, W, H);
+  const hp = rotateHandlePoint(b, stem);
+  check('rotate handle above box', Math.abs(hp.x - 1075) < 1 && hp.y < b.y - stem + 1, `handle=${hp.x.toFixed(0)},${hp.y.toFixed(0)}`);
+  check('rotate handle hit', hitRotateHandle(b, hp, Math.max(16, 20 / scale), stem)
+    && !hitRotateHandle(b, { x: hp.x + 200, y: hp.y }, Math.max(16, 20 / scale), stem), 'hit/miss');
+  // Finger swings around the centre by -12 degrees in small steps.
+  const startAngle = pointerAngle(b, hp);
+  const centre = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+  const radius = Math.hypot(hp.x - centre.x, hp.y - centre.y);
+  for (let deg = -2; deg >= -12; deg -= 2) {
+    const a = (startAngle + deg) * Math.PI / 180;
+    const finger = { x: centre.x + radius * Math.cos(a), y: centre.y + radius * Math.sin(a) };
+    b = rotateBoxTo(b, finger, startAngle, 0);
+  }
+  check('tilt to -12', Math.abs(boxAngle(b) + 12) < 0.6, `angle=${boxAngle(b).toFixed(2)}`);
+  check('snap straight', boxAngle(rotateBoxTo(b, { x: centre.x, y: centre.y - radius }, startAngle, 0)) === 0, 'within 2deg snaps to 0');
+  // Move keeps tilt and size; inside test follows the tilt.
+  const moved = moveBox(b, 40, 30, W, H);
+  check('move tilted', boxAngle(moved) === boxAngle(b) && moved.w === b.w && moved.h === b.h, 'tilt+size kept');
+  const cornerIn = fromBoxLocal(moved, { x: 6, y: 6 });
+  check('inside tilted corner', insideBox(moved, cornerIn) && !insideBox(moved, { x: moved.x + 2, y: moved.y + 2 }),
+    'tilted corner inside, straight corner outside');
+  // Resize the tilted east edge outward along its own axis.
+  const eastMid = fromBoxLocal(moved, { x: moved.w, y: moved.h / 2 });
+  check('tilted edge hit', hitHandle(moved, eastMid, tol) === 'e', `hit=${hitHandle(moved, eastMid, tol)}`);
+  const eastOut = fromBoxLocal(moved, { x: moved.w + 60, y: moved.h / 2 });
+  const grown = resizeBox(moved, 'e', eastOut, W, H);
+  check('resize tilted', Math.abs(grown.w - (moved.w + 60)) <= 1 && grown.h === moved.h && boxAngle(grown) === boxAngle(moved),
+    `w ${moved.w}->${grown.w} h=${grown.h} angle=${boxAngle(grown).toFixed(1)}`);
+  // Mask is the tilted rectangle: area ~w*h, bounding corners unselected.
+  const mask = boxToMask(moved, W, H);
+  let n = 0; for (const v of mask) if (v) n++;
+  const area = moved.w * moved.h;
+  check('tilted mask area', Math.abs(n - area) / area < 0.02, `mask=${n} rect=${area}`);
+  check('tilted mask corners empty', mask[moved.y * W + moved.x] === 0
+    && mask[Math.round(cornerIn.y) * W + Math.round(cornerIn.x)] === 1, 'straight corner empty, tilted corner filled');
+  // Wiring: rotate handle drawn and dragged in the editor, both modes.
+  const src = readFileSync(new URL('../src/editor/RetouchEditor.jsx', import.meta.url), 'utf8');
+  check('rotate wired', src.includes('hitRotateHandle') && src.includes("type:'rotate'")
+    && src.includes('rotate(${boxAngle(box)}deg)') && src.includes('المقبض الدائري'), 'handle + drag + overlay + hint');
 }
 
 if (failed) { console.error(`test-retouch-box: ${failed} failing case(s)`); process.exit(1); }
