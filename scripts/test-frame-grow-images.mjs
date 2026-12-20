@@ -289,6 +289,8 @@ assert.match(app, /canvasWidth=\{canvasWidth\}/, 'grown width reaches the editor
 assert.match(app, /viewBox="0 0 '\+canvasWidth\+' '/, 'SVG export width includes grown frame');
 assert.match(app, /svgHeight=physical\?esc\(effectiveHeightCm\)\+'cm'/,
   'SVG export height includes grown frame');
-assert.match(app, /planPrintPdf\(\{widthCm:effectiveWidthCm,heightCm:effectiveHeightCm/,
-  'PDF print size includes grown frame');
+assert.match(app, /planPrintPdf\(\{widthCm:Number\(print\.width\),heightCm:Number\(print\.height\)/,
+  'PDF page is the chosen print size; frame growth must not leak in (0.2.57)');
+assert.doesNotMatch(app, /planPrintPdf\(\{widthCm:effectiveWidthCm/,
+  'grown-frame size must not drive the PDF plan');
 console.log('test-frame-grow-images: golden frame grows vertically and horizontally, second image added/dragged in side area, remains at 100%, export matches, both orientations');

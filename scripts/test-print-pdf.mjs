@@ -1,4 +1,4 @@
-// Real print PDF (0.2.56): actual chosen size + configured bleed,
+// Real print PDF (0.2.56, dimensions fixed 0.2.57): actual chosen size + configured bleed,
 // true 300 DPI for small/medium, declared memory cap with honest
 // effective DPI for large boards, saved to Downloads under the
 // project name. Dimensions, DPI and name are proven here.
@@ -29,17 +29,46 @@ const card = planPrintPdf({ widthCm: 9, heightCm: 5, bleedMm: 0 });
 assert.equal(card.effectiveDpi, 300);
 assert.deepEqual(card.trimBox, card.mediaBox);
 
-// Hilal's 300x100 cm sign with 10mm bleed: page size stays actual,
-// pixels respect the memory cap, effective DPI is honestly below 300.
+// Hilal's exact field case (0.2.56 screenshots): signs, Flex,
+// 100x300 cm VERTICAL, 300 DPI, 10mm bleed. The modal showed
+// 11185x1788 px at 23 DPI because editor frame growth leaked into
+// the plan. The page must be the chosen size + bleed literally:
+// 102x302 cm, capped pixels in the same ratio, ~64 effective DPI.
+const signV = planPrintPdf({ widthCm: 100, heightCm: 300, bleedMm: 10 });
+assert.equal(signV.trimWidthCm, 100);
+assert.equal(signV.trimHeightCm, 300);
+assert.ok(near(signV.pageWidthCm, 102, 0.001) && near(signV.pageHeightCm, 302, 0.001),
+  `vertical page ${signV.pageWidthCm}x${signV.pageHeightCm} cm`);
+assert.equal(signV.pixelWidth, 2600, `vertical pixel width ${signV.pixelWidth}`);
+assert.equal(signV.pixelHeight, 7692, `vertical pixel height ${signV.pixelHeight}`);
+assert.ok(near(signV.pixelHeight / signV.pixelWidth, 302 / 102, 0.005),
+  'vertical pixel ratio matches 102x302 page ratio');
+assert.equal(signV.effectiveDpi, 64, `vertical dpi ${signV.effectiveDpi}`);
+assert.equal(signV.capped, true);
+assert.ok(signV.pixelWidth * signV.pixelHeight <= PRINT_MAX_PIXELS);
+assert.ok(near(signV.mediaBox[2], cmToPoints(102), 0.01));
+assert.ok(near(signV.mediaBox[3], cmToPoints(302), 0.01));
+assert.ok(near(signV.trimBox[2] - signV.trimBox[0], cmToPoints(100), 0.01));
+assert.ok(near(signV.trimBox[3] - signV.trimBox[1], cmToPoints(300), 0.01));
+
+// The same sign HORIZONTAL, 300x100 cm, 10mm bleed: exact transpose.
 const sign = planPrintPdf({ widthCm: 300, heightCm: 100, bleedMm: 10 });
+assert.equal(sign.trimWidthCm, 300);
+assert.equal(sign.trimHeightCm, 100);
 assert.ok(near(sign.pageWidthCm, 302, 0.001) && near(sign.pageHeightCm, 102, 0.001));
+assert.equal(sign.pixelWidth, 7692, `horizontal pixel width ${sign.pixelWidth}`);
+assert.equal(sign.pixelHeight, 2600, `horizontal pixel height ${sign.pixelHeight}`);
+assert.ok(near(sign.pixelWidth / sign.pixelHeight, 302 / 102, 0.005),
+  'horizontal pixel ratio matches 302x102 page ratio');
+assert.equal(sign.effectiveDpi, 64, `horizontal dpi ${sign.effectiveDpi}`);
 assert.equal(sign.capped, true);
 assert.ok(sign.pixelWidth * sign.pixelHeight <= PRINT_MAX_PIXELS,
   `sign pixels ${sign.pixelWidth}x${sign.pixelHeight} over cap`);
-assert.ok(sign.effectiveDpi < 300 && sign.effectiveDpi >= 50, `sign dpi ${sign.effectiveDpi}`);
 // Effective DPI never overstates the written pixels.
 assert.ok(sign.pixelWidth / (sign.pageWidthCm / 2.54) >= sign.effectiveDpi);
 assert.ok(sign.pixelHeight / (sign.pageHeightCm / 2.54) >= sign.effectiveDpi);
+assert.ok(signV.pixelWidth / (signV.pageWidthCm / 2.54) >= signV.effectiveDpi);
+assert.ok(signV.pixelHeight / (signV.pageHeightCm / 2.54) >= signV.effectiveDpi);
 
 // Invalid sizes are refused, not guessed.
 assert.equal(planPrintPdf({ widthCm: 0, heightCm: 10 }), null);
@@ -90,11 +119,14 @@ assert.ok(Buffer.from(pluginCall.base64, 'base64').subarray(0, 4).toString() ===
 // App wiring: preflight announces actual size/DPI before export, the
 // PDF button saves a file (no print window), spec shows actuals.
 const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
-assert.ok(app.includes('planPrintPdf({widthCm:effectiveWidthCm'));
+assert.ok(app.includes('planPrintPdf({widthCm:Number(print.width),heightCm:Number(print.height)'),
+  'PDF plan uses the chosen print size literally');
+assert.ok(!app.includes('planPrintPdf({widthCm:effectiveWidthCm'),
+  'editor frame growth must not leak into the PDF plan');
 assert.ok(app.includes('printPlan.effectiveDpi') && app.includes('printPlan.capped'));
 assert.ok(app.includes('buildPrintPdf({jpegBytes'));
 assert.ok(app.includes('printPdfFileName(projectName,boardOrientation(print))'));
 assert.ok(!app.includes('win.print()'), 'no browser print window for the PDF');
 assert.ok(app.includes('دقة PDF الفعلية') && app.includes('بكسل PDF الفعلي'));
 
-console.log(`print pdf ok: A4 ${a4.pixelWidth}x${a4.pixelHeight}@${a4.effectiveDpi}dpi, sign capped ${sign.pixelWidth}x${sign.pixelHeight}@${sign.effectiveDpi}dpi`);
+console.log(`print pdf ok: A4 ${a4.pixelWidth}x${a4.pixelHeight}@${a4.effectiveDpi}dpi, Hilal vertical 100x300+10mm ${signV.pixelWidth}x${signV.pixelHeight}@${signV.effectiveDpi}dpi, horizontal 300x100+10mm ${sign.pixelWidth}x${sign.pixelHeight}@${sign.effectiveDpi}dpi`);
