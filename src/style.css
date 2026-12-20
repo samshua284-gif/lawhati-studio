@@ -70,3 +70,7 @@ html[dir="ltr"] .divider-v{border-left:0;border-right:1px solid #3a342c}
  .topbar .primary{order:4;flex:1 1 auto;min-width:0;padding:9px 12px;font-size:13px;white-space:nowrap}
  .save-state{display:none}
 }
+/* 0.2.65: transparent images show checkerboard squares in retouch/preview, never a white rectangle */
+.retouch-stage{background:repeating-conic-gradient(#3a3a3a 0% 25%,#2a2a2a 0% 50%) 50%/16px 16px}
+.retouch-compare img{background:repeating-conic-gradient(#3a3a3a 0% 25%,#2a2a2a 0% 50%) 50%/16px 16px}
+.enhanced-image-pan img{background:repeating-conic-gradient(#3a3a3a 0% 25%,#2a2a2a 0% 50%) 50%/16px 16px}

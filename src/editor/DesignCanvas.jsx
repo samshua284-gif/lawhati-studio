@@ -22,6 +22,20 @@ function contentRegion(image) {
   }catch{return whole;}
 }
 
+// Transparency checkerboard (0.2.65): a transparent logo in the
+// editor shows these squares through its clear areas instead of a
+// white rectangle. Editor-only: PNG export hides nodes with this
+// class, and print rendering never includes it.
+let checkerPattern=null;
+function transparencyChecker(){
+  if(checkerPattern)return checkerPattern;
+  try{
+    const c=document.createElement('canvas');c.width=32;c.height=32;
+    const ctx=c.getContext('2d');ctx.fillStyle='#3a3a3a';ctx.fillRect(0,0,32,32);
+    ctx.fillStyle='#2a2a2a';ctx.fillRect(0,0,16,16);ctx.fillRect(16,16,16,16);
+    checkerPattern=c;return c;
+  }catch{return null;}
+}
 function useImage(src) {
   const [loaded,setLoaded]=useState({src:null,image:null});
   useEffect(()=>{
@@ -148,7 +162,8 @@ function Picture({item,selected,onPick,onPatch,canvasHeight=300,baseCanvasHeight
   // away from its handles (Hilal's screenshot).
   const handlers={onClick:onPick,onTap:onPick,onTouchStart:startTouchDrag,onMouseDown:startTouchDrag};
   if(!image)return null;
-  return <KImage id={item.id} image={image} x={pos.x+pos.width/2} y={pos.y+pos.height/2} offsetX={pos.width/2} offsetY={pos.height/2} width={pos.width} height={pos.height} cropX={crop?crop.cropX:undefined} cropY={crop?crop.cropY:undefined} cropWidth={crop?crop.cropWidth:undefined} cropHeight={crop?crop.cropHeight:undefined} opacity={item.opacity??1} stroke={item.stroke||undefined} strokeWidth={item.strokeWidth||0} shadowColor={item.shadowColor||'#000000'} shadowBlur={item.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((item.shadowBlur||0)/2)} shadowEnabled={(item.shadowBlur||0)>0} rotation={item.rotation||0} locked={!!item.locked} draggable={false} {...handlers}/>;
+  const checkerPatternImage=/^data:image\/png/i.test(item.src||'')?transparencyChecker():null;
+  return <>{checkerPatternImage&&<Rect name="lawhati-transparency-checker" x={pos.x+pos.width/2} y={pos.y+pos.height/2} offsetX={pos.width/2} offsetY={pos.height/2} width={pos.width} height={pos.height} rotation={item.rotation||0} fillPatternImage={checkerPatternImage} listening={false}/>}<KImage id={item.id} image={image} x={pos.x+pos.width/2} y={pos.y+pos.height/2} offsetX={pos.width/2} offsetY={pos.height/2} width={pos.width} height={pos.height} cropX={crop?crop.cropX:undefined} cropY={crop?crop.cropY:undefined} cropWidth={crop?crop.cropWidth:undefined} cropHeight={crop?crop.cropHeight:undefined} opacity={item.opacity??1} stroke={item.stroke||undefined} strokeWidth={item.strokeWidth||0} shadowColor={item.shadowColor||'#000000'} shadowBlur={item.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((item.shadowBlur||0)/2)} shadowEnabled={(item.shadowBlur||0)>0} rotation={item.rotation||0} locked={!!item.locked} draggable={false} {...handlers}/></>;
 }
 export default function DesignCanvas({items,onCommit,selected,setSelected,background='#171411',canvasHeight=300,baseCanvasHeight,canvasWidth,frameGrow,onFrameGrow}) {
  const stageRef=useRef(null),trRef=useRef(null),wrapRef=useRef(null),panRef=useRef(null),expandRef=useRef(null),[frame,setFrame]=useState({w:900,h:520}),[localGrow,setLocalGrow]=useState(1),[localGrowW,setLocalGrowW]=useState(900),[mode,setMode]=useState('move');

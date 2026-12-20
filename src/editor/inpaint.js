@@ -1,4 +1,21 @@
 import {tr} from '../i18n.js';
+
+// Selection-size ceiling (0.2.65, Hilal: «إصلاح مشكله التحديد
+// بالاحمر» — a box around the star of his enhanced 2000x2000
+// transparent logo was refused as «مساحة التحديد كبيرة» although
+// the box was exactly the element's size). The old ceiling was a
+// flat 40,000 pixels (a 200x200 box) however large the image.
+// The ceiling now scales with the image: 15% of its pixels for
+// blemish removal, 30% for whole-element removal («إزالة عنصر»),
+// bounded so a weak phone still finishes: the solve is async,
+// chunked, and pyramid-reduced on huge boxes.
+export function maxSelectionFor(width, height, element = false) {
+  const pixels = Math.max(1, width * height);
+  return element
+    ? Math.max(12000, Math.min(1200000, Math.floor(pixels * 0.30)))
+    : Math.max(12000, Math.min(600000, Math.floor(pixels * 0.15)));
+}
+
 // Blemish removal by harmonic (Laplace) inpainting.
 //
 // Why the old layer-diffusion left a faint dark shadow / patch beside the
@@ -763,7 +780,7 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   }
   const selected = selectedIndices.length;
   if (!selected) return makeImageData(output, width, height);
-  const maxSelection = Math.max(12000, Math.min(40000, Math.floor(width * height * 0.01)));
+  const maxSelection = maxSelectionFor(width, height, !!opts.element);
   if (selected > maxSelection) throw new Error(tr("مساحة التحديد كبيرة لهذه الصورة. قلّل حجم الفرشاة أو قسّم المنطقة إلى أجزاء أصغر."));
   yield 0.02;
 
@@ -787,6 +804,24 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
     minY = ext.minY; maxY = ext.maxY; bw = maxX - minX + 1; bh = maxY - minY + 1;
   }
 
+  // Element removal on a transparent background (Hilal's star in a
+  // transparent logo): harmonic alpha interpolation from the opaque
+  // crescent on one side left the cleared place half-opaque
+  // (measured centre alpha 139). When most of the ring around the
+  // box is transparent, the cleared place is transparency itself.
+  let elementTransparent = false;
+  if (opts.element) {
+    let ringTotal = 0, ringClear = 0;
+    const band = 8;
+    for (let y = Math.max(0, minY - band); y <= Math.min(height - 1, maxY + band); y++)
+      for (let x = Math.max(0, minX - band); x <= Math.min(width - 1, maxX + band); x++) {
+        if (x >= minX && x <= maxX && y >= minY && y <= maxY) continue;
+        ringTotal++;
+        if (source[(y * width + x) * 4 + 3] < 10) ringClear++;
+      }
+    elementTransparent = ringTotal > 0 && ringClear / ringTotal > 0.5;
+  }
+
   // Structured large selection (shadow bands / texture crossing the mask):
   // exemplar patch fill instead of the harmonic average that left Hilal's
   // white smear. Small or smooth selections (faces, skin) keep harmonic.
@@ -797,7 +832,7 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   // texture was cleanest. Other structured shapes keep patch fill, now
   // Poisson-blended so its edges cannot show either.
   const narrowLong = Math.max(bw, bh) / Math.max(1, Math.min(bw, bh)) >= 1.8;
-  if (((Math.max(bw, bh) >= 48 && Math.min(bw, bh) >= 32) || opts.forcePatch) && selected <= 40000 && opts.patch !== false) {
+  if (!opts.element && ((Math.max(bw, bh) >= 48 && Math.min(bw, bh) >= 32) || opts.forcePatch) && selected <= 40000 && opts.patch !== false) {
     let sum = 0, sumSq = 0, ringCount = 0;
     const ringPad = Math.max(10, Math.min(40, Math.round(Math.min(bw, bh) / 4)));
     const rx0 = Math.max(0, minX - ringPad), rx1 = Math.min(width - 1, maxX + ringPad);
@@ -954,7 +989,15 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
     }
     if ((y & 31) === 31) yield 0.92 + 0.08 * (y / Math.max(1, maxY - minY));
   }
-  if (!structured) {
+  if (elementTransparent) {
+    for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
+      const gi = y * width + x;
+      if (!repair[gi]) continue;
+      const gk = gi * 4;
+      output[gk] = output[gk + 1] = output[gk + 2] = output[gk + 3] = 0;
+    }
+  }
+  if (!structured && !opts.element) {
     // Strong-detail enhancement (0.2.29, Hilal: «عند ازالة العيب في تحسين
     // تفاصيل أقوى يترك بقعه بيضاء في مكان الازاله ، واقعي متوازن ناجح»):
     // the strong look keeps full model texture + tone/sharpen, so the smooth
