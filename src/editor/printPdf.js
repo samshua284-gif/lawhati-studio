@@ -37,6 +37,30 @@ export function planPrintStrips(plan, maxStripPixels = PRINT_STRIP_MAX_PIXELS) {
   return strips;
 }
 
+
+// 0.2.60, Hilal's choice: «المقاس يتبع نسبة المحرر تلقائيًا».
+// The print trim size follows the CURRENT editor frame ratio
+// (including its grown workspace, canvasWidth x canvasHeight),
+// so the design is never stretched in the PDF: entering the
+// width computes the height at the frame ratio and entering the
+// height computes the width. Opening the print window anchors
+// on the stored width and corrects a previous size that
+// disagreed with the frame ratio (his 100x300 cm against a
+// grown vertical frame stretched both photos lengthwise).
+export function fitPrintSizeToFrame({ widthCm, heightCm, frameWidth, frameHeight, anchor = 'width' } = {}) {
+  const ratio = Number(frameWidth) / Number(frameHeight);
+  if (!Number.isFinite(ratio) || ratio <= 0) return null;
+  const round2 = v => Math.round(v * 100) / 100;
+  if (anchor === 'height') {
+    const h = Number(heightCm);
+    if (!Number.isFinite(h) || h <= 0) return null;
+    return { widthCm: round2(h * ratio), heightCm: round2(h), ratio };
+  }
+  const w = Number(widthCm);
+  if (!Number.isFinite(w) || w <= 0) return null;
+  return { widthCm: round2(w), heightCm: round2(w / ratio), ratio };
+}
+
 const CM_PER_INCH = 2.54;
 export const cmToPoints = cm => (Number(cm) / CM_PER_INCH) * 72;
 

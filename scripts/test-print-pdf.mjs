@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  planPrintPdf, buildPrintPdf, printPdfFileName, cmToPoints, planPrintStrips,
+  planPrintPdf, buildPrintPdf, printPdfFileName, cmToPoints, planPrintStrips, fitPrintSizeToFrame,
   PRINT_MAX_PIXELS, PRINT_STRIP_MAX_PIXELS, PRINT_MAX_DIMENSION,
 } from '../src/editor/printPdf.js';
 import { saveBlobToDownloads } from '../src/editor/downloadSave.js';
@@ -119,10 +119,10 @@ assert.ok(Buffer.from(pluginCall.base64, 'base64').subarray(0, 4).toString() ===
 // App wiring: preflight announces actual size/DPI before export, the
 // PDF button saves a file (no print window), spec shows actuals.
 const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
-assert.ok(app.includes('planPrintPdf({widthCm:Number(print.width),heightCm:Number(print.height)'),
-  'PDF plan uses the chosen print size literally');
+assert.ok(app.includes('planPrintPdf({widthCm:printSize.widthCm,heightCm:printSize.heightCm'),
+  'PDF plan uses the frame-fitted print size (0.2.60)');
 assert.ok(!app.includes('planPrintPdf({widthCm:effectiveWidthCm'),
-  'editor frame growth must not leak into the PDF plan');
+  'grown-frame absolute size must not drive the PDF plan');
 assert.ok(app.includes('printPlan.effectiveDpi') && app.includes('printPlan.capped'));
 assert.ok(app.includes('buildPrintPdfParts({strips'), 'PDF built from rendered strips as Blob parts, no full-size copy');
 assert.ok(app.includes('planPrintStrips(plan)'), 'export renders strip by strip');
@@ -185,5 +185,43 @@ assert.ok(stripText.slice(stripXrefAt).startsWith('xref'));
 for (const m of stripText.matchAll(/^(\d{10}) 00000 n $/gm)) {
   assert.ok(/^\d+ 0 obj/.test(stripText.slice(Number(m[1]), Number(m[1]) + 12)));
 }
+
+// 0.2.60, Hilal's choice «المقاس يتبع نسبة المحرر تلقائيًا»:
+// his grown vertical editor frame (canvas 1800x3600, ratio 1:2)
+// against the previous stored 100x300 cm stretched both photos
+// lengthwise in the PDF. Opening the print window anchors on
+// the width and corrects the height to the frame ratio.
+const grown = fitPrintSizeToFrame({ widthCm: 100, heightCm: 300, frameWidth: 1800, frameHeight: 3600 });
+assert.deepEqual([grown.widthCm, grown.heightCm], [100, 200], 'opening corrects 100x300 to the frame ratio');
+assert.ok(near(grown.widthCm / grown.heightCm, 1800 / 3600, 0.001));
+// Entering the width computes the height; entering the height
+// computes the width, both at the same frame ratio.
+assert.deepEqual(
+  (() => { const f = fitPrintSizeToFrame({ widthCm: 50, frameWidth: 1800, frameHeight: 3600 }); return [f.widthCm, f.heightCm]; })(),
+  [50, 100]);
+assert.deepEqual(
+  (() => { const f = fitPrintSizeToFrame({ heightCm: 300, frameWidth: 1800, frameHeight: 3600, anchor: 'height' }); return [f.widthCm, f.heightCm]; })(),
+  [150, 300]);
+// A horizontal grown frame fits the other way; invalid input refused.
+assert.deepEqual(
+  (() => { const f = fitPrintSizeToFrame({ widthCm: 300, heightCm: 100, frameWidth: 3600, frameHeight: 1800 }); return [f.widthCm, f.heightCm]; })(),
+  [300, 150]);
+assert.equal(fitPrintSizeToFrame({ widthCm: 0, frameWidth: 1800, frameHeight: 3600 }), null);
+assert.equal(fitPrintSizeToFrame({ widthCm: 100, frameWidth: 0, frameHeight: 3600 }), null);
+// The fitted trim ratio equals the frame ratio, so the rendered
+// canvas maps onto the page with no stretch on either axis.
+const fittedPlan = planPrintPdf({ widthCm: grown.widthCm, heightCm: grown.heightCm, bleedMm: 10 });
+assert.ok(near(fittedPlan.trimWidthCm / fittedPlan.trimHeightCm, 1800 / 3600, 0.001),
+  'trim ratio equals editor frame ratio');
+// App wiring: every print-window opener corrects the stored size,
+// width/height inputs compute each other, the PDF box shows the
+// fitted size and the explanation is present for translation.
+assert.ok(app.includes('const openPrintModal=()=>{const fitted=fitPrintSizeToFrame({widthCm:Number(print.printSizeW)||Number(print.width),frameWidth:canvasWidth,frameHeight:canvasHeight})'),
+  'opening the print window corrects a mismatched stored size');
+assert.equal((app.match(/onClick=\{openPrintModal\}/g) || []).length, 4, 'all print openers correct the size');
+assert.ok(app.includes('onChange={e=>editPrintWidth(e.target.value)}'), 'width input computes height');
+assert.ok(app.includes('onChange={e=>editPrintHeight(e.target.value)}'), 'height input computes width');
+assert.ok(app.includes('المقاس يتبع نسبة إطار المحرر الحالي تلقائيًا'), 'explanation text present');
+assert.ok(app.includes('fmtCm(printPlan.trimWidthCm)'), 'PDF box shows the fitted size');
 
 console.log(`print pdf ok: A4 ${a4.pixelWidth}x${a4.pixelHeight}@${a4.effectiveDpi}dpi, Hilal vertical 100x300+10mm ${signV.pixelWidth}x${signV.pixelHeight}@${signV.effectiveDpi}dpi, horizontal 300x100+10mm ${sign.pixelWidth}x${sign.pixelHeight}@${sign.effectiveDpi}dpi, vertical rendered in ${stripsV.length} strips of at most ${PRINT_STRIP_MAX_PIXELS} px`);

@@ -158,6 +158,7 @@ export const STRINGS={
  "لا توجد عناصر مرصودة ضمن نطاق الحواف المحسوب. تحقق من الخلفية والامتداد المطلوب يدوياً؛ هذه النتيجة لا تثبت اكتمال الـ Bleed.": "No elements were detected within the calculated edge range. Check the background and required extension manually; this result does not prove the Bleed is complete.",
  ": قريب من حافة التصميم؛ اترك مسافة أمان قبل القص أو التركيب.": ": close to the design edge; leave a safe margin before cutting or installation.",
  "فحص ما قبل الطباعة": "Prepress Check",
+ "المقاس يتبع نسبة إطار المحرر الحالي تلقائيًا: إدخال العرض يحسب الارتفاع بنفس النسبة وإدخال الارتفاع يحسب العرض، فلا يُمدّ التصميم في PDF.": "The size follows the current editor frame ratio automatically: entering the width computes the height at the same ratio and entering the height computes the width, so the design is never stretched in the PDF.",
  "إعدادات الإنتاج": "Production Settings",
  "الخامة": "Material",
  "التشطيب": "Finish",
