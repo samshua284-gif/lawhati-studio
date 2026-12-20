@@ -112,7 +112,7 @@ assert.match(app, /target\.closest\?\.\('input,textarea,select,\[contenteditable
   assert.ok(ordered.indexOf(brand) > ordered.indexOf(photo), 'shop name drawn above photo');
   assert.ok(ordered.indexOf(sub) > ordered.indexOf(photo), 'activity text drawn above photo');
 }
-assert.match(canvas, /orderFrameFillBehind\(items,canvasHeight\)\.filter/, 'editor renders texts above images');
+assert.match(canvas, /orderFrameFillBehind\(items,effH\)\.filter/, 'editor renders texts above images');
 assert.match(app, /const body=orderFrameFillBehind\(items,canvasHeight\)/, 'export prints texts above images');
 
 console.log('delete element tests passed');

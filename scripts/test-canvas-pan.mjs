@@ -176,17 +176,17 @@ assert.deepEqual(clampImageItem({ type: 'text', x: 0, y: 9999 }, 300).y, 9999, '
 // --- Wiring: modes separated, clip, frame on top ---
 assert.match(canvas, /تحريك العرض/, 'view-pan mode button labelled');
 assert.match(canvas, /تحريك العنصر/, 'element-move mode button labelled');
-assert.match(canvas, /useEffect\(\(\)=>\{setMode\(zoom>1\?'pan':'move'\);\},\[zoom\]\);/, 'zooming in switches to view-pan, 100% back to element-move');
+assert.match(canvas, /useEffect\(\(\)=>\{setMode\(\(onFrameGrow\?\(Number\(frameGrow\)\|\|1\):localGrow\)>1\?'pan':'move'\);\},\[frameGrow,localGrow\]\);/, 'growing frame switches to view-pan, 100% back to element-move (0.2.46)');
 assert.match(canvas, /canDrag=\{!panMode\}/, 'elements draggable in element-move mode, incl. while zoomed (0.2.29)');
 assert.match(canvas, /const panMode=zoom>1&&mode==='pan';/, '0.2.29: pan only when view-pan chosen; element-move available after zoom');
 assert.match(canvas, /modeBtn\('move','تحريك العنصر',false\)/, 'element-move button never disabled (0.2.29)');
 assert.match(canvas, /modeBtn\('pan','تحريك العرض',zoom<=1\)/, 'view-pan button stays for revealing the board while zoomed');
 assert.match(canvas, /draggable=\{!panMode&&!it\.locked\}/, 'text not draggable in pan mode');
 assert.match(canvas, /const node=panMode\?null:stage\.findOne/, 'transformer hidden in pan mode, attached to photo proxy box (0.2.31)');
-assert.match(canvas, /clipX=\{FRAME_INSET\} clipY=\{FRAME_INSET\} clipWidth=\{900-2\*FRAME_INSET\} clipHeight=\{canvasHeight-2\*FRAME_INSET\}/, 'items clipped at gold editor frame (0.2.33)');
+assert.match(canvas, /clipX=\{FRAME_INSET\} clipY=\{FRAME_INSET\} clipWidth=\{900-2\*FRAME_INSET\} clipHeight=\{effH-2\*FRAME_INSET\}/, 'items clipped at gold editor frame (0.2.33)');
 assert.ok(canvas.indexOf('clipWidth={900-2*FRAME_INSET}') < canvas.indexOf('stroke="#e9b94f" strokeWidth={5}'), 'gold frame drawn after (above) items, never hidden behind image');
 assert.match(canvas, /dragImageBody\(start,point\(ev\),orig/, 'image body drag bounded inside frame (0.2.37)');
-assert.match(canvas, /boundBoxFunc=\{\(oldBox,newBox\)=>boundTransformBox\(oldBox,newBox,scale,canvasHeight,selectedAspect,expandCtx\)\}/, 'transformer box is visible part, expansion clipped at frame edges');
+assert.match(canvas, /boundBoxFunc=\{\(oldBox,newBox\)=>boundTransformBox\(oldBox,newBox,scale,effH,selectedAspect,expandCtx\)\}/, 'transformer box is visible part, expansion clipped at frame edges');
 assert.match(app, /setItems\(clampImages\(next,h\)\)/, 'every commit clamps stored image positions');
 assert.match(app, /setItems\(clampImages\(next\)\)/, 'property updates clamp stored image positions');
 
@@ -303,7 +303,7 @@ assert.match(app, /useEffect\(\(\)=>\{setItems\(cur=>\{const next=clampImages\(c
 // Wiring: editor draws the contained photo only (no fill rect),
 // export meets without slice or background rectangle, deliberate
 // move/resize releases frame-contain.
-assert.match(canvas, /containRectInFrame\(region\.width,region\.height,900,canvasHeight,PHOTO_INSET\)/,
+assert.match(canvas, /containRectInFrame\(region\.width,region\.height,900,baseCanvasHeight\|\|canvasHeight,PHOTO_INSET\)/,
   'editor contains photo at its own shape');
 assert.doesNotMatch(canvas, /fill=\{analysis\.bg/, 'editor spreads no background colour');
 assert.doesNotMatch(app, /xMidYMid slice/, 'export never slice-crops the photo');
@@ -362,7 +362,7 @@ assert.match(canvas, /touchAction:'none'/,
     'shape/text resize stays free');
 }
 assert.match(canvas, /keepRatio=\{false\}/, 'proxy keepRatio off: aspect locked in expandImageGeometry (0.2.33 anchor insets)');
-assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,canvasHeight,selectedAspect,expandCtx\)/,
+assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,effH,selectedAspect,expandCtx\)/,
   'every handle aspect-locked for images');
 
 // --- 0.2.21 contained photo slides along the long axis ---

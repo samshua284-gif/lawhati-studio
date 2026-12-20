@@ -28,3 +28,15 @@ export function editorFrameHeight(boardDisplayHeight, zoom) {
   const z = Math.max(1, Number(zoom) || 1);
   return Math.round(h * z);
 }
+
+// 0.2.46, Hilal: «أنا أريد إطار الصورة يكبر» and «لا أستطيع وضع
+// صور في الإطار المتقطع» — the view percentage's work moves to
+// the photo frame itself: the golden frame (the board) grows by
+// the percentage and the extra area inside it is real workspace
+// for more images, kept at 100% and in export/print. The first
+// photo keeps its size; only its handles change it.
+export function grownCanvasHeight(baseCanvasHeight, frameGrow) {
+  const h = Math.max(1, Number(baseCanvasHeight) || 1);
+  const g = Math.min(4, Math.max(1, Number(frameGrow) || 1));
+  return Math.round(h * g);
+}
