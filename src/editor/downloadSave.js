@@ -8,11 +8,14 @@ import {tr} from '../i18n.js';
 // On the web the ordinary anchor download is correct and stays.
 export async function blobToBase64(blob) {
   const bytes = new Uint8Array(await blob.arrayBuffer());
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  // Encode in 3-byte-aligned chunks so no single giant binary
+  // string is built beside the base64 result on a weak phone.
+  const parts = [];
+  const CHUNK = 0x8000 - (0x8000 % 3);
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    parts.push(btoa(String.fromCharCode(...bytes.subarray(i, i + CHUNK))));
   }
-  return btoa(binary);
+  return parts.join('');
 }
 
 export async function saveBlobToDownloads({ blob, name, isNative, plugin, fallbackDownload }) {

@@ -11,7 +11,31 @@ export const PRINT_TARGET_DPI = 300;
 // 300x100 cm sign would need 125 MP at 300 DPI, which would kill a
 // weak phone, so it is capped and the lower DPI is announced.
 export const PRINT_MAX_PIXELS = 20_000_000;
-export const PRINT_MAX_DIMENSION = 12000;
+// 8192 is the common WebView/GPU texture dimension ceiling; a
+// wider canvas can silently fail to rasterise on a weak phone.
+export const PRINT_MAX_DIMENSION = 8192;
+// One canvas of 2600x7692 (Hilal's 100x300 cm sign) is 20 MP =
+// 80 MB of RGBA and over the ~16.7 MP canvas-area limit of many
+// Android WebViews, so drawImage/toBlob failed on his phone
+// (0.2.57 field report). The page is therefore rendered in
+// horizontal strips of at most 2 MP each (8 MB RGBA) and the
+// strips are stacked as image XObjects in the PDF: the total
+// pixels and the announced effective DPI stay exactly as planned,
+// only the peak canvas memory drops by an order of magnitude.
+export const PRINT_STRIP_MAX_PIXELS = 2_000_000;
+
+export function planPrintStrips(plan, maxStripPixels = PRINT_STRIP_MAX_PIXELS) {
+  if (!plan) return [];
+  const { pixelWidth, pixelHeight } = plan;
+  const maxStripHeight = Math.max(1, Math.floor(maxStripPixels / pixelWidth));
+  const count = Math.max(1, Math.ceil(pixelHeight / maxStripHeight));
+  const stripHeight = Math.ceil(pixelHeight / count);
+  const strips = [];
+  for (let y = 0; y < pixelHeight; y += stripHeight) {
+    strips.push({ y, height: Math.min(stripHeight, pixelHeight - y) });
+  }
+  return strips;
+}
 
 const CM_PER_INCH = 2.54;
 export const cmToPoints = cm => (Number(cm) / CM_PER_INCH) * 72;
@@ -86,14 +110,26 @@ function utf16Hex(text) {
 }
 
 // Minimal, dependency-free PDF 1.4 writer: one page at the actual
-// physical size, the rendered design as a JPEG image covering the
-// bleed page, TrimBox/BleedBox set for the print shop, and crop
-// marks in the bleed area when bleed is on.
-export function buildPrintPdf({ jpegBytes, plan, title = '' } = {}) {
-  if (!plan || !jpegBytes?.length) throw new Error('print pdf needs a plan and image bytes');
+// physical size, the rendered design as JPEG image strips stacked
+// to cover the bleed page exactly, TrimBox/BleedBox set for the
+// print shop, and crop marks in the bleed area when bleed is on.
+// strips: [{ jpegBytes, y, height }] in page pixels from the top,
+// as planned by planPrintStrips. A single jpegBytes is one strip.
+export function buildPrintPdf({ jpegBytes, strips, plan, title = '' } = {}) {
+  const parts = strips?.length ? strips
+    : (jpegBytes?.length ? [{ jpegBytes, y: 0, height: plan?.pixelHeight }] : null);
+  if (!plan || !parts?.length || parts.some(s => !s.jpegBytes?.length)) {
+    throw new Error('print pdf needs a plan and image bytes');
+  }
   const { mediaBox, bleedBox, trimBox, pixelWidth, pixelHeight } = plan;
   const pageW = mediaBox[2], pageH = mediaBox[3];
-  let content = 'q ' + fmt(pageW) + ' 0 0 ' + fmt(pageH) + ' 0 0 cm /Im0 Do Q\n';
+  let content = '';
+  parts.forEach((strip, i) => {
+    // PDF origin is bottom-left; strip y is measured from the top.
+    const hPt = pageH * strip.height / pixelHeight;
+    const yPt = pageH * (1 - (strip.y + strip.height) / pixelHeight);
+    content += 'q ' + fmt(pageW) + ' 0 0 ' + fmt(hPt) + ' 0 ' + fmt(yPt) + ' cm /Im' + i + ' Do Q\n';
+  });
   if (plan.bleedMm > 0) {
     const [x0, y0, x1, y1] = trimBox;
     const gap = Math.min(4, (x0 || 4) / 3);
@@ -111,14 +147,17 @@ export function buildPrintPdf({ jpegBytes, plan, title = '' } = {}) {
   const addObject = (body, stream) => { objects.push({ body, stream }); return objects.length; };
   addObject('<< /Type /Catalog /Pages 2 0 R >>');
   addObject('<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  const xobjects = parts.map((_, i) => '/Im' + i + ' ' + (5 + i) + ' 0 R').join(' ');
   addObject('<< /Type /Page /Parent 2 0 R /MediaBox ' + box(mediaBox)
     + ' /BleedBox ' + box(bleedBox) + ' /TrimBox ' + box(trimBox)
-    + ' /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>');
+    + ' /Resources << /XObject << ' + xobjects + ' >> >> /Contents 4 0 R >>');
   addObject('<< /Length ' + enc.encode(content).length + ' >>', enc.encode(content));
-  addObject('<< /Type /XObject /Subtype /Image /Width ' + pixelWidth
-    + ' /Height ' + pixelHeight + ' /ColorSpace /DeviceRGB /BitsPerComponent 8'
-    + ' /Filter /DCTDecode /Length ' + jpegBytes.length + ' >>', jpegBytes);
-  addObject('<< /Title ' + utf16Hex(String(title || 'Lawhati print'))
+  for (const strip of parts) {
+    addObject('<< /Type /XObject /Subtype /Image /Width ' + pixelWidth
+      + ' /Height ' + strip.height + ' /ColorSpace /DeviceRGB /BitsPerComponent 8'
+      + ' /Filter /DCTDecode /Length ' + strip.jpegBytes.length + ' >>', strip.jpegBytes);
+  }
+  const infoObject = addObject('<< /Title ' + utf16Hex(String(title || 'Lawhati print'))
     + ' /Producer (Lawhati Studio) >>');
 
   const chunks = [];
@@ -141,7 +180,7 @@ export function buildPrintPdf({ jpegBytes, plan, title = '' } = {}) {
   for (let i = 1; i <= objects.length; i++) {
     xref += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
   }
-  xref += 'trailer\n<< /Size ' + (objects.length + 1) + ' /Root 1 0 R /Info 6 0 R >>\n'
+  xref += 'trailer\n<< /Size ' + (objects.length + 1) + ' /Root 1 0 R /Info ' + infoObject + ' 0 R >>\n'
     + 'startxref\n' + xrefAt + '\n%%EOF\n';
   push(enc.encode(xref));
   const out = new Uint8Array(offset);

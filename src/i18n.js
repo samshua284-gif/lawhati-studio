@@ -592,6 +592,14 @@ export const STRINGS={
  "بكسل PDF الفعلي": "Actual PDF pixels",
  "ملف PDF يُحفظ في التنزيلات بالمقاس الفعلي مع الهامش، والدقة المعروضة هي الفعلية في الملف.": "The PDF is saved to Downloads at actual size with bleed, and the resolution shown is the actual one in the file.",
  "أبعاد PDF الفعلية:": "Actual PDF dimensions:",
+ "رسم التصميم": "Rendering the design",
+ "رسم شريط ": "Rendering strip ",
+ "ترميز شريط ": "Encoding strip ",
+ "تجميع ملف PDF": "Assembling the PDF file",
+ "حفظ الملف في التنزيلات": "Saving the file to Downloads",
+ "تعذر إنشاء ملف PDF عند مرحلة ": "Could not create the PDF at the stage: ",
+ "). تصميمك ما زال محفوظاً داخل التطبيق.": "). Your design is still saved inside the app.",
+ "جارٍ تجهيز ملف PDF للطباعة بالمقاس الفعلي… ": "Preparing the print PDF at actual size… ",
 };
 const REVERSE={};
 for(const [ar,en] of Object.entries(STRINGS)) if(!(en in REVERSE)) REVERSE[en]=ar;

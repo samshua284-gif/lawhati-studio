@@ -5,8 +5,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  planPrintPdf, buildPrintPdf, printPdfFileName, cmToPoints,
-  PRINT_MAX_PIXELS,
+  planPrintPdf, buildPrintPdf, printPdfFileName, cmToPoints, planPrintStrips,
+  PRINT_MAX_PIXELS, PRINT_STRIP_MAX_PIXELS, PRINT_MAX_DIMENSION,
 } from '../src/editor/printPdf.js';
 import { saveBlobToDownloads } from '../src/editor/downloadSave.js';
 
@@ -124,9 +124,49 @@ assert.ok(app.includes('planPrintPdf({widthCm:Number(print.width),heightCm:Numbe
 assert.ok(!app.includes('planPrintPdf({widthCm:effectiveWidthCm'),
   'editor frame growth must not leak into the PDF plan');
 assert.ok(app.includes('printPlan.effectiveDpi') && app.includes('printPlan.capped'));
-assert.ok(app.includes('buildPrintPdf({jpegBytes'));
+assert.ok(app.includes('buildPrintPdf({strips'), 'PDF built from rendered strips');
+assert.ok(app.includes('planPrintStrips(plan)'), 'export renders strip by strip');
+assert.ok(!app.includes('canvas.height=plan.pixelHeight'), 'no single full-page canvas');
+assert.ok(app.includes('تعذر إنشاء ملف PDF عند مرحلة'), 'error names the failing stage');
 assert.ok(app.includes('printPdfFileName(projectName,boardOrientation(print))'));
 assert.ok(!app.includes('win.print()'), 'no browser print window for the PDF');
 assert.ok(app.includes('دقة PDF الفعلية') && app.includes('بكسل PDF الفعلي'));
 
-console.log(`print pdf ok: A4 ${a4.pixelWidth}x${a4.pixelHeight}@${a4.effectiveDpi}dpi, Hilal vertical 100x300+10mm ${signV.pixelWidth}x${signV.pixelHeight}@${signV.effectiveDpi}dpi, horizontal 300x100+10mm ${sign.pixelWidth}x${sign.pixelHeight}@${sign.effectiveDpi}dpi`);
+// 0.2.58 field failure: one 2600x7692 canvas (20 MP) failed whole
+// on Hilal's phone. Strips must cover the page exactly, each at
+// most the strip cap, keeping total pixels and announced DPI.
+const stripsV = planPrintStrips(signV);
+assert.ok(stripsV.length >= 10, `vertical strips ${stripsV.length}`);
+assert.equal(stripsV.reduce((a, s) => a + s.height, 0), signV.pixelHeight);
+let expectY = 0;
+for (const s of stripsV) {
+  assert.equal(s.y, expectY);
+  assert.ok(signV.pixelWidth * s.height <= PRINT_STRIP_MAX_PIXELS,
+    `strip ${signV.pixelWidth}x${s.height} over strip cap`);
+  expectY += s.height;
+}
+assert.ok(PRINT_MAX_DIMENSION <= 8192, 'canvas dimension within WebView ceiling');
+// A small page is a single strip.
+assert.equal(planPrintStrips(card).length, 1);
+// Strip PDF: every strip is an image XObject stacked to cover the
+// page, xref offsets valid, page size unchanged.
+const stripPdf = buildPrintPdf({
+  strips: stripsV.map(s => ({ jpegBytes: fakeJpeg, y: s.y, height: s.height })),
+  plan: signV, title: 'لافتة',
+});
+const stripText = Buffer.from(stripPdf).toString('latin1');
+assert.equal((stripText.match(/\/Subtype \/Image/g) || []).length, stripsV.length);
+for (let i = 0; i < stripsV.length; i++) {
+  assert.ok(stripText.includes(`/Im${i} ${5 + i} 0 R`), `strip ${i} in resources`);
+  assert.ok(stripText.includes(`/Height ${stripsV[i].height}`), `strip ${i} height`);
+}
+const stripMedia = /\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/.exec(stripText);
+assert.ok(near(Number(stripMedia[1]), cmToPoints(102), 0.05));
+assert.ok(near(Number(stripMedia[2]), cmToPoints(302), 0.05));
+const stripXrefAt = Number(/startxref\n(\d+)/.exec(stripText)[1]);
+assert.ok(stripText.slice(stripXrefAt).startsWith('xref'));
+for (const m of stripText.matchAll(/^(\d{10}) 00000 n $/gm)) {
+  assert.ok(/^\d+ 0 obj/.test(stripText.slice(Number(m[1]), Number(m[1]) + 12)));
+}
+
+console.log(`print pdf ok: A4 ${a4.pixelWidth}x${a4.pixelHeight}@${a4.effectiveDpi}dpi, Hilal vertical 100x300+10mm ${signV.pixelWidth}x${signV.pixelHeight}@${signV.effectiveDpi}dpi, horizontal 300x100+10mm ${sign.pixelWidth}x${sign.pixelHeight}@${sign.effectiveDpi}dpi, vertical rendered in ${stripsV.length} strips of at most ${PRINT_STRIP_MAX_PIXELS} px`);
