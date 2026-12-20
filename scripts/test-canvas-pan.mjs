@@ -105,10 +105,12 @@ for (const zoom of [1.25, 2]) {
   assert.equal(scroll.top, maxTop, `zoom ${zoom}: pan reaches the bottom edge`);
   assert.equal(scroll.top + clientH, stageH, `zoom ${zoom}: bottom of board fully visible, no gap beyond`);
   const containedItem = clampImageItem(item, 2700);
-  // 0.2.27: a full-board ordinary image is an expanded photo —
-  // kept at its size covering the board, clipped at its edges.
-  assert.deepEqual({x:containedItem.x,y:containedItem.y,width:containedItem.width,height:containedItem.height},
-    {x:0,y:0,width:900,height:2700}, `zoom ${zoom}: full-board expanded image kept covering board`);
+  // 0.2.28: a full-board ordinary image comes back wholly inside
+  // the frame (Hilal: expansion never exits the frame).
+  assert.ok(containedItem.x >= PHOTO_INSET && containedItem.y >= PHOTO_INSET
+    && containedItem.x + containedItem.width <= 900 - PHOTO_INSET + 1e-9
+    && containedItem.y + containedItem.height <= 2700 - PHOTO_INSET + 1e-9,
+    `zoom ${zoom}: full-board image fitted inside frame`);
   assert.deepEqual(clampImageItem(containedItem, 2700), containedItem, `zoom ${zoom}: image geometry unmoved inside board while panning`);
   // Over-drag further: stops exactly at the edge, board not lost.
   assert.equal(dragCanvasScroll(scroll, 0, -9999, { maxLeft: 0, maxTop, rtl: true }).top, maxTop, `zoom ${zoom}: over-drag stops at bottom edge`);
@@ -132,11 +134,11 @@ for (const zoom of [1.25, 2]) {
 // four directions at 125% and 200%: never leaves a gap, never exits.
 for (const zoom of [1.25, 2]) {
   const scale = fitCanvas(342, 456, 300).scale * zoom;
-  const down = dragBoundPosition({ x: 0, y: 99999 }, scale, 900, 1200, 300);
-  assert.equal(down.y, PHOTO_INSET * scale, `zoom ${zoom}: expanded image dragged down hard, top edge meets gold inset (no gap)`);
-  const up = dragBoundPosition({ x: 0, y: -99999 }, scale, 900, 1200, 300);
-  assert.equal(Math.round(up.y / scale), 300 - PHOTO_INSET - 1200, `zoom ${zoom}: expanded image slides up until bottom edge meets gold inset, choosing the visible part`);
-  assert.equal(down.x, 0, `zoom ${zoom}: full-width expanded image x kept covering`);
+  const fitted = clampImageItem({ type: 'image', x: 0, y: 0, width: 900, height: 1200 }, 300);
+  const down = dragBoundPosition({ x: 99999, y: 99999 }, scale, fitted.width, fitted.height, 300);
+  assert.ok(Math.abs(down.y / scale - (300 - PHOTO_INSET - fitted.height)) < 1e-9, `zoom ${zoom}: fitted image dragged down hard stops at bottom frame edge`);
+  const up = dragBoundPosition({ x: -99999, y: -99999 }, scale, fitted.width, fitted.height, 300);
+  assert.deepEqual(up, { x: PHOTO_INSET * scale, y: PHOTO_INSET * scale }, `zoom ${zoom}: fitted image stops at left/top frame edges`);
   const small = dragBoundPosition({ x: 99999, y: 99999 }, scale, 280, 180, 300);
   assert.deepEqual({ x: Math.round(small.x / scale), y: Math.round(small.y / scale) }, { x: 604, y: 104 }, `zoom ${zoom}: small image stops at right/bottom edges`);
   const smallNeg = dragBoundPosition({ x: -99999, y: -99999 }, scale, 280, 180, 300);
@@ -154,7 +156,12 @@ for (const zoom of [1.25, 2]) {
 }
 // A design saved by 0.2.12 with the image below the frame is clamped
 // back inside on every commit path.
-assert.deepEqual(clampImageItem({ type: 'image', x: 0, y: 300, width: 900, height: 1200 }, 300), { type: 'image', x: 0, y: PHOTO_INSET, width: 900, height: 1200 }, 'saved expanded image kept at size, position clamped covering (0.2.27)');
+{
+  const back = clampImageItem({ type: 'image', x: 0, y: 300, width: 900, height: 1200 }, 300);
+  assert.ok(back.x >= PHOTO_INSET && back.y >= PHOTO_INSET && back.x + back.width <= 900 - PHOTO_INSET + 1e-9
+    && back.y + back.height <= 300 - PHOTO_INSET + 1e-9 && Math.abs(back.width / back.height - 0.75) < 1e-9,
+    'saved expanded image returns wholly inside frame, aspect kept (0.2.28)');
+}
 assert.deepEqual(clampImageItem({ type: 'text', x: 0, y: 9999 }, 300).y, 9999, 'text items untouched by image clamp');
 
 // --- Wiring: modes separated, clip, frame on top ---
@@ -276,7 +283,7 @@ assert.match(app, /useEffect\(\(\)=>\{setItems\(cur=>\{const next=clampImages\(c
   assert.deepEqual(clampImageItem(logo, 300), logo, 'small logo untouched');
   const banner = { type: 'image', x: 0, y: 100, width: 900, height: 100 };
   const bannerIn = clampImageItem(banner, 300);
-  assert.ok(bannerIn.x <= PHOTO_INSET && bannerIn.x + bannerIn.width >= 900 - PHOTO_INSET - 1e-9 && bannerIn.width === 900 && Math.abs(bannerIn.width / bannerIn.height - 9) < 1e-9, 'wide-short banner kept at expanded size covering frame (0.2.27), aspect kept');
+  assert.ok(bannerIn.x >= PHOTO_INSET && bannerIn.x + bannerIn.width <= 900 - PHOTO_INSET + 1e-9 && Math.abs(bannerIn.width - (900 - 2 * PHOTO_INSET)) < 1e-9 && Math.abs(bannerIn.width / bannerIn.height - 9) < 1e-9, 'wide-short banner fitted flush inside frame (0.2.28), aspect kept');
   // All-white image left whole by the trim.
   const allWhite = new Uint8ClampedArray(40 * 40 * 4).fill(255);
   assert.deepEqual(trimWhiteMargins(allWhite, 40, 40), { x: 0, y: 0, width: 40, height: 40 },
@@ -306,16 +313,15 @@ assert.match(canvas, /touchAction:'none'/,
   const check = (box, label) => {
     assert.ok(Math.abs(box.width / box.height - aspect) < 1e-9,
       `${label}: aspect locked (${(box.width / box.height).toFixed(4)} vs ${aspect.toFixed(4)}), no stretch`);
-    // 0.2.27: expanded past the frame is allowed (clipped at the
-    // board edges); each axis is either wholly inside the gold
-    // inset or covering it with no gap.
-    const coverOrInside=(pos,size,frame)=>{const a=pos/scale,b=a+size/scale;
-      return (a>=PHOTO_INSET-1e-9&&b<=frame-PHOTO_INSET+1e-9)||(a<=PHOTO_INSET+1e-9&&b>=frame-PHOTO_INSET-1e-9);};
-    assert.ok(coverOrInside(box.x,box.width,900)&&coverOrInside(box.y,box.height,300),
-      `${label}: cover-or-inside, no gap`);
+    // 0.2.28: the box (and its handles on its edges) never exits
+    // the frame, on any intermediate step.
+    const inside=(pos,size,frame)=>{const a=pos/scale,b=a+size/scale;
+      return a>=PHOTO_INSET-1e-9&&b<=frame-PHOTO_INSET+1e-9;};
+    assert.ok(inside(box.x,box.width,900)&&inside(box.y,box.height,300),
+      `${label}: wholly inside frame`);
   };
   // Bottom handle dragged far down: height drives, width follows,
-  // expanding past the frame (0.2.27) — face never elongates.
+  // expansion stops at the frame edge (0.2.28) — face never elongates.
   check(boundTransformBox(old, { ...old, height: 900 * scale }, scale, 300, aspect), 'bottom handle down');
   // Bottom handle dragged up: shrinks proportionally.
   const shrunk = boundTransformBox(old, { ...old, height: 150 * scale }, scale, 300, aspect);
@@ -493,7 +499,7 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,canvasHeight,select
   // top handle flips the photo), keepRatio for images, default
   // anchor size/shape, no enabledAnchors restriction, and none of
   // the 0.2.23-0.2.25 custom-handle machinery remains.
-  assert.match(canvas, /<Transformer ref=\{trRef\} rotateEnabled keepRatio=\{selectedItem\?\.type==='image'\} borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill="#171411"/,
+  assert.match(canvas, /<Transformer ref=\{trRef\} rotateEnabled rotateAnchorOffset=\{rotateOffset\} keepRatio=\{selectedItem\?\.type==='image'\} borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill="#171411"/,
     'previous Transformer handles restored, rotate (long top) handle enabled');
   assert.doesNotMatch(canvas, /enabledAnchors|anchorSize=|startHandleDrag|handleDefs|hitSize|anchorVisual|liveGeom/,
     'no custom handles / enlarged hit areas / live-geom frame (0.2.23-0.2.25 removed)');
@@ -512,92 +518,116 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,canvasHeight,select
       && opened.y + opened.height <= 300 - PHOTO_INSET + 1e-9,
       `old saved contained design inside gold frame: ${JSON.stringify({x:opened.x,y:opened.y,w:opened.width,h:opened.height})}`);
     assert.ok(PHOTO_INSET > FRAME_INSET + 2.5, 'photo edge inside gold stroke inner edge');
-    // 0.2.27: an ordinary photo saved expanded past the gold frame
-    // keeps its size (clipped at the board edges), not shrunk back.
+    // 0.2.28: an ordinary photo saved expanded out of the frame
+    // (0.2.27) comes back wholly inside on open, aspect kept.
     for (const old of [
       { type: 'image', src: 'x', sourceWidth: 400, sourceHeight: 560, x: 343, y: 0, width: 214, height: 300 },
       { type: 'image', src: 'x', sourceWidth: 400, sourceHeight: 560, x: 0, y: 0, width: 900, height: 300 },
+      { type: 'image', src: 'x', sourceWidth: 400, sourceHeight: 560, x: -200, y: -400, width: 800, height: 1120 },
     ]) {
       const kept = clampImageItem(old, 300);
-      assert.equal(kept.width, old.width, 'expanded width kept on open');
-      assert.equal(kept.height, old.height, 'expanded height kept on open');
+      assert.ok(kept.x >= PHOTO_INSET && kept.y >= PHOTO_INSET
+        && kept.x + kept.width <= 900 - PHOTO_INSET + 1e-9
+        && kept.y + kept.height <= 300 - PHOTO_INSET + 1e-9,
+        'expanded saved photo returns inside frame on open');
+      assert.ok(Math.abs(kept.width / kept.height - old.width / old.height) < 1e-9,
+        'returned photo aspect kept, no stretch');
     }
   }
 }
 
 
-// --- 0.2.27 expand the photo by its handle inside the editor frame ---
-// Hilal on 0.2.26: «نفس المشكله لاتتوسع الصوره داخل إطار المحرر»
-// — his request all morning was expansion by the handles, and the
-// contain clamp (largest size inside the gold frame, enforced in
-// boundTransformBox, onTransformEnd and clampImageItem) undid
-// every outward pull. Now: previous handles as in 0.2.26, long top
-// handle flips, but an outward handle drag really expands the
-// photo at its aspect inside the board frame, excess clipped at
-// the board edges, slide chooses the visible part, shrinking
-// brings it wholly back inside, save/reopen/export keep geometry.
-// Expansion is by Hilal's hand only — no automatic cover crop, no
-// background-colour fill returns.
+// --- 0.2.28 expansion inside the editor frame only ---
+// Hilal on 0.2.27, two screenshots: «الان التوسيع يخرج الصوره من
+// الاطار من كل الاتجاهات». Expansion by the handle is inside the
+// editor frame only: the box grows at its aspect until its edges
+// meet the frame edges and stops there, never past them, in every
+// direction, on every intermediate drag step (boundTransformBox
+// is the actual boundBoxFunc the Transformer calls each step).
+// Handles ride the box edges, so they stay inside too; the long
+// top handle keeps its stem, shortened only near the frame top.
+// A design saved expanded-out by 0.2.27 returns inside on open.
 {
   const aspect = 652 / 908;
+  const inside = (b, scale, boardH) => {
+    const x = b.x / scale, y = b.y / scale, w = b.width / scale, h = b.height / scale;
+    return x >= PHOTO_INSET - 1e-9 && y >= PHOTO_INSET - 1e-9
+      && x + w <= 900 - PHOTO_INSET + 1e-9 && y + h <= boardH - PHOTO_INSET + 1e-9;
+  };
   for (const boardH of [300, 2700]) {
     const scale = boardH === 300 ? 342 / 900 : 147 / 900; // phone display
     const contained = containRectInFrame(652, 908, 900, boardH, PHOTO_INSET);
-    // Right handle pulled outward in screen steps: Konva proposes
-    // a wider box anchored at the left edge; boundTransformBox is
-    // the actual boundBoxFunc the Transformer calls each step.
-    let box = { x: contained.x * scale, y: contained.y * scale,
-      width: contained.width * scale, height: contained.height * scale, rotation: 0 };
-    const startW = contained.width;
-    for (let step = 1; step <= 10; step++) {
-      const proposed = { ...box, width: (startW + step * 60) * scale };
-      box = boundTransformBox(box, proposed, scale, boardH, aspect);
-      assert.ok(Math.abs(box.width / box.height - aspect) < 1e-9,
-        `board ${boardH} step ${step}: aspect locked while expanding, no stretch`);
+    // Start shrunk to half, centred: expansion has room to grow.
+    const start = { x: (900 - contained.width / 2) / 2, y: (boardH - contained.height / 2) / 2,
+      width: contained.width / 2, height: contained.height / 2 };
+    const drags = {
+      'right handle': (b, k) => ({ ...b, width: start.width * k * scale }),
+      'bottom handle': (b, k) => ({ ...b, height: start.height * k * scale }),
+      'corner handle': (b, k) => ({ ...b, width: start.width * k * scale, height: start.height * k * scale }),
+      'left handle': (b, k) => ({ ...b, x: (start.x + start.width - start.width * k) * scale, width: start.width * k * scale }),
+      'top handle': (b, k) => ({ ...b, y: (start.y + start.height - start.height * k) * scale, height: start.height * k * scale }),
+    };
+    for (const [label, propose] of Object.entries(drags)) {
+      let box = { x: start.x * scale, y: start.y * scale,
+        width: start.width * scale, height: start.height * scale, rotation: 0 };
+      let prevW = start.width;
+      for (let step = 1; step <= 12; step++) {
+        box = boundTransformBox(box, propose(box, 1 + step * 0.5), scale, boardH, aspect);
+        assert.ok(inside(box, scale, boardH),
+          `board ${boardH} ${label} step ${step}: photo+handles inside frame, never exit`);
+        assert.ok(Math.abs(box.width / box.height - aspect) < 1e-9,
+          `board ${boardH} ${label} step ${step}: aspect locked, no stretch`);
+        assert.ok(box.width / scale >= prevW - 1e-9,
+          `board ${boardH} ${label} step ${step}: expansion never reverses`);
+        prevW = box.width / scale;
+      }
+      // Fully expanded: flush with the frame on one axis, stopped.
+      const w = box.width / scale, h = box.height / scale;
+      assert.ok(Math.abs(w - (900 - 2 * PHOTO_INSET)) < 1e-6 || Math.abs(h - (boardH - 2 * PHOTO_INSET)) < 1e-6,
+        `board ${boardH} ${label}: expansion stops flush at frame edge (${w.toFixed(0)}x${h.toFixed(0)})`);
+      assert.ok(Math.abs(w - contained.width) < 1e-6 && Math.abs(h - contained.height) < 1e-6,
+        `board ${boardH} ${label}: largest inside-frame size is the contained size`);
+      // Commit/save/reopen keeps it inside at that size.
+      const committed = clampImageItem({ type: 'image', x: box.x / scale, y: box.y / scale, width: w, height: h }, boardH);
+      assert.ok(committed.x >= PHOTO_INSET && committed.y >= PHOTO_INSET
+        && committed.x + committed.width <= 900 - PHOTO_INSET + 1e-9
+        && committed.y + committed.height <= boardH - PHOTO_INSET + 1e-9,
+        `board ${boardH} ${label}: committed inside frame`);
+      assert.deepEqual(clampImageItem(JSON.parse(JSON.stringify(committed)), boardH), committed,
+        `board ${boardH} ${label}: geometry survives save/reopen`);
+      // Shrink back by the handle, then slide inside the frame.
+      const shrunkBox = boundTransformBox(box, { ...box, width: start.width * scale }, scale, boardH, aspect);
+      assert.ok(inside(shrunkBox, scale, boardH), `board ${boardH} ${label}: shrink stays inside`);
+      const slid = touchDragPosition({ x: 0, y: 0 }, { x: 9999, y: 9999 },
+        { x: shrunkBox.x / scale, y: shrunkBox.y / scale },
+        shrunkBox.width / scale, shrunkBox.height / scale, boardH, scale);
+      assert.ok(slid.x + shrunkBox.width / scale <= 900 - PHOTO_INSET + 1e-9
+        && slid.y + shrunkBox.height / scale <= boardH - PHOTO_INSET + 1e-9,
+        `board ${boardH} ${label}: slide stops at frame edges`);
     }
-    const expanded = { type: 'image', x: box.x / scale, y: box.y / scale,
-      width: box.width / scale, height: box.height / scale };
-    assert.ok(expanded.width > startW + 500,
-      `board ${boardH}: handle really expanded photo ${startW.toFixed(0)} -> ${expanded.width.toFixed(0)}`);
-    assert.ok(expanded.width > 900 - 2 * PHOTO_INSET || expanded.height > boardH - 2 * PHOTO_INSET,
-      `board ${boardH}: expanded past the gold frame, excess clipped at board edges`);
-    // Commit/save/reopen (clampImageItem on every path) keeps size.
-    const committed = clampImageItem(expanded, boardH);
-    assert.deepEqual({ w: committed.width, h: committed.height },
-      { w: expanded.width, h: expanded.height },
-      `board ${boardH}: commit does not shrink the expansion back`);
-    const reopened = clampImageItem(JSON.parse(JSON.stringify(committed)), boardH);
-    assert.deepEqual(reopened, committed, `board ${boardH}: expanded geometry survives save/reopen`);
-    // Slide the expanded photo by touch to choose the visible
-    // part: down/right hard stops with the far edge at the gold
-    // inset (no gap), up/left hard with the near edge there.
-    const ds = scale;
-    const down = touchDragPosition({ x: 100, y: 100 }, { x: 100, y: 900 },
-      committed, committed.width, committed.height, boardH, ds);
-    assert.equal(down.y, Math.max(PHOTO_INSET, boardH - PHOTO_INSET - committed.height),
-      `board ${boardH}: slide down stops at the cover/inside limit, no gap`);
-    const up = touchDragPosition({ x: 100, y: 900 }, { x: 100, y: 0 },
-      committed, committed.width, committed.height, boardH, ds);
-    assert.equal(up.y, Math.min(PHOTO_INSET, boardH - PHOTO_INSET - committed.height),
-      `board ${boardH}: slide up stops at the cover/inside limit, no gap`);
-    // Shrink back by the handle: wholly inside again.
-    const shrunkBox = boundTransformBox(box,
-      { ...box, width: contained.width * scale }, scale, boardH, aspect);
-    const shrunk = clampImageItem({ type: 'image', x: shrunkBox.x / scale,
-      y: shrunkBox.y / scale, width: shrunkBox.width / scale,
-      height: shrunkBox.height / scale }, boardH);
-    assert.ok(shrunk.x >= PHOTO_INSET && shrunk.y >= PHOTO_INSET
-      && shrunk.x + shrunk.width <= 900 - PHOTO_INSET + 1e-9
-      && shrunk.y + shrunk.height <= boardH - PHOTO_INSET + 1e-9,
-      `board ${boardH}: shrinking brings photo wholly back inside`);
+    // His 0.2.27 saved expanded-out design returns inside on open.
+    const expandedOut = boardH === 300
+      ? { type: 'image', x: 120, y: -400, width: 660, height: 660 / aspect }
+      : { type: 'image', x: -284, y: 340, width: 1468, height: 1468 / aspect };
+    const back = clampImageItem(expandedOut, boardH);
+    assert.ok(back.x >= PHOTO_INSET && back.y >= PHOTO_INSET
+      && back.x + back.width <= 900 - PHOTO_INSET + 1e-9
+      && back.y + back.height <= boardH - PHOTO_INSET + 1e-9,
+      `board ${boardH}: 0.2.27 expanded-out design returns inside on open`);
+    assert.ok(Math.abs(back.width / back.height - aspect) < 1e-9,
+      `board ${boardH}: returned design aspect kept`);
   }
-  // Wiring: transform-end keeps handle size (no fit-shrink),
-  // export gold frame drawn above body as in the editor, and no
-  // automatic cover/background fill returned.
-  assert.doesNotMatch(canvas, /fitImageWithinFrame/,
-    'transform-end no longer fit-shrinks the expansion');
+  // Wiring: transform-end fits inside, transformer layer clipped
+  // to the board so no handle draws outside, long top handle stem
+  // shortened only near the frame top, export frame above photo.
+  assert.match(canvas, /fitImageWithinFrame\(n\.x\(\),n\.y\(\),w,h,900,canvasHeight,PHOTO_INSET\)/,
+    'transform-end commits inside frame');
+  assert.match(canvas, /rotateAnchorOffset=\{rotateOffset\}/,
+    'long top handle stem adapts near frame top, stays inside');
+  assert.ok((canvas.match(/clipWidth=\{900\}/g) || []).length >= 2,
+    'items and transformer layers clipped to board frame');
   assert.ok(app.indexOf("'+body+'") < app.indexOf('rx="15"'),
-    'export gold frame above expanded photo, matching editor');
+    'export gold frame above photo, matching editor');
   assert.doesNotMatch(app, /xMidYMid slice|coverBg[^}]*fill/,
     'no automatic cover crop / background fill returns');
 }

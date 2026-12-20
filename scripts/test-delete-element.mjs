@@ -62,11 +62,13 @@ assert.match(
   let design = clampImages([brand, sub, photo]);
   assert.deepEqual(design.map(x => x.id), ['img1', 'brand', 'sub'],
     'frame-filling photo goes behind shop-name/activity texts');
-  // 0.2.27: an ordinary photo keeps the size Hilal gave it with
-  // the handles (expanding past the gold frame is his act, clipped
-  // at the board edges); clamp no longer shrinks it back.
-  assert.deepEqual({ x: design[0].x, y: design[0].y, width: design[0].width, height: design[0].height },
-    { x: 87, y: 2, width: 725, height: 297 }, 'expanded photo keeps its size, clipped at board edges (0.2.27)');
+  // 0.2.28: expansion is inside the editor frame only (Hilal:
+  // «التوسيع يخرج الصوره من الاطار من كل الاتجاهات») — a photo
+  // saved expanded out of the frame returns wholly inside.
+  assert.ok(design[0].x >= 16 && design[0].y >= 16
+    && design[0].x + design[0].width <= 884 + 1e-9
+    && design[0].y + design[0].height <= 284 + 1e-9,
+    'expanded photo returns wholly inside frame (0.2.28)');
   // Select + edit «اسم المحل» (the App update() map), then the
   // activity text: photo and the other text survive every edit.
   const edit = (list, id, p) => clampImages(list.map(x => x.id === id ? { ...x, ...p } : x));

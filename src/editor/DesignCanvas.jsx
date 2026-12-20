@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Stage, Layer, Rect, Text, Image as KImage, Transformer, Ellipse, RegularPolygon, Star, Line, Arrow } from 'react-konva';
 import { fitCanvas } from './canvasFit.js';
-import { dragCanvasScroll, clampImageWithinFrame, touchDragPosition, boundTransformBox, clampImageItem, containRectInFrame, imageContentAspect, trimWhiteMargins, orderFrameFillBehind, FRAME_INSET, PHOTO_INSET } from './canvasPan.js';
+import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, touchDragPosition, boundTransformBox, clampImageItem, containRectInFrame, imageContentAspect, trimWhiteMargins, orderFrameFillBehind, FRAME_INSET, PHOTO_INSET } from './canvasPan.js';
 
 // Near-white margin bands baked into the photo's own edges (a photo
 // of a printed photo on white paper) are not part of the photo
@@ -110,12 +110,12 @@ function Picture({item,selected,onPick,onPatch,canvasHeight=300,scale=1,canDrag}
     if(e.evt?.cancelable)e.evt.preventDefault();
   };
   const handlers={onClick:onPick,onTap:onPick,onTouchStart:startTouchDrag,onMouseDown:startTouchDrag,
-    // 0.2.27: keep the size the handle reached — expanding past
-    // the frame is Hilal's act («لاتتوسع الصوره داخل إطار
-    // المحرر»), clipped at the board edges; only the position is
-    // clamped cover-or-inside. The old fit-shrink here undid the
-    // expansion the moment the finger lifted.
-    onTransformEnd:e=>{const n=e.target,w=Math.max(20,n.width()*n.scaleX()),h=Math.max(20,n.height()*n.scaleY()),p=clampImageWithinFrame(n.x(),n.y(),w,h,900,canvasHeight,PHOTO_INSET);onPatch({x:p.x,y:p.y,width:w,height:h,rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}};
+    // 0.2.28, Hilal on 0.2.27: «الان التوسيع يخرج الصوره من
+    // الاطار من كل الاتجاهات» — expansion inside the editor
+    // frame only. boundTransformBox already stops the box at
+    // the frame edges on every drag step; fitting here too keeps
+    // the committed geometry inside whatever path produced it.
+    onTransformEnd:e=>{const n=e.target,w=Math.max(20,Math.abs(n.width()*n.scaleX())),h=Math.max(20,Math.abs(n.height()*n.scaleY())),f=fitImageWithinFrame(n.x(),n.y(),w,h,900,canvasHeight,PHOTO_INSET);onPatch({x:f.x,y:f.y,width:f.width,height:f.height,rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}};
   if(!image)return null;
   return <KImage id={item.id} image={image} x={pos.x} y={pos.y} width={pos.width} height={pos.height} cropX={crop?crop.cropX:undefined} cropY={crop?crop.cropY:undefined} cropWidth={crop?crop.cropWidth:undefined} cropHeight={crop?crop.cropHeight:undefined} opacity={item.opacity??1} stroke={item.stroke||undefined} strokeWidth={item.strokeWidth||0} shadowColor={item.shadowColor||'#000000'} shadowBlur={item.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((item.shadowBlur||0)/2)} shadowEnabled={(item.shadowBlur||0)>0} rotation={item.rotation||0} locked={!!item.locked} draggable={false} {...handlers}/>;
 }
@@ -168,6 +168,10 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  const endPan=()=>{const pan=panRef.current;panRef.current=null;if(pan&&!pan.moved&&pan.onStage)setSelected(null);};
  const selectedItem=items.find(it=>it.id===selected);
  const selectedAspect=selectedItem?.type==='image'?(()=>{const a=imageContentAspect(selectedItem);return a?a.width/a.height:(selectedItem.height?selectedItem.width/selectedItem.height:undefined);})():undefined;
+ // 0.2.28: the long top (rotate/flip) handle stays inside the
+ // frame too — its stem shortens only when the photo's top edge
+ // is near the frame top, otherwise it keeps its long stem.
+ const rotateOffset=selectedItem?.type==='image'?Math.max(8,Math.min(50,clampImageItem(selectedItem,canvasHeight).y-6)):50;
  // touchAction:'none' at every zoom: with 'auto' the browser's
  // native scroll steals the touch drag on the photo itself
  // (vertical pull = page scroll, horizontal pull = wrap scroll),
@@ -194,7 +198,7 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  <Layer clipX={0} clipY={0} clipWidth={900} clipHeight={canvasHeight}><Rect width={900} height={canvasHeight} fill={background} listening={false}/>
  {orderFrameFillBehind(items,canvasHeight).filter(it=>!it.hidden).map(it=>it.type==='image'?<Picture key={it.id} item={it} selected={selected===it.id} canvasHeight={canvasHeight} scale={scale} canDrag={!panMode} onPick={()=>setSelected(it.id)} onPatch={(p,opts)=>patch(it.id,p,opts)}/>:it.type==='shape'?<VectorShape key={it.id} item={it} canDrag={!panMode} onPick={()=>setSelected(it.id)} onPatch={p=>patch(it.id,p)}/>:<Text key={it.id} id={it.id} x={it.x} y={it.y} width={it.width} text={it.text} fontSize={it.fontSize} fontFamily={it.fontFamily||'Tahoma'} fontStyle={it.bold?'bold':'normal'} lineHeight={it.lineHeight||1.2} letterSpacing={it.letterSpacing||0} fill={it.fill} opacity={it.opacity??1} stroke={it.stroke||undefined} strokeWidth={it.strokeWidth||0} shadowColor={it.shadowColor||'#000000'} shadowBlur={it.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((it.shadowBlur||0)/2)} shadowEnabled={(it.shadowBlur||0)>0} rotation={it.rotation||0} locked={!!it.locked} align={it.align||'center'} draggable={!panMode&&!it.locked} onClick={()=>setSelected(it.id)} onTap={()=>setSelected(it.id)} onDragEnd={e=>patch(it.id,{x:e.target.x(),y:e.target.y()})} onTransformEnd={e=>{const n=e.target;patch(it.id,{x:n.x(),y:n.y(),width:Math.max(50,n.width()*n.scaleX()),fontSize:Math.max(12,n.fontSize()*n.scaleY()),rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}}/>)}
  </Layer>
- <Layer><Rect x={FRAME_INSET} y={FRAME_INSET} width={900-2*FRAME_INSET} height={canvasHeight-2*FRAME_INSET} stroke="#e9b94f" strokeWidth={5} cornerRadius={15} listening={false}/>
- <Transformer ref={trRef} rotateEnabled keepRatio={selectedItem?.type==='image'} borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill="#171411" boundBoxFunc={(oldBox,newBox)=>boundTransformBox(oldBox,newBox,scale,canvasHeight,selectedAspect)}/>
+ <Layer clipX={0} clipY={0} clipWidth={900} clipHeight={canvasHeight}><Rect x={FRAME_INSET} y={FRAME_INSET} width={900-2*FRAME_INSET} height={canvasHeight-2*FRAME_INSET} stroke="#e9b94f" strokeWidth={5} cornerRadius={15} listening={false}/>
+ <Transformer ref={trRef} rotateEnabled rotateAnchorOffset={rotateOffset} keepRatio={selectedItem?.type==='image'} borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill="#171411" boundBoxFunc={(oldBox,newBox)=>boundTransformBox(oldBox,newBox,scale,canvasHeight,selectedAspect)}/>
  </Layer></Stage></div></div>;
 }

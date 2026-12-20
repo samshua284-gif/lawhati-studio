@@ -72,23 +72,18 @@ export function fitImageWithinFrame(x, y, width, height, frameWidth, frameHeight
 }
 
 // Clamp an image's position against the board frame while dragging
-// or resizing it. 0.2.27, Hilal: «نفس المشكله لاتتوسع الصوره داخل
-// إطار المحرر» — his real request all morning was to EXPAND the
-// photo with the handles inside the editor frame, and the contain
-// clamp (largest size inside the gold frame) forbade exactly that.
-// So size is never shrunk here: an image smaller than the frame
-// stays wholly inside it (stops at each edge, as before), and an
-// image Hilal expanded past the frame COVERS it on that axis —
-// position range [frame-inset-size, inset] — so sliding it chooses
-// which part shows, with no gap at either edge and no jump on
-// commit. What passes the board edges is clipped there by the
-// board clip (editor) / SVG viewport (export), never drawn outside.
+// or resizing it. 0.2.28, Hilal on 0.2.27: «الان التوسيع يخرج
+// الصوره من الاطار من كل الاتجاهات» — expansion is INSIDE the
+// editor frame only, never out of it in any direction. So the
+// position range is inside-only on both axes: [inset,
+// frame-inset-size]. An oversized box (only reachable from a
+// design saved by 0.2.27) is pinned at the inset here and shrunk
+// back inside by fitImageWithinFrame on every commit/open path.
 export function clampImageWithinFrame(x, y, width, height, frameWidth, frameHeight, inset = 0) {
   const i = Math.max(0, Number(inset) || 0);
   const clampAxis = (pos, size, frame) => {
-    const lo = Math.min(i, frame - i - size);
     const hi = Math.max(i, frame - i - size);
-    return Math.max(lo, Math.min(hi, Number(pos) || 0));
+    return Math.max(i, Math.min(hi, Number(pos) || 0));
   };
   return {
     x: clampAxis(x, width, frameWidth),
@@ -136,22 +131,13 @@ export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect) {
     if (Math.abs(newBox.x - oldBox.x) > 0.5) x = (oldBox.x + oldBox.width) / s - width;
     if (Math.abs(newBox.y - oldBox.y) > 0.5) y = (oldBox.y + oldBox.height) / s - height;
   }
-  // 0.2.27: an IMAGE box may grow past the frame — that is Hilal
-  // expanding the photo by its handle («لاتتوسع الصوره داخل إطار
-  // المحرر»). The old size cap here (fit wholly inside the gold
-  // frame) silently undid every outward pull, so the handles
-  // looked dead. Now only a generous sanity cap (4x the board,
-  // proportional, aspect kept) applies, and the position is
-  // clamped cover-or-inside exactly as on commit, so expanding
-  // fills the frame smoothly with the excess clipped at the board
-  // edges and nothing jumps when the finger lifts. Non-image
-  // boxes (text/shape) keep the old fit-inside cap.
-  if (Number(aspect) > 0) {
-    const k = Math.min(1, (4 * 900) / width, (4 * canvasHeight) / height);
-    width *= k; height *= k;
-    const p = clampImageWithinFrame(x, y, width, height, 900, canvasHeight, PHOTO_INSET);
-    return { ...newBox, x: p.x * s, y: p.y * s, width: width * s, height: height * s };
-  }
+  // 0.2.28, Hilal on 0.2.27: «الان التوسيع يخرج الصوره من الاطار
+  // من كل الاتجاهات». Expansion by the handle happens INSIDE the
+  // editor frame only: this bound runs on every intermediate
+  // drag step, so the box grows at its aspect until its edges
+  // meet the frame edges and stops there — never past them, in
+  // any direction, mid-drag and not only on release. The handles
+  // ride the box edges, so they stay inside too.
   const f = fitImageWithinFrame(x, y, width, height, 900, canvasHeight, PHOTO_INSET);
   return { ...newBox, x: f.x * s, y: f.y * s, width: f.width * s, height: f.height * s };
 }
@@ -336,15 +322,12 @@ export function clampImageItem(item, canvasHeight) {
     if (item.coverBg) return { ...item, coverBg: undefined };
     return item;
   }
-  // 0.2.27: an ordinary placed image keeps the size Hilal gave it
-  // with the handles — expanding past the frame is his deliberate
-  // act, clipped at the board edges, and shrinking brings it back
-  // wholly inside. Only the position is clamped (cover-or-inside,
-  // no gap, never lost outside), on every commit/save/reopen path,
-  // so the expanded place survives exactly. The old fit-shrink
-  // here undid expansion on the very commit that recorded it.
-  const p = clampImageWithinFrame(item.x, item.y, item.width, item.height, 900, canvasHeight, PHOTO_INSET);
-  return p.x === item.x && p.y === item.y
+  // 0.2.28: an ordinary placed image is fitted wholly inside the
+  // frame on every commit/save/reopen path, aspect kept. A design
+  // saved by 0.2.27 with the photo expanded out of the frame
+  // therefore comes back inside on open, edges at the frame.
+  const f = fitImageWithinFrame(item.x, item.y, item.width, item.height, 900, canvasHeight, PHOTO_INSET);
+  return f.x === item.x && f.y === item.y && f.width === item.width && f.height === item.height
     ? item
-    : { ...item, x: p.x, y: p.y };
+    : { ...item, x: f.x, y: f.y, width: f.width, height: f.height };
 }
