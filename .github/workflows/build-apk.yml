@@ -1,8 +1,9 @@
+# Rebuild trigger for native foreground ONNX inference and Android background processing.
 name: Build Lawhati Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, test/real-esrgan-onnx-validation, fix/enhanced-image-preview-save, feature/image-blemish-removal]
   workflow_dispatch:
 
 permissions:
@@ -17,20 +18,54 @@ jobs:
         with:
           node-version: 20
       - run: npm install
+      - name: Verify Android storage and foreground inference sources
+        run: test -s native/android/PublicMediaPlugin.java && test -s native/android/EnhancementWakeLockPlugin.java && test -s native/android/NativeImageEnhancementPlugin.java && test -s native/android/ImageEnhancementService.java && test -s scripts/install-public-media-plugin.sh
+      - name: Download and verify Real-ESRGAN model for app bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p public/models public/onnxruntime
+          curl --fail --location --retry 3 --retry-delay 2 \
+            'https://huggingface.co/qualcomm/Real-ESRGAN-General-x4v3/resolve/0d3d26f8360fdaa24b4cfd6cce5545ba2e340bc0/Real-ESRGAN-General-x4v3.onnx' \
+            --output public/models/Real-ESRGAN-General-x4v3.onnx
+          echo "c176659ed7fcefdb3c1a69c00120af8a909aed9aaa350f2664751e9a6b0571c6  public/models/Real-ESRGAN-General-x4v3.onnx" | sha256sum --check
+          # ORT 1.18.0 provides a non-threaded SIMD binary for WebViews without SharedArrayBuffer.
+          cp node_modules/onnxruntime-web/dist/ort-wasm-simd.wasm public/onnxruntime/
+          test -s public/onnxruntime/ort-wasm-simd.wasm
       - run: npm run build
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
       - run: npx cap add android
+      - name: Install shared MediaStore photo saving plugin
+        run: bash scripts/install-public-media-plugin.sh
       - run: npx cap sync android
+      - name: Verify model and WASM assets were copied into Android app
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s android/app/src/main/assets/public/models/Real-ESRGAN-General-x4v3.onnx
+          test -s android/app/src/main/assets/public/onnxruntime/ort-wasm-simd.wasm
+          echo "Model and non-threaded SIMD runtime assets are present in the Android bundle."
       - uses: gradle/actions/setup-gradle@v4
+      - name: Configure Maven Central mirror for Android dependencies
+        working-directory: android
+        shell: bash
+        run: |
+          cat > ci-maven-mirror.init.gradle <<'EOF'
+          allprojects {
+            repositories {
+              maven { url 'https://maven-central.storage-download.googleapis.com/maven2' }
+            }
+          }
+          EOF
       - name: Build debug APK
         working-directory: android
         run: |
           chmod +x gradlew
           for attempt in 1 2 3; do
-            ./gradlew assembleDebug && exit 0
+            ./gradlew --init-script ci-maven-mirror.init.gradle assembleDebug && exit 0
             if [ "$attempt" -lt 3 ]; then echo "Gradle dependency fetch failed; retrying ($attempt/3)..."; sleep 20; fi
           done
           exit 1

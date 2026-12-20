@@ -1,0 +1,132 @@
+name: Validate Real-ESRGAN ONNX (Android-compatible WASM)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - test/real-esrgan-onnx-validation
+    paths:
+      - .github/workflows/validate-real-esrgan.yml
+      - src/editor/realEsrganCore.js
+      - src/editor/realEsrgan.js
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install pinned runtime and PNG decoder
+        run: |
+          npm install --no-save --no-audit --no-fund onnxruntime-web@1.18.0 pngjs@7.0.0
+      - name: Download and verify pinned ONNX model
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p model reports
+          curl --fail --location --retry 3 --retry-delay 2 \
+            'https://huggingface.co/qualcomm/Real-ESRGAN-General-x4v3/resolve/0d3d26f8360fdaa24b4cfd6cce5545ba2e340bc0/Real-ESRGAN-General-x4v3.onnx' \
+            --output model/Real-ESRGAN-General-x4v3.onnx
+          echo "c176659ed7fcefdb3c1a69c00120af8a909aed9aaa350f2664751e9a6b0571c6  model/Real-ESRGAN-General-x4v3.onnx" | sha256sum --check
+          mkdir -p public/onnxruntime
+          cp node_modules/onnxruntime-web/dist/ort-wasm-simd.wasm public/onnxruntime/
+          test -s public/onnxruntime/ort-wasm-simd.wasm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Inspect ONNX graph
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: onnx==1.17.0
+          python - <<'PY'
+          import json, onnx
+          from pathlib import Path
+          model = onnx.load("model/Real-ESRGAN-General-x4v3.onnx")
+          onnx.checker.check_model(model)
+          def dims(value):
+              return [d.dim_value if d.dim_value else (d.dim_param or None)
+                      for d in value.type.tensor_type.shape.dim]
+          report = {
+              "model": "Real-ESRGAN-General-x4v3.onnx",
+              "inputs": [{"name": x.name, "dims": dims(x)} for x in model.graph.input],
+              "outputs": [{"name": x.name, "dims": dims(x)} for x in model.graph.output],
+              "onnx_checker": "passed"
+          }
+          Path("reports/model-metadata.json").write_text(json.dumps(report, indent=2))
+          print(json.dumps(report, indent=2))
+          assert len(report["inputs"]) == 1
+          assert len(report["outputs"]) >= 1
+          PY
+      - name: Run actual PNG pixel buffers through the Android-compatible WASM runtime
+        run: |
+          cat > validate.mjs <<'JS'
+          import * as ort from 'onnxruntime-web';
+          import fs from 'node:fs';
+          import { PNG } from 'pngjs';
+          import { upscaleRgbaWithSession } from './src/editor/realEsrganCore.js';
+
+          ort.env.wasm.numThreads = 1;
+          ort.env.wasm.proxy = false;
+          // Exercise the exact non-threaded SIMD binary bundled in the APK.
+          ort.env.wasm.wasmPaths = new URL('./node_modules/onnxruntime-web/dist/', import.meta.url).href;
+          const session = await ort.InferenceSession.create('./model/Real-ESRGAN-General-x4v3.onnx', {
+            executionProviders: ['wasm'], graphOptimizationLevel: 'all'
+          });
+          function makePng(path, width, height, seed) {
+            const png = new PNG({ width, height });
+            for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+              const i = (y * width + x) * 4;
+              png.data[i] = (x * 3 + y + seed) % 256;
+              png.data[i + 1] = (y * 5 + seed * 7) % 256;
+              png.data[i + 2] = ((x ^ y) * 2 + seed) % 256;
+              png.data[i + 3] = 255;
+            }
+            fs.writeFileSync(path, PNG.sync.write(png));
+          }
+          async function testImage(path, width, height) {
+            makePng(path, width, height, width + height);
+            const decoded = PNG.sync.read(fs.readFileSync(path));
+            const rgba = new Uint8ClampedArray(decoded.data);
+            const outputWidth = width * 4, outputHeight = height * 4;
+            let done = 0, count = 0;
+            const output = await upscaleRgbaWithSession(
+              ort, session, rgba, width, height, outputWidth, outputHeight,
+              (d, c) => { done = d; count = c; }
+            );
+            if (output.length !== outputWidth * outputHeight * 4) throw new Error('Incorrect RGBA output length');
+            if (done !== count || count < 1) throw new Error('Not all image tiles completed');
+            let nonzero = 0;
+            for (let i = 0; i < output.length; i += 4) {
+              if (![output[i], output[i + 1], output[i + 2], output[i + 3]].every(Number.isFinite))
+                throw new Error('Non-finite output pixel');
+              if (output[i] || output[i + 1] || output[i + 2]) nonzero++;
+            }
+            if (!nonzero) throw new Error('Output image is empty');
+            const rendered = new PNG({ width: outputWidth, height: outputHeight });
+            rendered.data = Buffer.from(output);
+            fs.writeFileSync(path.replace('.png', '-upscaled.png'), PNG.sync.write(rendered));
+            return { input: [width, height], output: [outputWidth, outputHeight], tiles: count };
+          }
+          const small = await testImage('reports/small.png', 96, 80);
+          const large = await testImage('reports/large.png', 256, 192);
+          console.log(JSON.stringify({
+            backend: 'onnxruntime-web@1.18.0/WASM non-threaded SIMD',
+            model: 'Real-ESRGAN-General-x4v3.onnx',
+            smallPng: small, largePng: large, status: 'passed'
+          }, null, 2));
+          JS
+          mkdir -p reports
+          node validate.mjs | tee reports/wasm-inference.json
+      - name: Upload validation report and rendered images
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-esrgan-android-wasm-validation
+          path: |
+            reports/
+            public/onnxruntime/ort-wasm-simd.wasm
+          retention-days: 7

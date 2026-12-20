@@ -4,3 +4,9 @@ android/.gradle/
 android/build/
 android/app/build/
 *.log
+*.jks
+*.keystore
+keystore.properties
+.env.signing
+public/models/*.onnx
+public/onnxruntime/*.wasm
