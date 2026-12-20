@@ -71,12 +71,25 @@ export function fitImageWithinFrame(x, y, width, height, frameWidth, frameHeight
   };
 }
 
-// Clamp an image's position wholly inside the board frame while
-// dragging it: it stops at each frame edge and never crosses it.
+// Clamp an image's position against the board frame while dragging
+// or resizing it. 0.2.27, Hilal: «نفس المشكله لاتتوسع الصوره داخل
+// إطار المحرر» — his real request all morning was to EXPAND the
+// photo with the handles inside the editor frame, and the contain
+// clamp (largest size inside the gold frame) forbade exactly that.
+// So size is never shrunk here: an image smaller than the frame
+// stays wholly inside it (stops at each edge, as before), and an
+// image Hilal expanded past the frame COVERS it on that axis —
+// position range [frame-inset-size, inset] — so sliding it chooses
+// which part shows, with no gap at either edge and no jump on
+// commit. What passes the board edges is clipped there by the
+// board clip (editor) / SVG viewport (export), never drawn outside.
 export function clampImageWithinFrame(x, y, width, height, frameWidth, frameHeight, inset = 0) {
   const i = Math.max(0, Number(inset) || 0);
-  const clampAxis = (pos, size, frame) =>
-    Math.max(i, Math.min(Math.max(i, frame - i - size), pos));
+  const clampAxis = (pos, size, frame) => {
+    const lo = Math.min(i, frame - i - size);
+    const hi = Math.max(i, frame - i - size);
+    return Math.max(lo, Math.min(hi, Number(pos) || 0));
+  };
   return {
     x: clampAxis(x, width, frameWidth),
     y: clampAxis(y, height, frameHeight),
@@ -123,10 +136,22 @@ export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect) {
     if (Math.abs(newBox.x - oldBox.x) > 0.5) x = (oldBox.x + oldBox.width) / s - width;
     if (Math.abs(newBox.y - oldBox.y) > 0.5) y = (oldBox.y + oldBox.height) / s - height;
   }
-  // Cap the box SIZE at the frame too (0.2.13 only clamped position,
-  // so anchor-resizing could grow the image beyond the right/bottom
-  // edges — one path by which it still exited). Fitting scales
-  // both axes by one factor, so the aspect survives the cap.
+  // 0.2.27: an IMAGE box may grow past the frame — that is Hilal
+  // expanding the photo by its handle («لاتتوسع الصوره داخل إطار
+  // المحرر»). The old size cap here (fit wholly inside the gold
+  // frame) silently undid every outward pull, so the handles
+  // looked dead. Now only a generous sanity cap (4x the board,
+  // proportional, aspect kept) applies, and the position is
+  // clamped cover-or-inside exactly as on commit, so expanding
+  // fills the frame smoothly with the excess clipped at the board
+  // edges and nothing jumps when the finger lifts. Non-image
+  // boxes (text/shape) keep the old fit-inside cap.
+  if (Number(aspect) > 0) {
+    const k = Math.min(1, (4 * 900) / width, (4 * canvasHeight) / height);
+    width *= k; height *= k;
+    const p = clampImageWithinFrame(x, y, width, height, 900, canvasHeight, PHOTO_INSET);
+    return { ...newBox, x: p.x * s, y: p.y * s, width: width * s, height: height * s };
+  }
   const f = fitImageWithinFrame(x, y, width, height, 900, canvasHeight, PHOTO_INSET);
   return { ...newBox, x: f.x * s, y: f.y * s, width: f.width * s, height: f.height * s };
 }
@@ -311,8 +336,15 @@ export function clampImageItem(item, canvasHeight) {
     if (item.coverBg) return { ...item, coverBg: undefined };
     return item;
   }
-  const f = fitImageWithinFrame(item.x, item.y, item.width, item.height, 900, canvasHeight, PHOTO_INSET);
-  return f.x === item.x && f.y === item.y && f.width === item.width && f.height === item.height
+  // 0.2.27: an ordinary placed image keeps the size Hilal gave it
+  // with the handles — expanding past the frame is his deliberate
+  // act, clipped at the board edges, and shrinking brings it back
+  // wholly inside. Only the position is clamped (cover-or-inside,
+  // no gap, never lost outside), on every commit/save/reopen path,
+  // so the expanded place survives exactly. The old fit-shrink
+  // here undid expansion on the very commit that recorded it.
+  const p = clampImageWithinFrame(item.x, item.y, item.width, item.height, 900, canvasHeight, PHOTO_INSET);
+  return p.x === item.x && p.y === item.y
     ? item
-    : { ...item, x: f.x, y: f.y, width: f.width, height: f.height };
+    : { ...item, x: p.x, y: p.y };
 }

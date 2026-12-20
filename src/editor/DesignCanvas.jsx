@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Stage, Layer, Rect, Text, Image as KImage, Transformer, Ellipse, RegularPolygon, Star, Line, Arrow } from 'react-konva';
 import { fitCanvas } from './canvasFit.js';
-import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, touchDragPosition, boundTransformBox, clampImageItem, containRectInFrame, imageContentAspect, trimWhiteMargins, orderFrameFillBehind, FRAME_INSET, PHOTO_INSET } from './canvasPan.js';
+import { dragCanvasScroll, clampImageWithinFrame, touchDragPosition, boundTransformBox, clampImageItem, containRectInFrame, imageContentAspect, trimWhiteMargins, orderFrameFillBehind, FRAME_INSET, PHOTO_INSET } from './canvasPan.js';
 
 // Near-white margin bands baked into the photo's own edges (a photo
 // of a printed photo on white paper) are not part of the photo
@@ -110,7 +110,12 @@ function Picture({item,selected,onPick,onPatch,canvasHeight=300,scale=1,canDrag}
     if(e.evt?.cancelable)e.evt.preventDefault();
   };
   const handlers={onClick:onPick,onTap:onPick,onTouchStart:startTouchDrag,onMouseDown:startTouchDrag,
-    onTransformEnd:e=>{const n=e.target,f=fitImageWithinFrame(n.x(),n.y(),Math.max(20,n.width()*n.scaleX()),Math.max(20,n.height()*n.scaleY()),900,canvasHeight);onPatch({x:f.x,y:f.y,width:f.width,height:f.height,rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}};
+    // 0.2.27: keep the size the handle reached — expanding past
+    // the frame is Hilal's act («لاتتوسع الصوره داخل إطار
+    // المحرر»), clipped at the board edges; only the position is
+    // clamped cover-or-inside. The old fit-shrink here undid the
+    // expansion the moment the finger lifted.
+    onTransformEnd:e=>{const n=e.target,w=Math.max(20,n.width()*n.scaleX()),h=Math.max(20,n.height()*n.scaleY()),p=clampImageWithinFrame(n.x(),n.y(),w,h,900,canvasHeight,PHOTO_INSET);onPatch({x:p.x,y:p.y,width:w,height:h,rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}};
   if(!image)return null;
   return <KImage id={item.id} image={image} x={pos.x} y={pos.y} width={pos.width} height={pos.height} cropX={crop?crop.cropX:undefined} cropY={crop?crop.cropY:undefined} cropWidth={crop?crop.cropWidth:undefined} cropHeight={crop?crop.cropHeight:undefined} opacity={item.opacity??1} stroke={item.stroke||undefined} strokeWidth={item.strokeWidth||0} shadowColor={item.shadowColor||'#000000'} shadowBlur={item.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((item.shadowBlur||0)/2)} shadowEnabled={(item.shadowBlur||0)>0} rotation={item.rotation||0} locked={!!item.locked} draggable={false} {...handlers}/>;
 }
