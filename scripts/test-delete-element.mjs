@@ -63,7 +63,7 @@ assert.match(
   assert.deepEqual(design.map(x => x.id), ['img1', 'brand', 'sub'],
     'frame-filling photo goes behind shop-name/activity texts');
   assert.deepEqual({ x: design[0].x, y: design[0].y, width: design[0].width, height: design[0].height },
-    { x: 87, y: 2, width: 725, height: 297 }, 'photo keeps its own place and shape (0.2.20)');
+    { x: 87, y: 16, width: 725 * 268 / 297, height: 268 }, 'photo inside gold frame at its own shape (0.2.24: no edge protrusion)');
   // Select + edit «اسم المحل» (the App update() map), then the
   // activity text: photo and the other text survive every edit.
   const edit = (list, id, p) => clampImages(list.map(x => x.id === id ? { ...x, ...p } : x));
