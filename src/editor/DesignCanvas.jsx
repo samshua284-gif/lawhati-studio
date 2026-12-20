@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Stage, Layer, Rect, Text, Image as KImage, Transformer, Ellipse, RegularPolygon, Star, Line, Arrow } from 'react-konva';
-import { fitCanvas } from './canvasFit.js';
+import { fitCanvas, panSpace, centeredPanScroll } from './canvasFit.js';
 import { dragCanvasScroll, clampImageWithinFrame, dragImageBody, boundTransformBox, clampImageItem, containRectInFrame, imageContentAspect, trimWhiteMargins, orderFrameFillBehind, rotateAnchorOffsetForBody, proxyBoxForVisible, autoAlignGeometry, imageCropFractions, virtualFromBody, fitRotatedBody, FRAME_INSET, PHOTO_INSET } from './canvasPan.js';
 
 // Near-white margin bands baked into the photo's own edges (a photo
@@ -184,6 +184,15 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  // (0.2.11): a vertical board used to scale to screen width and stretch
  // far beyond the screen. Zoom enlarges from that fitted size.
  const fit=fitCanvas(frame.w,frame.h,canvasHeight), scale=fit.scale*zoom;
+ // 0.2.44: empty space around the board in the zoomed view only
+ // (Hilal: no space to move the view in unless he shrank the
+ // photo). Padding in the scroll content; stored geometry and
+ // the photo's fill of the frame are untouched, 100% unchanged.
+ const pad=panSpace(frame.w,frame.h,zoom);
+ // Centre the board whenever the zoom changes so the space
+ // around it is reachable in every direction; back at 100% the
+ // scroll returns to the origin with the whole board fitted.
+ useEffect(()=>{const w=wrapRef.current;if(!w)return;const t=setTimeout(()=>{const c=centeredPanScroll(w.scrollWidth,w.scrollHeight,w.clientWidth,w.clientHeight,getComputedStyle(w).direction==='rtl');w.scrollLeft=c.left;w.scrollTop=c.top;},0);return()=>clearTimeout(t);},[zoom,canvasHeight]);
  const patch=(id,p,opts)=>{const next=items.map(x=>{if(x.id!==id)return x;let merged={...x,...p};if(merged.type==='image'){// Dragging a frame-contained photo slides it along the frame and keeps frameContain, so its place survives save/reopen and orientation change re-contains it clamped (0.2.21). Resizing makes it an ordinary placed image at that size (still clamped inside the frame); the silent migration patch is exempt.
  if(!opts?.silent&&(('width' in p&&p.width!==x.width)||('height' in p&&p.height!==x.height)))merged={...merged,frameContain:undefined,containFrameHeight:undefined,coverFrame:undefined,coverTrim:undefined,coverBg:undefined,contentTrim:merged.contentTrim||x.coverTrim};
  merged=clampImageItem(merged,canvasHeight);}return merged;});if(next.some((x,i)=>JSON.stringify(x)!==JSON.stringify(items[i])))onCommit(next,undefined,opts);};
@@ -195,6 +204,10 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  // image cannot be pulled out of place while revealing the rest.
  const evtPoint=e=>{const t=e.evt?.touches?.[0]||e.evt?.changedTouches?.[0];return t?{x:t.clientX,y:t.clientY}:{x:e.evt?.clientX??0,y:e.evt?.clientY??0};};
  const startPan=e=>{const onStage=e.target===e.target.getStage();if(!panMode){if(onStage)setSelected(null);return;}const p=evtPoint(e),w=wrapRef.current;panRef.current={startX:p.x,startY:p.y,left:w?w.scrollLeft:0,top:w?w.scrollTop:0,moved:false,onStage};};
+ // 0.2.44: a press in the empty space around the board (outside
+ // the stage) also starts the view-pan, so the space itself is
+ // grabbable; a press on the stage then refines onStage above.
+ const startWrapPan=e=>{if(!panMode)return;const w=wrapRef.current;panRef.current={startX:e.clientX,startY:e.clientY,left:w?w.scrollLeft:0,top:w?w.scrollTop:0,moved:false,onStage:false};};
  const movePan=e=>{const pan=panRef.current,w=wrapRef.current;if(!pan||!w)return;const dx=e.clientX-pan.startX,dy=e.clientY-pan.startY;if(Math.abs(dx)+Math.abs(dy)>4)pan.moved=true;const next=dragCanvasScroll(pan,dx,dy,{maxLeft:w.scrollWidth-w.clientWidth,maxTop:w.scrollHeight-w.clientHeight,rtl:getComputedStyle(w).direction==='rtl'});w.scrollLeft=next.left;w.scrollTop=next.top;};
  const endPan=()=>{const pan=panRef.current;panRef.current=null;if(pan&&!pan.moved&&pan.onStage)setSelected(null);};
  const selectedItem=items.find(it=>it.id===selected);
@@ -279,7 +292,7 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  // frame edges in both orientations, natural aspect, photo slide,
  // texts above images.
  const modeBtn=(value,label,disabled)=><button type="button" className="secondary" aria-pressed={mode===value} disabled={disabled} onClick={()=>setMode(value)} style={{minWidth:44,fontSize:12,lineHeight:1.4,padding:'6px 10px',...(mode===value?{background:'#e9b94f',color:'#171411',fontWeight:'bold'}:{})}}>{label}</button>;
- return <div><div style={{display:'flex',justifyContent:'center',alignItems:'center',gap:12,marginBottom:8,flexWrap:'wrap'}}><button type="button" className="secondary" aria-label="تصغير اللوحة" disabled={zoom<=1} onClick={()=>setZoom(z=>Math.max(1,Math.round((z-.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>−</button><b style={{minWidth:52,textAlign:'center',fontSize:12}}>{Math.round(zoom*100)}٪</b><button type="button" className="secondary" aria-label="تكبير اللوحة" disabled={zoom>=4} onClick={()=>setZoom(z=>Math.min(4,Math.round((z+.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>+</button>{modeBtn('pan','تحريك العرض',zoom<=1)}{modeBtn('move','تحريك العنصر',false)}<button type="button" className="secondary" disabled={!selectedItem||!!selectedItem.locked} onClick={()=>{const a=autoAlignGeometry(selectedItem,canvasHeight);if(a)patch(selectedItem.id,a);}} style={{minWidth:44,fontSize:12,lineHeight:1.4,padding:'6px 10px'}}>محاذاة تلقائيًا</button></div><div ref={wrapRef} className="konva-wrap" onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} style={{overflow:'auto',justifyContent:zoom>1?'flex-start':'center',maxHeight:frame.h+16,touchAction:'none',cursor:panMode?'grab':'default'}}><Stage ref={stageRef} width={Math.round(900*scale)} height={Math.round(canvasHeight*scale)} scaleX={scale} scaleY={scale} onMouseDown={startPan} onTouchStart={startPan}>
+ return <div><div style={{display:'flex',justifyContent:'center',alignItems:'center',gap:12,marginBottom:8,flexWrap:'wrap'}}><button type="button" className="secondary" aria-label="تصغير اللوحة" disabled={zoom<=1} onClick={()=>setZoom(z=>Math.max(1,Math.round((z-.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>−</button><b style={{minWidth:52,textAlign:'center',fontSize:12}}>{Math.round(zoom*100)}٪</b><button type="button" className="secondary" aria-label="تكبير اللوحة" disabled={zoom>=4} onClick={()=>setZoom(z=>Math.min(4,Math.round((z+.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>+</button>{modeBtn('pan','تحريك العرض',zoom<=1)}{modeBtn('move','تحريك العنصر',false)}<button type="button" className="secondary" disabled={!selectedItem||!!selectedItem.locked} onClick={()=>{const a=autoAlignGeometry(selectedItem,canvasHeight);if(a)patch(selectedItem.id,a);}} style={{minWidth:44,fontSize:12,lineHeight:1.4,padding:'6px 10px'}}>محاذاة تلقائيًا</button></div><div ref={wrapRef} className="konva-wrap" onPointerDown={startWrapPan} onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} style={{overflow:'auto',justifyContent:zoom>1?'flex-start':'center',maxHeight:frame.h+16,touchAction:'none',cursor:panMode?'grab':'default'}}><div className="konva-pan-space" style={{padding:`${pad.y}px ${pad.x}px`,flexShrink:0}}><Stage ref={stageRef} width={Math.round(900*scale)} height={Math.round(canvasHeight*scale)} scaleX={scale} scaleY={scale} onMouseDown={startPan} onTouchStart={startPan}>
  {/* 0.2.33: items and handles clip at the GOLD editor frame itself
      (inset FRAME_INSET), not merely the board edges — Hilal: «نجح
      التوسيع لكن الصوره تخرج خارج إطار المحرر». The background alone
@@ -295,5 +308,5 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  <Layer clipX={FRAME_INSET} clipY={FRAME_INSET} clipWidth={900-2*FRAME_INSET} clipHeight={canvasHeight-2*FRAME_INSET}>
  {selectedProxy&&!panMode&&<Rect id={selectedItem.id+'-proxy'} x={selectedProxy.x+selectedProxy.width/2} y={selectedProxy.y+selectedProxy.height/2} offsetX={selectedProxy.width/2} offsetY={selectedProxy.height/2} width={selectedProxy.width} height={selectedProxy.height} rotation={selectedItem.rotation||0} fill="rgba(0,0,0,0)" listening={false} {...proxyHandlers}/>}
  <Transformer ref={trRef} rotateEnabled rotateAnchorOffset={rotateOffset} keepRatio={false} borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill="#171411" boundBoxFunc={(oldBox,newBox)=>boundTransformBox(oldBox,newBox,scale,canvasHeight,selectedAspect,expandCtx)}/>
- </Layer></Stage></div></div>;
+ </Layer></Stage></div></div></div>;
 }
