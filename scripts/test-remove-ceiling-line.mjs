@@ -1,0 +1,63 @@
+// 0.2.70 (Hilal): removing the tilted air conditioner in 0.2.69 left
+// its brown rectangular ghost on the wall under the ceiling line.
+// Scene like his screenshot: cream wall, blue/green mural ceiling,
+// tilted wooden trim band between them, tilted element box crossing
+// the trim. The fill must continue wall, trim and ceiling each on
+// its own side: low RMSE against ground truth and almost no brown
+// excess where the ground truth is wall.
+import { inpaintAsync } from '../src/editor/inpaint.js';
+
+let failed = 0;
+const check = (name, ok, detail) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}: ${detail}`); if (!ok) failed++; };
+
+function scene(W, H, cyFrac) {
+  const gt = new Uint8ClampedArray(W * H * 4), data = new Uint8ClampedArray(W * H * 4), mask = new Uint8Array(W * H);
+  let seed = 11; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const lineY = x => H * 0.34 - (x / W) * H * 0.07;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const k = (y * W + x) * 4;
+    const tex = Math.sin(x * 0.11) * Math.cos(y * 0.09) * 4 + (rnd() - 0.5) * 7;
+    const ly = lineY(x);
+    if (y < ly - 14) {
+      const blob = Math.sin(x * 0.012 + Math.sin(y * 0.02) * 2) * 0.5 + 0.5;
+      gt[k] = 70 + blob * 40 + tex; gt[k + 1] = 150 + blob * 45 + tex; gt[k + 2] = 205 - blob * 55 + tex;
+    } else if (y < ly + 14) { gt[k] = 150 + tex; gt[k + 1] = 102 + tex; gt[k + 2] = 55 + tex; }
+    else { const g = y / H; gt[k] = 232 - g * 18 + tex; gt[k + 1] = 210 - g * 16 + tex; gt[k + 2] = 160 - g * 12 + tex; }
+    gt[k + 3] = 255;
+  }
+  data.set(gt);
+  const cx = W * 0.72, cy = H * cyFrac, hw = W * 0.17, hh = H * 0.038;
+  const ang = -10 * Math.PI / 180, cos = Math.cos(ang), sin = Math.sin(ang);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const dx = x - cx, dy = y - cy, u = dx * cos + dy * sin, v = -dx * sin + dy * cos;
+    const k = (y * W + x) * 4;
+    if (Math.abs(u) < hw && Math.abs(v) < hh + 10 && v > hh - 2) { data[k] = 190; data[k + 1] = 165; data[k + 2] = 130; }
+    if (Math.abs(u) < hw && Math.abs(v) < hh) { data[k] = 242; data[k + 1] = 240; data[k + 2] = 238; }
+    if (Math.abs(u) < hw + 16 && Math.abs(v) < hh + 16) mask[y * W + x] = 1;
+  }
+  return { gt, data, mask };
+}
+
+for (const cyFrac of [0.325, 0.355, 0.385]) {
+  const W = 1200, H = 1600, { gt, data, mask } = scene(W, H, cyFrac);
+  let lastP = 0, monotonic = true;
+  const out = await inpaintAsync({ data }, mask, W, H, {
+    element: true,
+    onProgress: p => { if (p < lastP) monotonic = false; lastP = p; },
+  });
+  let se = 0, n = 0, brown = 0;
+  for (let i = 0; i < W * H; i++) {
+    if (!mask[i]) continue;
+    const k = i * 4;
+    for (let c = 0; c < 3; c++) { const d = out.data[k + c] - gt[k + c]; se += d * d; }
+    if ((out.data[k] - out.data[k + 2]) - (gt[k] - gt[k + 2]) > 35) brown++;
+    n++;
+  }
+  const rmse = Math.sqrt(se / (n * 3));
+  check(`ceiling-line cy=${cyFrac} no ghost`, rmse < 12 && brown / n < 0.02,
+    `RMSE=${rmse.toFixed(2)} brownExcess=${(100 * brown / n).toFixed(2)}% (0.2.69: RMSE 39, brown 3.5%)`);
+  check(`ceiling-line cy=${cyFrac} progress`, monotonic && lastP === 1, `monotonic=${monotonic}`);
+}
+
+if (failed) { console.error(`test-remove-ceiling-line: ${failed} failing case(s)`); process.exit(1); }
+console.log('test-remove-ceiling-line: all cases pass');

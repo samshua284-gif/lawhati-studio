@@ -212,7 +212,7 @@ function* upsampleInitSteps(coarse, level) {
 // exemplar patches (Criminisi priority + best-matching source patch from
 // the neighbourhood) so shadow bands and texture continue across instead
 // of a white column (same rows measured +27.9, near the original +29.8).
-function* patchSteps(source, output, repair, width, height, bbox, selected, patchRadius) {
+function* patchSteps(source, output, repair, width, height, bbox, selected, patchRadius, line = null) {
   const { minX, minY, maxX, maxY } = bbox;
   const bw = maxX - minX + 1, bh = maxY - minY + 1;
   const pr = patchRadius ?? Math.max(4, Math.min(6, Math.round(Math.sqrt(selected) / 12)));
@@ -274,6 +274,18 @@ function* patchSteps(source, output, repair, width, height, bbox, selected, patc
     candMean[ci * 3] = m0 / n; candMean[ci * 3 + 1] = m1 / n; candMean[ci * 3 + 2] = m2 / n;
     if ((ci & 2047) === 2047) yield 0.09;
   }
+  // Line-aware candidates (0.2.70, Hilal: the removed tilted air
+  // conditioner left a brown rectangular ghost under the ceiling line):
+  // a patch copied from the wooden trim / ceiling into the wall (or the
+  // reverse) prints that structure where it does not belong. Penalise
+  // candidates by how far their signed distance from the dominant
+  // straight edge (ceiling line) differs from the target's, so the fill
+  // continues each side from its own side at its own distance.
+  const candDist = line ? new Float32Array(candidates.length) : null;
+  if (line) for (let ci = 0; ci < candidates.length; ci++) {
+    const c = candidates[ci];
+    candDist[ci] = line.nx * (c % cw) + line.ny * ((c / cw) | 0) - line.c;
+  }
   const total = remaining;
   const front = new Set();
   const lx0 = minX - cx0, ly0 = minY - cy0, lx1 = maxX - cx0, ly1 = maxY - cy0;
@@ -305,7 +317,7 @@ function* patchSteps(source, output, repair, width, height, bbox, selected, patc
       const k = (yy * cw + xx) * 4;
       tm0 += vals[k]; tm1 += vals[k + 1]; tm2 += vals[k + 2]; tn++;
     }
-    let pool = candidates;
+    let pool = null; // candidate indices, mean-ordered when large
     if (tn && candidates.length > 1200) {
       tm0 /= tn; tm1 /= tn; tm2 /= tn;
       const diffs = new Float32Array(candidates.length);
@@ -317,14 +329,18 @@ function* patchSteps(source, output, repair, width, height, bbox, selected, patc
       // Order by mean diff only: the full exact search still runs, but
       // a good match early makes the per-candidate early break bite.
       order.sort((a, b) => diffs[a] - diffs[b]);
-      pool = Array.from(order, ci => candidates[ci]);
+      pool = order;
     }
-    let bestD = Infinity, bestSrc = pool[0], searched = 0;
+    let bestD = Infinity, bestSrc = candidates[0], searched = 0;
     const cmpStep = 1;
-    for (const c of pool) {
+    const targetDist = line ? line.nx * tx + line.ny * ty - line.c : 0;
+    for (let pi = 0; pi < candidates.length; pi++) {
+      const ci = pool ? pool[pi] : pi;
+      const c = candidates[ci];
       if ((++searched & 511) === 0) yield 0.1 + 0.82 * (1 - remaining / total);
       const sx = c % cw, sy = (c / cw) | 0;
-      let d = 0;
+      let d = line ? tn * (1.35 * (candDist[ci] - targetDist)) ** 2 : 0;
+      if (d >= bestD) continue;
       for (let dy = -pr; dy <= pr && d < bestD; dy += cmpStep) {
         const trow = (ty + dy) * cw + tx, srow = (sy + dy) * cw + sx;
         for (let dx = -pr; dx <= pr; dx += cmpStep) {
@@ -391,7 +407,7 @@ function* patchSteps(source, output, repair, width, height, bbox, selected, patc
 // luminance to the median of the known neighbours on the same row (legs and
 // bright ground together), smoothed vertically, feathered from the mask
 // edge so no hard step appears. Texture from the fill is preserved.
-function* tonalCorrectSteps(source, output, repair, width, height, bbox, scale = 1, featherDiv = 3, perChannel = false) {
+function* tonalCorrectSteps(source, output, repair, width, height, bbox, scale = 1, featherDiv = 3, perChannel = false, line = null) {
   const { minX, minY, maxX, maxY } = bbox;
   const bw = maxX - minX + 1, bh = maxY - minY + 1;
   if (bw < 16 || bh < 16) return;
@@ -401,14 +417,28 @@ function* tonalCorrectSteps(source, output, repair, width, height, bbox, scale =
   // ceiling): a luminance-only shift cannot turn a pale blue harmonic
   // average back into cream wall — the hue itself must match the row's
   // neighbours, channel by channel.
-  const delta = new Float32Array(bh * 3);
+  // Left and right references separately (0.2.70): pooling both sides
+  // of a row that crosses the ceiling line mixes ceiling and wall
+  // pixels, and per-channel medians of the mix invent a brown colour
+  // present on neither side — Hilal's rectangular ghost. Each side's
+  // correction is computed alone and blended across the row, or, when
+  // the dominant edge line is known, taken from the reference on the
+  // pixel's own side of the line.
+  const deltaL = new Float32Array(bh * 3), deltaR = new Float32Array(bh * 3);
+  const hasL = new Uint8Array(bh), hasR = new Uint8Array(bh);
   for (let y = minY; y <= maxY; y++) {
-    const refs = [], refCh = [[], [], []];
-    for (let x = Math.max(0, minX - refHalf); x < minX; x++) { const i = y * width + x; if (!repair[i]) { refs.push(lumAt(source, i)); if (perChannel) for (let c = 0; c < 3; c++) refCh[c].push(source[i * 4 + c]); } }
-    for (let x = maxX + 1; x <= Math.min(width - 1, maxX + refHalf); x++) { const i = y * width + x; if (!repair[i]) { refs.push(lumAt(source, i)); if (perChannel) for (let c = 0; c < 3; c++) refCh[c].push(source[i * 4 + c]); } }
     let fillSum = 0, fillN = 0; const fillCh = [0, 0, 0];
     for (let x = minX; x <= maxX; x++) { const i = y * width + x; if (repair[i]) { fillSum += lumAt(output, i); fillN++; if (perChannel) for (let c = 0; c < 3; c++) fillCh[c] += output[i * 4 + c]; } }
-    if (refs.length >= 8 && fillN) {
+    if (!fillN) continue;
+    const sides = [
+      [Math.max(0, minX - refHalf), minX - 1, deltaL, hasL],
+      [maxX + 1, Math.min(width - 1, maxX + refHalf), deltaR, hasR],
+    ];
+    for (const [x0, x1, delta, has] of sides) {
+      const refs = [], refCh = [[], [], []];
+      for (let x = x0; x <= x1; x++) { const i = y * width + x; if (!repair[i]) { refs.push(lumAt(source, i)); if (perChannel) for (let c = 0; c < 3; c++) refCh[c].push(source[i * 4 + c]); } }
+      if (refs.length < 8) continue;
+      has[y - minY] = 1;
       if (perChannel) {
         for (let c = 0; c < 3; c++) {
           refCh[c].sort((a, b) => a - b);
@@ -422,15 +452,16 @@ function* tonalCorrectSteps(source, output, repair, width, height, bbox, scale =
     }
     if ((y & 3) === 3) yield 0.93;
   }
+  const delta = deltaL; // smoothed/applied per side below via deltaL/deltaR
   // Smooth vertically (two box passes) so correction cannot band.
   const win = Math.max(3, Math.round(bh / 24) | 1), half = win >> 1;
-  for (let pass = 0; pass < 2; pass++) {
-    const src = Float32Array.from(delta);
+  for (const deltaSide of [deltaL, deltaR]) for (let pass = 0; pass < 2; pass++) {
+    const src = Float32Array.from(deltaSide);
     const cap = perChannel ? 95 : 70;
     for (let y = 0; y < bh; y++) for (let c = 0; c < 3; c++) {
       let s = 0, n = 0;
       for (let yy = Math.max(0, y - half); yy <= Math.min(bh - 1, y + half); yy++) { s += src[yy * 3 + c]; n++; }
-      delta[y * 3 + c] = Math.max(-cap, Math.min(cap, s / n));
+      deltaSide[y * 3 + c] = Math.max(-cap, Math.min(cap, s / n));
     }
   }
   // Chamfer distance inside repair mask for edge feathering.
@@ -453,17 +484,31 @@ function* tonalCorrectSteps(source, output, repair, width, height, bbox, scale =
   // it a gradient with no edge to see.
   const featherR = Math.max(6, Math.min(bw, bh) / featherDiv);
   for (let y = minY; y <= maxY; y++) {
-    const d0 = delta[(y - minY) * 3], d1 = delta[(y - minY) * 3 + 1], d2 = delta[(y - minY) * 3 + 2];
-    if (Math.abs(d0) < 0.5 && Math.abs(d1) < 0.5 && Math.abs(d2) < 0.5) continue;
+    const row = y - minY;
+    if (!hasL[row] && !hasR[row]) continue;
+    const leftSide = line ? Math.sign(line.nx * (minX - 1) + line.ny * y - line.c) : 0;
+    const rightSide = line ? Math.sign(line.nx * (maxX + 1) + line.ny * y - line.c) : 0;
     for (let x = minX; x <= maxX; x++) {
       const i = y * width + x;
       if (!repair[i]) continue;
-      const t = Math.min(1, dist[(y - minY) * bw + (x - minX)] / featherR);
+      let wL = hasL[row] ? 1 : 0, wR = hasR[row] ? 1 : 0;
+      if (line && wL && wR) {
+        const side = Math.sign(line.nx * x + line.ny * y - line.c);
+        if (side === leftSide && side !== rightSide) wR = 0;
+        else if (side === rightSide && side !== leftSide) wL = 0;
+        else { const t = bw > 1 ? (x - minX) / (bw - 1) : 0.5; wL = 1 - t; wR = t; }
+      } else if (wL && wR) {
+        const t = bw > 1 ? (x - minX) / (bw - 1) : 0.5; wL = 1 - t; wR = t;
+      }
+      const wSum = wL + wR;
+      if (!wSum) continue;
+      const t = Math.min(1, dist[row * bw + (x - minX)] / featherR);
       const wgt = t * t * (3 - 2 * t);
       const k = i * 4;
-      output[k] = Math.max(0, Math.min(255, output[k] + d0 * wgt));
-      output[k + 1] = Math.max(0, Math.min(255, output[k + 1] + d1 * wgt));
-      output[k + 2] = Math.max(0, Math.min(255, output[k + 2] + d2 * wgt));
+      for (let c = 0; c < 3; c++) {
+        const d = (deltaL[row * 3 + c] * wL + deltaR[row * 3 + c] * wR) / wSum;
+        output[k + c] = Math.max(0, Math.min(255, output[k + c] + d * wgt));
+      }
     }
     if ((y & 7) === 7) yield 0.96;
   }
@@ -478,7 +523,7 @@ function* tonalCorrectSteps(source, output, repair, width, height, bbox, scale =
 // narrow structured selection now gets harmonic + half-strength row tonal
 // + this: the high-frequency residual of the side strips, mirrored in and
 // crossfaded, so ground grain continues across without copying structures.
-function* textureSteps(source, output, repair, width, height, bbox, amp = 0.65, twoD = false) {
+function* textureSteps(source, output, repair, width, height, bbox, amp = 0.65, twoD = false, line = null) {
   const { minX, minY, maxX, maxY } = bbox;
   const bw = maxX - minX + 1;
   const strip = Math.max(8, Math.round(bw * 0.3));
@@ -519,9 +564,19 @@ function* textureSteps(source, output, repair, width, height, bbox, amp = 0.65, 
       const rx = Math.min(width - 1, maxX + 1 + Math.round((1 - t) * strip));
       const edgeDist = Math.min(x - minX, maxX - x, y - minY, maxY - y);
       const fade = Math.min(1, Math.max(0, edgeDist) / fadeR);
+      // Same-side texture only (0.2.70): mirrored residual from across
+      // the ceiling line would print trim/ceiling grain into the wall.
+      let wL = 1 - t, wR = t;
+      if (line) {
+        const side = Math.sign(line.nx * x + line.ny * y - line.c);
+        if (Math.sign(line.nx * lx + line.ny * y - line.c) !== side) wL = 0;
+        if (Math.sign(line.nx * rx + line.ny * y - line.c) !== side) wR = 0;
+      }
+      const wSum = wL + wR;
+      if (!wSum) continue;
       for (let c = 0; c < 3; c++)
         output[k + c] = Math.max(0, Math.min(255,
-          output[k + c] + (resid(lx, y, c) * (1 - t) + resid(rx, y, c) * t) * amp * fade));
+          output[k + c] + (resid(lx, y, c) * wL + resid(rx, y, c) * wR) / wSum * amp * fade));
     }
     if ((y & 7) === 7) yield 0.97;
   }
@@ -903,6 +958,167 @@ function* mapSteps(gen, lo, hi, srcLo = 0, srcHi = 1) {
   return step.value;
 }
 
+
+// Dominant straight edge through/near the repair box (0.2.70, Hilal:
+// removing the tilted air conditioner in 0.2.69 left its brown
+// rectangular ghost on the wall under the ceiling line). The ceiling
+// line is a long straight edge crossing the box; fill stages that
+// ignore it copy trim/ceiling structure into the wall and mix ceiling
+// with wall in row statistics, inventing brown. Detect it by a small
+// Hough vote of strong, aligned gradients in the ring around the box,
+// refine by weighted PCA, and accept only a line that spans most of
+// the box width and splits the mask into two real sides.
+function* detectEdgeLineSteps(source, repair, width, height, bbox) {
+  const { minX, minY, maxX, maxY } = bbox;
+  const bw = maxX - minX + 1, bh = maxY - minY + 1;
+  const margin = 90;
+  const x0 = Math.max(1, minX - margin), x1 = Math.min(width - 2, maxX + margin);
+  const y0 = Math.max(1, minY - margin), y1 = Math.min(height - 2, maxY + margin);
+  const lum = (x, y) => { const k = (y * width + x) * 4; return 0.299 * source[k] + 0.587 * source[k + 1] + 0.114 * source[k + 2]; };
+  const edges = [];
+  for (let y = y0; y <= y1; y += 2) {
+    for (let x = x0; x <= x1; x += 2) {
+      const i = y * width + x;
+      if (x >= minX && x <= maxX && y >= minY && y <= maxY) continue; // ring outside the box only
+      if (repair[i] || repair[i - 1] || repair[i + 1] || repair[i - width] || repair[i + width]) continue;
+      const gx = (lum(x + 1, y) - lum(x - 1, y)) / 2;
+      const gy = (lum(x, y + 1) - lum(x, y - 1)) / 2;
+      const mag = Math.hypot(gx, gy);
+      if (mag > 24) edges.push([x, y, gx, gy, mag]);
+    }
+    if ((y & 31) === 31) yield 0.03;
+  }
+  if (edges.length < 60) return null;
+  const bins = new Map();
+  for (let deg = -40; deg <= 130; deg += 2) {
+    if (deg > 40 && deg < 50) continue;
+    const theta = deg * Math.PI / 180;
+    const dirx = Math.cos(theta), diry = Math.sin(theta);
+    const nx = -diry, ny = dirx;
+    for (const [x, y, gx, gy, mag] of edges) {
+      if (Math.abs(gx * nx + gy * ny) < 0.85 * mag) continue;
+      const rho = nx * x + ny * y, t = dirx * x + diry * y;
+      const key = deg * 100000 + Math.round(rho / 8);
+      let bin = bins.get(key);
+      if (!bin) { bin = { deg, nx, ny, rho: Math.round(rho / 8) * 8, w: 0, n: 0, tmin: t, tmax: t }; bins.set(key, bin); }
+      bin.w += mag * Math.sqrt(mag); bin.n++;
+      if (t < bin.tmin) bin.tmin = t;
+      if (t > bin.tmax) bin.tmax = t;
+    }
+    yield 0.035;
+  }
+  let best = null;
+  for (const bin of bins.values()) {
+    const span = bin.tmax - bin.tmin;
+    if (span < 0.5 * bw || bin.n < 24) continue;
+    const score = bin.w * Math.min(1, span / bw);
+    if (!best || score > best.score) best = { ...bin, score };
+  }
+  if (!best) return null;
+  // Refine angle/rho by a fine Hough search around the coarse peak:
+  // a degree of angle error thins the wooden trim to nothing over a
+  // 400px walk along the line, so the angle must be sub-degree.
+  let refined = null;
+  for (let deg = best.deg - 3; deg <= best.deg + 3; deg += 0.25) {
+    const theta = deg * Math.PI / 180;
+    const nx = -Math.sin(theta), ny = Math.cos(theta);
+    const hist = new Map();
+    for (const [x, y, gx, gy, mag] of edges) {
+      if (Math.abs(gx * nx + gy * ny) < 0.85 * mag) continue;
+      const rho = nx * x + ny * y;
+      if (Math.abs(rho - best.rho) > 26) continue;
+      const bin = Math.round(rho / 3);
+      hist.set(bin, (hist.get(bin) || 0) + mag * Math.sqrt(mag));
+    }
+    for (const [bin, w] of hist) {
+      if (!refined || w > refined.w) refined = { deg, nx, ny, rho: bin * 3, w };
+    }
+  }
+  if (!refined) return null;
+  let { nx, ny } = refined;
+  let sw = 0, rhoSum = 0; const near = [];
+  for (const [x, y, gx, gy, mag] of edges) {
+    const rho = nx * x + ny * y;
+    if (Math.abs(rho - refined.rho) > 5) continue;
+    if (Math.abs(gx * nx + gy * ny) < 0.8 * mag) continue;
+    near.push([x, y, mag]); sw += mag; rhoSum += rho * mag;
+  }
+  if (near.length < 24 || !sw) return null;
+  let c = rhoSum / sw;
+  const lumAt = (x, y) => lum(Math.max(1, Math.min(width - 2, x)), Math.max(1, Math.min(height - 2, y)));
+  let gDot = 0;
+  for (const [x, y] of near) gDot += lumAt(x + Math.round(nx * 3), y + Math.round(ny * 3)) - lumAt(x - Math.round(nx * 3), y - Math.round(ny * 3));
+  if (gDot < 0) { nx = -nx; ny = -ny; c = -c; }
+  const line = { nx, ny, c };
+  // The line must split the mask into two real sides.
+  let pos = 0, neg = 0;
+  for (let y = minY; y <= maxY; y += 2) for (let x = minX; x <= maxX; x += 2) {
+    if (!repair[y * width + x]) continue;
+    if (nx * x + ny * y - line.c > 0) pos++; else neg++;
+  }
+  const total = pos + neg;
+  if (!total || Math.min(pos, neg) / total < 0.05) return null;
+  return line;
+}
+
+
+// Line-continuation fill (0.2.70): when a dominant straight edge
+// (ceiling line / wooden trim) crosses a large element box, exemplar
+// patches still printed a brown wedge ghost on Hilal's wall — the
+// thin triangle of mask above the line has almost no same-side source
+// patches, so trim and ceiling colours leaked below it. Continue the
+// picture along the line itself instead: each masked pixel takes the
+// known colour found by walking along the line direction (same signed
+// distance from the line, so wall stays wall, trim stays trim and
+// ceiling stays ceiling) to just outside the mask, blended from both
+// directions by distance. The line, the trim band and the wall
+// gradient all continue straight through where the element was.
+function* lineFillSteps(source, output, repair, width, height, bbox, line) {
+  const { minX, minY, maxX, maxY } = bbox;
+  const dirx = -line.ny, diry = line.nx;
+  const sample = (x, y) => {
+    const x0 = Math.max(0, Math.min(width - 2, Math.floor(x)));
+    const y0 = Math.max(0, Math.min(height - 2, Math.floor(y)));
+    const fx = Math.max(0, Math.min(1, x - x0)), fy = Math.max(0, Math.min(1, y - y0));
+    const out = [0, 0, 0, 0];
+    for (let c = 0; c < 4; c++) {
+      const top = source[(y0 * width + x0) * 4 + c] * (1 - fx) + source[(y0 * width + x0 + 1) * 4 + c] * fx;
+      const bot = source[((y0 + 1) * width + x0) * 4 + c] * (1 - fx) + source[((y0 + 1) * width + x0 + 1) * 4 + c] * fx;
+      out[c] = top * (1 - fy) + bot * fy;
+    }
+    return out;
+  };
+  let filled = 0, total = 0;
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      const i = y * width + x;
+      if (!repair[i]) continue;
+      total++;
+      let wSum = 0; const acc = [0, 0, 0, 0];
+      for (const sign of [1, -1]) {
+        let px = x, py = y, dist = 0, found = false;
+        while (dist < 1600) {
+          px += dirx * sign * 3; py += diry * sign * 3; dist += 3;
+          const ix = Math.round(px), iy = Math.round(py);
+          if (ix < 0 || iy < 0 || ix >= width || iy >= height) break;
+          if (!repair[iy * width + ix]) { found = true; break; }
+        }
+        if (!found) continue;
+        const col = sample(px + dirx * sign * 2, py + diry * sign * 2);
+        const w = 1 / (dist + 24);
+        for (let c = 0; c < 4; c++) acc[c] += col[c] * w;
+        wSum += w;
+      }
+      if (!wSum) continue;
+      const k = i * 4;
+      for (let c = 0; c < 4; c++) output[k + c] = Math.round(acc[c] / wSum);
+      filled++;
+    }
+    if ((y & 7) === 7) yield 0.05 + 0.8 * ((y - minY) / Math.max(1, maxY - minY));
+  }
+  return total > 0 && filled / total > 0.98;
+}
+
 // Generator core: yields progress fractions in [0,1], returns ImageData.
 function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   const source = imageData.data;
@@ -987,6 +1203,18 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   // fill continues the wall and the ceiling line (RMSE 16.7), run at
   // half scale on the crop around the box so a weak phone can carry
   // it, then per-channel row tonal + texture + grain at full size.
+  const edgeLine = opts.element && selected > 40000 && bw >= 96 && bh >= 64
+    ? yield* detectEdgeLineSteps(source, repair, width, height, { minX, minY, maxX, maxY })
+    : null;
+  if (edgeLine && opts.patch !== false) {
+    const lineFilled = yield* lineFillSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, edgeLine);
+    if (lineFilled) {
+      yield* mapSteps(textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.9, true, edgeLine), 0.88, 0.96, 0.97, 0.97);
+      yield* mapSteps(grainSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.55), 0.96, 0.998, 0.975, 0.985);
+      yield 1;
+      return makeImageData(output, width, height);
+    }
+  }
   if (opts.element && selected > 40000 && bw >= 96 && bh >= 64 && opts.patch !== false) {
     const margin = 120, S = 2;
     const cx0 = Math.max(0, minX - margin), cy0 = Math.max(0, minY - margin);
@@ -1018,8 +1246,12 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
       minX: Math.max(0, Math.floor((minX - cx0) / S)), minY: Math.max(0, Math.floor((minY - cy0) / S)),
       maxX: Math.min(sw - 1, Math.ceil((maxX - cx0) / S)), maxY: Math.min(sh - 1, Math.ceil((maxY - cy0) / S)),
     };
+    const smallLine = edgeLine ? {
+      nx: edgeLine.nx, ny: edgeLine.ny,
+      c: (edgeLine.c - edgeLine.nx * cx0 - edgeLine.ny * cy0) / S,
+    } : null;
     const patched = yield* mapSteps(
-      patchSteps(smallSource, smallOutput, smallRepair, sw, sh, smallBbox, smallSelected, opts.patchRadius),
+      patchSteps(smallSource, smallOutput, smallRepair, sw, sh, smallBbox, smallSelected, opts.patchRadius, smallLine),
       0.05, 0.85, 0.05, 1);
     if (patched) {
       for (let y = minY; y <= maxY; y++) {
@@ -1039,8 +1271,8 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
         }
         if ((y & 15) === 15) yield 0.86 + 0.04 * ((y - minY) / Math.max(1, maxY - minY));
       }
-      yield* mapSteps(tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 1, 6, true), 0.90, 0.95, 0.93, 0.96);
-      yield* mapSteps(textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.9, true), 0.95, 0.98, 0.97, 0.97);
+      yield* mapSteps(tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 1, 6, true, edgeLine), 0.90, 0.95, 0.93, 0.96);
+      yield* mapSteps(textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.9, true, edgeLine), 0.95, 0.98, 0.97, 0.97);
       yield* mapSteps(grainSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.55), 0.98, 0.998, 0.975, 0.985);
       yield 1;
       return makeImageData(output, width, height);
@@ -1256,8 +1488,8 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   // with a coloured ceiling above and a tilted element box crossing
   // the line: RMSE inside the box 27.6 -> 17.7, no white patch.
   if (opts.element && !structured && bw >= 96 && bh >= 64) {
-    yield* mapSteps(tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 1, 6, true), 0.96, 0.98, 0.93, 0.96);
-    yield* mapSteps(textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.9, true), 0.98, 0.99, 0.97, 0.97);
+    yield* mapSteps(tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 1, 6, true, edgeLine), 0.96, 0.98, 0.93, 0.96);
+    yield* mapSteps(textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.9, true, edgeLine), 0.98, 0.99, 0.97, 0.97);
     yield* mapSteps(grainSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.55), 0.99, 0.998, 0.975, 0.985);
   }
   if (structured) {
@@ -1321,3 +1553,4 @@ function makeImageData(data, width, height) {
   if (typeof ImageData !== 'undefined') return new ImageData(data, width, height);
   return { data, width, height };
 }
+
