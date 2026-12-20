@@ -41,15 +41,23 @@ export function dragCanvasScroll(start, dx, dy, bounds) {
 // view-only scale of frame+image together; it never changes the
 // image's stored place or size, so zooming back out returns it to
 // exactly the last place specified before zooming.
-export function fitImageWithinFrame(x, y, width, height, frameWidth, frameHeight) {
+// The gold frame is drawn inset from the board edges; the photo's
+// edges must stay inside THAT frame, not merely inside the board
+// (Hilal 0.2.22: «الافقي ما زالت حواف الصوره ظاهره من الاطار» —
+// contained height was the full 300 while the gold frame is 280
+// tall, so the photo protruded 10 above and 10 below it).
+export const FRAME_INSET = 10;
+
+export function fitImageWithinFrame(x, y, width, height, frameWidth, frameHeight, inset = 0) {
+  const i = Math.max(0, Number(inset) || 0);
   const w0 = Math.max(1, Number(width) || 1);
   const h0 = Math.max(1, Number(height) || 1);
-  const k = Math.min(1, frameWidth / w0, frameHeight / h0);
+  const k = Math.min(1, (frameWidth - 2 * i) / w0, (frameHeight - 2 * i) / h0);
   const width2 = w0 * k;
   const height2 = h0 * k;
   return {
-    x: Math.max(0, Math.min(frameWidth - width2, Number(x) || 0)),
-    y: Math.max(0, Math.min(frameHeight - height2, Number(y) || 0)),
+    x: Math.max(i, Math.min(frameWidth - i - width2, Number(x) || 0)),
+    y: Math.max(i, Math.min(frameHeight - i - height2, Number(y) || 0)),
     width: width2,
     height: height2,
   };
@@ -57,9 +65,10 @@ export function fitImageWithinFrame(x, y, width, height, frameWidth, frameHeight
 
 // Clamp an image's position wholly inside the board frame while
 // dragging it: it stops at each frame edge and never crosses it.
-export function clampImageWithinFrame(x, y, width, height, frameWidth, frameHeight) {
+export function clampImageWithinFrame(x, y, width, height, frameWidth, frameHeight, inset = 0) {
+  const i = Math.max(0, Number(inset) || 0);
   const clampAxis = (pos, size, frame) =>
-    Math.max(0, Math.min(Math.max(0, frame - size), pos));
+    Math.max(i, Math.min(Math.max(i, frame - i - size), pos));
   return {
     x: clampAxis(x, width, frameWidth),
     y: clampAxis(y, height, frameHeight),
@@ -132,13 +141,14 @@ export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect) {
 // resizing it clears frameContain (DesignCanvas patch), after
 // which it is an ordinary placed image, still clamped wholly
 // inside the frame (0.2.14 rules unchanged).
-export function containRectInFrame(aspectWidth, aspectHeight, frameWidth, frameHeight) {
+export function containRectInFrame(aspectWidth, aspectHeight, frameWidth, frameHeight, inset = 0) {
+  const i = Math.max(0, Number(inset) || 0);
   const aw = Math.max(1, Number(aspectWidth) || 1);
   const ah = Math.max(1, Number(aspectHeight) || 1);
-  const scale = Math.min(frameWidth / aw, frameHeight / ah);
+  const scale = Math.min((frameWidth - 2 * i) / aw, (frameHeight - 2 * i) / ah);
   const width = aw * scale;
   const height = ah * scale;
-  return { x: (frameWidth - width) / 2, y: (frameHeight - height) / 2, width, height };
+  return { x: i + (frameWidth - 2 * i - width) / 2, y: i + (frameHeight - 2 * i - height) / 2, width, height };
 }
 
 // Content aspect of an image item: the white-margin-trimmed region
@@ -229,12 +239,61 @@ export function orderFrameFillBehind(items, canvasHeight) {
 // finger's SCREEN coordinates through here. displayScale is screen
 // px per logical board unit (displayed stage width / 900), which
 // already accounts for the fitted stage scale and any CSS shrink.
-export function touchDragPosition(startClient, client, orig, width, height, canvasHeight, displayScale) {
+export function touchDragPosition(startClient, client, orig, width, height, canvasHeight, displayScale, inset = FRAME_INSET) {
   const s = Number(displayScale) > 0 ? Number(displayScale) : 1;
   return clampImageWithinFrame(
     (Number(orig.x) || 0) + ((Number(client.x) || 0) - (Number(startClient.x) || 0)) / s,
     (Number(orig.y) || 0) + ((Number(client.y) || 0) - (Number(startClient.y) || 0)) / s,
-    width, height, 900, canvasHeight);
+    width, height, 900, canvasHeight, inset);
+}
+
+// 0.2.23, Hilal: «تحريك المقابض لايعمل في الافقي والعمودي».
+// Konva Transformer anchors are anchorSize=10 LOGICAL units, and
+// the stage is fitted at scale ~0.38 (horizontal) / ~0.16
+// (vertical) on his phone — a 4px / 2px touch target no finger
+// can grab, however correct boundTransformBox is. Image handles
+// therefore get the same own touch path as the photo drag
+// (0.2.22): large hit areas in DesignCanvas feed the finger's
+// screen coordinates through here. Every handle (side, top,
+// bottom, corner) resizes aspect-locked, the opposite edge (or
+// centre, for edge-centre handles) anchored, capped so the photo
+// never crosses the gold frame.
+export function resizeImageByHandle(orig, handle, dx, dy, aspect, canvasHeight, inset = FRAME_INSET) {
+  const i = Math.max(0, Number(inset) || 0);
+  const ratio = Number(aspect) > 0 ? Number(aspect) : orig.width / orig.height;
+  const sx = handle.includes('left') ? -1 : handle.includes('right') ? 1 : 0;
+  const sy = handle.includes('top') ? -1 : handle.includes('bottom') ? 1 : 0;
+  let width = orig.width, height = orig.height;
+  if (sx && sy) {
+    const w = orig.width + sx * dx, h = orig.height + sy * dy;
+    if (Math.abs(h - orig.height) / orig.height > Math.abs(w - orig.width) / orig.width) {
+      height = h; width = height * ratio;
+    } else { width = w; height = width / ratio; }
+  } else if (sx) { width = orig.width + sx * dx; height = width / ratio; }
+  else if (sy) { height = orig.height + sy * dy; width = height * ratio; }
+  const cx = orig.x + orig.width / 2, cy = orig.y + orig.height / 2;
+  const maxW = sx < 0 ? orig.x + orig.width - i
+    : sx > 0 ? 900 - i - orig.x
+    : 2 * Math.min(cx - i, 900 - i - cx);
+  const maxH = sy < 0 ? orig.y + orig.height - i
+    : sy > 0 ? canvasHeight - i - orig.y
+    : 2 * Math.min(cy - i, canvasHeight - i - cy);
+  const cap = Math.min(1, maxW / width, maxH / height);
+  width *= cap; height *= cap;
+  const minH = 40, minW = minH * ratio;
+  if (height < minH && maxH >= minH && maxW >= minW) { height = minH; width = minW; }
+  const x = sx < 0 ? orig.x + orig.width - width : sx > 0 ? orig.x : cx - width / 2;
+  const y = sy < 0 ? orig.y + orig.height - height : sy > 0 ? orig.y : cy - height / 2;
+  const p = clampImageWithinFrame(x, y, width, height, 900, canvasHeight, i);
+  return { x: p.x, y: p.y, width, height };
+}
+
+export function handleTouchResizePosition(startClient, client, orig, handle, aspect, canvasHeight, displayScale, inset = FRAME_INSET) {
+  const s = Number(displayScale) > 0 ? Number(displayScale) : 1;
+  return resizeImageByHandle(orig, handle,
+    ((Number(client.x) || 0) - (Number(startClient.x) || 0)) / s,
+    ((Number(client.y) || 0) - (Number(startClient.y) || 0)) / s,
+    aspect, canvasHeight, inset);
 }
 
 export function clampImageItem(item, canvasHeight) {
@@ -242,7 +301,7 @@ export function clampImageItem(item, canvasHeight) {
   if (item.frameContain || item.coverFrame || item.coverTrim || item.coverBg) {
     const aspect = imageContentAspect(item);
     if (aspect) {
-      const rect = containRectInFrame(aspect.width, aspect.height, 900, canvasHeight);
+      const rect = containRectInFrame(aspect.width, aspect.height, 900, canvasHeight, FRAME_INSET);
       const trim = item.contentTrim || item.coverTrim;
       // 0.2.21, Hilal: «نجح الأمر لكن شد الصوره للاسفل في العمودي
       // واليسار او اليمين للأفقي لايعمل». The contained photo must
@@ -262,17 +321,18 @@ export function clampImageItem(item, canvasHeight) {
           const slack = frame - size;
           return slack > 0.5 ? Math.max(0, Math.min(1, (Number(pos) || 0) / slack)) : 0.5;
         };
-        x = frac(item.x, item.width, 900) * Math.max(0, 900 - rect.width);
+        x = FRAME_INSET + frac(item.x - FRAME_INSET, item.width, 900 - 2 * FRAME_INSET)
+          * Math.max(0, 900 - 2 * FRAME_INSET - rect.width);
         // Old frame height is stored on the item; without it
         // (0.2.20 saves) a width-flush photo's y fraction is
         // unknowable, so it re-centres on that axis once.
         const oldH = Number(item.containFrameHeight) || 0;
-        y = (oldH ? frac(item.y, item.height, oldH)
-          : item.width >= 899.5 ? 0.5 : frac(item.y, item.height, canvasHeight))
-          * Math.max(0, canvasHeight - rect.height);
+        y = FRAME_INSET + (oldH ? frac(item.y - FRAME_INSET, item.height, oldH - 2 * FRAME_INSET)
+          : item.width >= 879.5 ? 0.5 : frac(item.y - FRAME_INSET, item.height, canvasHeight - 2 * FRAME_INSET))
+          * Math.max(0, canvasHeight - 2 * FRAME_INSET - rect.height);
         // Same frame, same size: keep the exact stored position.
         if (item.width === rect.width && item.height === rect.height) {
-          const p = clampImageWithinFrame(item.x, item.y, rect.width, rect.height, 900, canvasHeight);
+          const p = clampImageWithinFrame(item.x, item.y, rect.width, rect.height, 900, canvasHeight, FRAME_INSET);
           x = p.x; y = p.y;
         }
       }

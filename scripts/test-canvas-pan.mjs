@@ -7,7 +7,7 @@
 // scrollTop by dy (board moves down by dy), and likewise horizontally.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, dragBoundPosition, touchDragPosition, boundTransformBox, clampImageItem, containRectInFrame, imageExportViewBox, trimWhiteMargins } from '../src/editor/canvasPan.js';
+import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, dragBoundPosition, touchDragPosition, handleTouchResizePosition, boundTransformBox, clampImageItem, containRectInFrame, imageExportViewBox, trimWhiteMargins, FRAME_INSET } from '../src/editor/canvasPan.js';
 import { fitCanvas } from '../src/editor/canvasFit.js';
 import { dragRetouchPan } from '../src/editor/retouchPan.js';
 
@@ -160,7 +160,7 @@ assert.match(canvas, /canDrag=\{!panMode\}/, 'elements not draggable while zoome
 assert.match(canvas, /const panMode=zoom>1;/, '0.2.14: zoomed is always view-pan, no element-move while zoomed');
 assert.match(canvas, /modeBtn\('move','تحريك العنصر',zoom>1\)/, 'element-move button disabled while zoomed');
 assert.match(canvas, /draggable=\{!panMode&&!it\.locked\}/, 'text not draggable in pan mode');
-assert.match(canvas, /const node=panMode\?null:stage\.findOne/, 'transformer hidden in pan mode');
+assert.match(canvas, /const node=panMode\|\|selItem\?\.type==='image'\?null:stage\.findOne/, 'transformer hidden in pan mode and never attached to images (0.2.23 custom handles)');
 assert.match(canvas, /clipX=\{0\} clipY=\{0\} clipWidth=\{900\} clipHeight=\{canvasHeight\}/, 'items clipped to board frame');
 assert.ok(canvas.indexOf('clipWidth={900}') < canvas.indexOf('stroke="#e9b94f" strokeWidth={5}'), 'gold frame drawn after (above) items, never hidden behind image');
 assert.match(canvas, /touchDragPosition\(start,point\(ev\),orig/, 'image drag bounded by touchDragPosition clamp (0.2.22)');
@@ -238,14 +238,14 @@ assert.match(app, /useEffect\(\(\)=>\{setItems\(cur=>\{const next=clampImages\(c
     const saved = { id: 'img1', type: 'image', x: 0, y: 0, width: 900, height: boardH,
       coverFrame: true, coverTrim: trim, coverBg: '#96aacd', sourceWidth: W, sourceHeight: H };
     const opened = clampImageItem(saved, boardH);
-    const rect = containRectInFrame(region.width, region.height, 900, boardH);
+    const rect = containRectInFrame(region.width, region.height, 900, boardH, FRAME_INSET);
     assert.deepEqual({ x: opened.x, y: opened.y, width: opened.width, height: opened.height }, rect,
       `board ${boardH}: photo contained whole at its own shape, centred`);
     assert.ok(Math.abs(opened.width / opened.height - region.width / region.height) < 1e-9,
       `board ${boardH}: natural aspect, no stretch`);
-    assert.ok(opened.x >= 0 && opened.y >= 0 && opened.x + opened.width <= 900 + 1e-9
-      && opened.y + opened.height <= boardH + 1e-9, `board ${boardH}: wholly inside frame`);
-    assert.ok(Math.abs(opened.width - 900) < 1e-9 || Math.abs(opened.height - boardH) < 1e-9,
+    assert.ok(opened.x >= FRAME_INSET && opened.y >= FRAME_INSET && opened.x + opened.width <= 900 - FRAME_INSET + 1e-9
+      && opened.y + opened.height <= boardH - FRAME_INSET + 1e-9, `board ${boardH}: wholly inside gold frame, zero protrusion`);
+    assert.ok(Math.abs(opened.width - (900 - 2 * FRAME_INSET)) < 1e-9 || Math.abs(opened.height - (boardH - 2 * FRAME_INSET)) < 1e-9,
       `board ${boardH}: as large as its shape allows, flush on one axis only`);
     assert.equal(opened.coverFrame, undefined, `board ${boardH}: cover fill gone`);
     assert.equal(opened.coverBg, undefined, `board ${boardH}: no background-colour fill`);
@@ -256,7 +256,7 @@ assert.match(app, /useEffect\(\(\)=>\{setItems\(cur=>\{const next=clampImages\(c
     const otherH = boardH === 300 ? 2700 : 300;
     const flipped = clampImageItem(opened, otherH);
     assert.deepEqual({ x: flipped.x, y: flipped.y, width: flipped.width, height: flipped.height },
-      containRectInFrame(region.width, region.height, 900, otherH),
+      containRectInFrame(region.width, region.height, 900, otherH, FRAME_INSET),
       `board ${boardH}: orientation change re-contains whole photo`);
     // Export: viewBox is the whole trimmed content (face inside,
     // white bands out), drawn meet — never slice, never a rect.
@@ -279,7 +279,7 @@ assert.match(app, /useEffect\(\(\)=>\{setItems\(cur=>\{const next=clampImages\(c
 // Wiring: editor draws the contained photo only (no fill rect),
 // export meets without slice or background rectangle, deliberate
 // move/resize releases frame-contain.
-assert.match(canvas, /containRectInFrame\(region\.width,region\.height,900,canvasHeight\)/,
+assert.match(canvas, /containRectInFrame\(region\.width,region\.height,900,canvasHeight,FRAME_INSET\)/,
   'editor contains photo at its own shape');
 assert.doesNotMatch(canvas, /fill=\{analysis\.bg/, 'editor spreads no background colour');
 assert.doesNotMatch(app, /xMidYMid slice/, 'export never slice-crops the photo');
@@ -355,15 +355,15 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,canvasHeight,select
   };
   // Vertical board 900x2700: photo 900 wide, slack only in y.
   const v0 = clampImageItem({ ...base, x: 0, y: 0, width: 900, height: 1253 }, 2700);
-  const vSlack = 2700 - v0.height;
+  const vSlack = 2700 - 2 * FRAME_INSET - v0.height;
   assert.ok(vSlack > 1000, 'vertical: long-axis slack exists');
   const vDown = dragTo(v0, 2700, 0, vSlack); // pull to bottom edge
-  assert.ok(Math.abs(vDown.y - vSlack) < 1e-6, `vertical: slides down to bottom edge (y=${vDown.y})`);
-  assert.ok(Math.abs(vDown.y + vDown.height - 2700) < 1e-6, 'vertical: flush with bottom, not outside');
+  assert.ok(Math.abs(vDown.y - (FRAME_INSET + vSlack)) < 1e-6, `vertical: slides down to gold bottom edge (y=${vDown.y})`);
+  assert.ok(Math.abs(vDown.y + vDown.height - (2700 - FRAME_INSET)) < 1e-6, 'vertical: flush with gold bottom, zero protrusion');
   const vOver = dragTo(vDown, 2700, 0, 5000); // over-drag
-  assert.ok(Math.abs(vOver.y - vSlack) < 1e-6, 'vertical: over-drag stops at bottom edge');
+  assert.ok(Math.abs(vOver.y - (FRAME_INSET + vSlack)) < 1e-6, 'vertical: over-drag stops at gold bottom edge');
   const vUp = dragTo(vOver, 2700, 0, -5000);
-  assert.equal(vUp.y, 0, 'vertical: slides back up to top edge');
+  assert.equal(vUp.y, FRAME_INSET, 'vertical: slides back up to gold top edge');
   assert.ok(Math.abs(vDown.width / vDown.height - 652 / 908) < 1e-9, 'vertical: aspect unchanged');
   // Save/reopen (JSON round-trip + clamp on load) keeps the place.
   const reopened = clampImageItem(JSON.parse(JSON.stringify(vDown)), 2700);
@@ -371,25 +371,25 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,canvasHeight,select
     'vertical: slid place survives save/reopen');
   // Horizontal board 900x300: photo 300 tall, slack only in x.
   const h0 = clampImageItem({ ...base, x: 0, y: 0, width: 215, height: 300 }, 300);
-  const hSlack = 900 - h0.width;
+  const hSlack = 900 - 2 * FRAME_INSET - h0.width;
   assert.ok(hSlack > 600, 'horizontal: long-axis slack exists');
   const hRight = dragTo(h0, 300, hSlack, 0);
-  assert.ok(Math.abs(hRight.x - hSlack) < 1e-6, `horizontal: slides right to edge (x=${hRight.x})`);
+  assert.ok(Math.abs(hRight.x - (FRAME_INSET + hSlack)) < 1e-6, `horizontal: slides right to gold edge (x=${hRight.x})`);
   const hOver = dragTo(hRight, 300, 5000, 0);
-  assert.ok(Math.abs(hOver.x - hSlack) < 1e-6, 'horizontal: over-drag stops at right edge');
+  assert.ok(Math.abs(hOver.x - (FRAME_INSET + hSlack)) < 1e-6, 'horizontal: over-drag stops at gold right edge');
   const hLeft = dragTo(hOver, 300, -5000, 0);
-  assert.equal(hLeft.x, 0, 'horizontal: slides left to edge');
+  assert.equal(hLeft.x, FRAME_INSET, 'horizontal: slides left to gold edge');
   assert.ok(Math.abs(hRight.width / hRight.height - 652 / 908) < 1e-9, 'horizontal: aspect unchanged');
   const hReopened = clampImageItem(JSON.parse(JSON.stringify(hRight)), 300);
   assert.equal(hReopened.x, hRight.x, 'horizontal: slid place survives save/reopen');
   // Orientation change: clamped wholly inside the new frame,
   // same shape, end-of-slack stays end-of-slack.
   const flipped = clampImageItem(vDown, 300);
-  assert.ok(flipped.x >= 0 && flipped.y >= 0 && flipped.x + flipped.width <= 900 + 1e-9
-    && flipped.y + flipped.height <= 300 + 1e-9, 'orientation: wholly inside new frame');
+  assert.ok(flipped.x >= FRAME_INSET && flipped.y >= FRAME_INSET && flipped.x + flipped.width <= 900 - FRAME_INSET + 1e-9
+    && flipped.y + flipped.height <= 300 - FRAME_INSET + 1e-9, 'orientation: wholly inside new gold frame');
   assert.ok(Math.abs(flipped.width / flipped.height - 652 / 908) < 1e-9, 'orientation: aspect kept');
   const flippedBack = clampImageItem(hRight, 2700);
-  assert.ok(flippedBack.y + flippedBack.height <= 2700 + 1e-9 && flippedBack.x === 0,
+  assert.ok(flippedBack.y + flippedBack.height <= 2700 - FRAME_INSET + 1e-9 && flippedBack.x === FRAME_INSET,
     'orientation back: clamped inside vertical frame');
   // Export geometry is the slid place (App.jsx draws x/y meet).
   assert.match(app, /x="'\+x\.x\+'" y="'\+x\.y\+'"/, 'export draws photo at its slid x/y');
@@ -416,28 +416,28 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,canvasHeight,select
   // down 236 screen px in steps, then far beyond the bottom.
   const v0 = clampImageItem({ ...base, x: 0, y: 0, width: 900, height: 1253 }, 2700);
   const vDown = touchDrag(v0, 2700, 147, [{ x: 200, y: 460 }, { x: 200, y: 560 }, { x: 200, y: 636 }]);
-  assert.ok(vDown.y > 1400 && vDown.y + vDown.height <= 2700 + 1e-9,
+  assert.ok(vDown.y > 1400 && vDown.y + vDown.height <= 2700 - FRAME_INSET + 1e-9,
     `touch vertical: finger down slides photo down (y=${vDown.y})`);
   const vOver = touchDrag(vDown, 2700, 147, [{ x: 200, y: 1400 }]);
-  assert.ok(Math.abs(vOver.y + vOver.height - 2700) < 1e-6, 'touch vertical: over-drag stops flush at bottom');
+  assert.ok(Math.abs(vOver.y + vOver.height - (2700 - FRAME_INSET)) < 1e-6, 'touch vertical: over-drag stops flush at gold bottom');
   const vUp = touchDrag(vOver, 2700, 147, [{ x: 200, y: -600 }]);
-  assert.equal(vUp.y, 0, 'touch vertical: finger up slides back to top');
+  assert.equal(vUp.y, FRAME_INSET, 'touch vertical: finger up slides back to gold top');
   // Horizontal: stage displayed 300px wide (wrap-measured), finger
   // pulls right then left beyond both edges.
   const h0 = clampImageItem({ ...base, x: 342, y: 0, width: 215, height: 300 }, 300);
   const hRight = touchDrag(h0, 300, 300, [{ x: 300, y: 400 }, { x: 430, y: 400 }]);
-  assert.ok(Math.abs(hRight.x + hRight.width - 900) < 1e-6,
+  assert.ok(Math.abs(hRight.x + hRight.width - (900 - FRAME_INSET)) < 1e-6,
     `touch horizontal: right edge flush inside frame (x=${hRight.x})`);
   const hLeft = touchDrag(hRight, 300, 300, [{ x: -400, y: 400 }]);
-  assert.equal(hLeft.x, 0, 'touch horizontal: left edge flush at 0, inside frame');
+  assert.equal(hLeft.x, FRAME_INSET, 'touch horizontal: left edge flush inside gold frame');
   const hMid = touchDrag(hLeft, 300, 300, [{ x: 314, y: 400 }]);
-  assert.ok(hMid.x > 300 && hMid.x + hMid.width < 900, 'touch horizontal: mid position kept');
+  assert.ok(hMid.x > 300 && hMid.x + hMid.width < 900 - FRAME_INSET, 'touch horizontal: mid position kept');
   // Orientation round-trip keeps it wholly inside, aspect intact.
   const toV = clampImageItem(hMid, 2700);
   const backH = clampImageItem(toV, 300);
   for (const [it, bh] of [[toV, 2700], [backH, 300]]) {
-    assert.ok(it.x >= 0 && it.y >= 0 && it.x + it.width <= 900 + 1e-9 && it.y + it.height <= bh + 1e-9,
-      'orientation round-trip: wholly inside frame');
+    assert.ok(it.x >= FRAME_INSET && it.y >= FRAME_INSET && it.x + it.width <= 900 - FRAME_INSET + 1e-9 && it.y + it.height <= bh - FRAME_INSET + 1e-9,
+      'orientation round-trip: wholly inside gold frame, zero protrusion');
     assert.ok(Math.abs(it.width / it.height - 652 / 908) < 1e-9, 'orientation round-trip: aspect kept');
   }
   const reopened = clampImageItem(JSON.parse(JSON.stringify(hMid)), 300);
@@ -452,6 +452,86 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,canvasHeight,select
   const css = readFileSync(`${root}src/style.css`, 'utf8');
   assert.doesNotMatch(css, /\.konva-wrap canvas\{[^}]*max-width/,
     'canvas not CSS-shrunk (touch scale stays true)');
+}
+
+// --- 0.2.23 handles Hilal can actually grab + zero protrusion ---
+// «تحريك المقابض لايعمل في الافقي والعمودي وايضا الافقي ما زالت
+// حواف الصوره ظاهره من الاطار». Konva anchors are 10 logical
+// units: at fitted scale 0.38/0.16 that is a 4px/2px target.
+// Image handles now use the photo's own touch path with large
+// hit rects. Feed touchstart/move/end SCREEN coordinates for
+// EVERY handle he can see, both orientations, through
+// handleTouchResizePosition at the real display scale.
+{
+  const trim = { x: 0, y: 0.046, width: 1, height: 0.908 };
+  const aspect = 652 / 908;
+  const base = { id: 'img1', type: 'image', frameContain: true, contentTrim: trim,
+    sourceWidth: 652, sourceHeight: 1000, src: 'data:image/jpeg;base64,PHOTO' };
+  const handles = ['top-left','top-center','top-right','middle-left','middle-right',
+    'bottom-left','bottom-center','bottom-right'];
+  for (const [boardH, displayW] of [[300, 342], [2700, 147]]) {
+    const item = clampImageItem({ ...base, x: 0, y: 0, width: 900, height: boardH }, boardH);
+    // Zero protrusion past the gold frame (inset FRAME_INSET).
+    const protrusion = Math.max(FRAME_INSET - item.x, FRAME_INSET - item.y,
+      item.x + item.width - (900 - FRAME_INSET),
+      item.y + item.height - (boardH - FRAME_INSET));
+    assert.ok(protrusion <= 1e-9, `board ${boardH}: edge protrusion ${protrusion} = 0`);
+    const displayScale = displayW / 900;
+    const orig = { x: item.x, y: item.y, width: item.width, height: item.height };
+    for (const handle of handles) {
+      // Shrink drag: finger moves toward the photo centre by
+      // 40 screen px on each axis the handle controls.
+      const sx = handle.includes('left') ? 1 : handle.includes('right') ? -1 : 0;
+      const sy = handle.includes('top') ? 1 : handle.includes('bottom') ? -1 : 0;
+      const start = { x: 200, y: 400 };
+      let g = orig;
+      for (const step of [15, 30, 40]) // touchmove steps
+        g = handleTouchResizePosition(start,
+          { x: start.x + sx * step, y: start.y + sy * step },
+          orig, handle, aspect, boardH, displayScale);
+      assert.ok(g.height < orig.height - 20,
+        `board ${boardH} ${handle}: finger drag actually resizes (h ${orig.height.toFixed(0)} -> ${g.height.toFixed(0)})`);
+      assert.ok(Math.abs(g.width / g.height - aspect) < 1e-9,
+        `board ${boardH} ${handle}: aspect locked, no stretch`);
+      assert.ok(g.x >= FRAME_INSET - 1e-9 && g.y >= FRAME_INSET - 1e-9
+        && g.x + g.width <= 900 - FRAME_INSET + 1e-9
+        && g.y + g.height <= boardH - FRAME_INSET + 1e-9,
+        `board ${boardH} ${handle}: wholly inside gold frame`);
+      // Opposite edge anchored (centre for edge-centre handles).
+      if (handle.includes('left')) assert.ok(Math.abs(g.x + g.width - (orig.x + orig.width)) < 1e-6, `${handle}: right edge anchored`);
+      if (handle.includes('right')) assert.ok(Math.abs(g.x - orig.x) < 1e-6, `${handle}: left edge anchored`);
+      if (sx === 0) assert.ok(Math.abs(g.x + g.width / 2 - (orig.x + orig.width / 2)) < 1e-6, `${handle}: centre anchored`);
+      if (handle.includes('top')) assert.ok(Math.abs(g.y + g.height - (orig.y + orig.height)) < 1e-6, `${handle}: bottom edge anchored`);
+      if (handle.includes('bottom')) assert.ok(Math.abs(g.y - orig.y) < 1e-6, `${handle}: top edge anchored`);
+      if (sy === 0) assert.ok(Math.abs(g.y + g.height / 2 - (orig.y + orig.height / 2)) < 1e-6, `${handle}: centre anchored`);
+      // Grow drag far beyond the frame: capped inside gold frame,
+      // aspect intact, never protrudes, never stretches.
+      const grown = handleTouchResizePosition(start,
+        { x: start.x - sx * 600, y: start.y - sy * 600 },
+        orig, handle, aspect, boardH, displayScale);
+      assert.ok(Math.abs(grown.width / grown.height - aspect) < 1e-9,
+        `board ${boardH} ${handle}: grow aspect locked`);
+      assert.ok(grown.x >= FRAME_INSET - 1e-9 && grown.y >= FRAME_INSET - 1e-9
+        && grown.x + grown.width <= 900 - FRAME_INSET + 1e-9
+        && grown.y + grown.height <= boardH - FRAME_INSET + 1e-9,
+        `board ${boardH} ${handle}: grow capped inside gold frame, zero protrusion`);
+    }
+    // Export geometry = stored geometry (App draws x/y/width/height
+    // meet), so print matches the inside-gold-frame display.
+    assert.match(app, /width="'\+x\.width\+'" height="'\+x\.height\+'"/,
+      `board ${boardH}: export uses same geometry`);
+  }
+  // Wiring: custom large-hit handles, transformer anchors off for
+  // images, gold frame drawn at FRAME_INSET.
+  assert.match(canvas, /enabledAnchors=\{selectedItem\?\.type==='image'\?\[\]:undefined\}/,
+    'Konva anchors off for images (4px targets Hilal could not grab)');
+  assert.match(canvas, /onTouchStart=\{startHandleDrag\(name\)\}/, 'handle touchstart starts custom resize');
+  assert.match(canvas, /handleTouchResizePosition\(start,point\(ev\),orig,handle,aspect,canvasHeight,displayScale/,
+    'handle drag through real touch path');
+  assert.match(canvas, /const hitSize=Math\.min\(160,Math\.max\(70,36\/scale\)\)/,
+    'handle hit area ~36 screen px, finger-sized');
+  assert.match(canvas, /x=\{FRAME_INSET\} y=\{FRAME_INSET\} width=\{900-2\*FRAME_INSET\}/,
+    'gold frame at FRAME_INSET, contain inset matches');
 }
 
 console.log('canvas grab-pan direction tests passed');
