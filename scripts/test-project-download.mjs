@@ -90,7 +90,7 @@ assert.match(java, /DIRECTORY_DOWNLOADS/);
 assert.match(java, /@CapacitorPlugin\(name = "PublicDownload"\)/);
 const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 assert.match(app, /registerPlugin\('PublicDownload'\)/);
-assert.match(app, /saveToDownloads\(new Blob\(\[JSON\.stringify\(project,null,2\)\],\{type:'application\/json'\}\),'lawhati-project\.json'\)/);
+assert.match(app, /saveToDownloads\(new Blob\(\[JSON\.stringify\(project,null,2\)\],\{type:'application\/json'\}\),projectFileName\(name,orientation\)\)/);
 assert.match(app, /حُفظ ملف المشروع في التنزيلات باسم/);
 assert.match(app, /saveToDownloads\(blob,'lawhati-'\+quality\+'\.png'\)/);
 assert.match(app, /حُفظ PNG في التنزيلات باسم/);
