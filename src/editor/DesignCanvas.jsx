@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Stage, Layer, Rect, Text, Image as KImage, Transformer, Ellipse, RegularPolygon, Star, Line, Arrow } from 'react-konva';
 import { fitCanvas } from './canvasFit.js';
-import { dragCanvasScroll, clampImageWithinFrame, touchDragPosition, boundTransformBox, clampImageItem, containRectInFrame, imageContentAspect, trimWhiteMargins, orderFrameFillBehind, rotateAnchorOffset, visibleImageRect, proxyBoxForVisible, FRAME_INSET, PHOTO_INSET } from './canvasPan.js';
+import { dragCanvasScroll, clampImageWithinFrame, touchDragPosition, boundTransformBox, clampImageItem, containRectInFrame, imageContentAspect, trimWhiteMargins, orderFrameFillBehind, rotateAnchorOffset, visibleImageRect, proxyBoxForVisible, autoAlignGeometry, FRAME_INSET, PHOTO_INSET } from './canvasPan.js';
 
 // Near-white margin bands baked into the photo's own edges (a photo
 // of a printed photo on white paper) are not part of the photo
@@ -112,7 +112,7 @@ function Picture({item,selected,onPick,onPatch,canvasHeight=300,scale=1,canDrag}
       last=touchDragPosition(start,point(ev),orig,geom.width,geom.height,canvasHeight,displayScale,PHOTO_INSET);
       if(Math.abs(last.x-orig.x)+Math.abs(last.y-orig.y)>0.5)moved=true;
       const v=visibleImageRect({x:last.x,y:last.y,width:geom.width,height:geom.height},canvasHeight,PHOTO_INSET);
-      node.x(v.x);node.y(v.y);node.width(v.width);node.height(v.height);
+      node.x(v.x+v.width/2);node.y(v.y+v.height/2);node.width(v.width);node.height(v.height);node.offsetX(v.width/2);node.offsetY(v.height/2);
       if(fullRegion){node.cropX(fullRegion.x+v.fx0*fullRegion.width);node.cropY(fullRegion.y+v.fy0*fullRegion.height);node.cropWidth((v.fx1-v.fx0)*fullRegion.width);node.cropHeight((v.fy1-v.fy0)*fullRegion.height);}
       node.rotation(origRotation);node.getLayer()?.batchDraw();
     };
@@ -131,9 +131,14 @@ function Picture({item,selected,onPick,onPatch,canvasHeight=300,scale=1,canDrag}
   // (visible part) in DesignCanvas below, so the handles stay at
   // the visible edges while the real rect expands past the frame
   // clipped (0.2.31). The photo node itself never transforms.
+  // 0.2.35: centre origin (x/y = centre, offset = half size) so
+  // the long top handle flips/rotates the photo about its centre,
+  // the same centre the Transformer rotates its handles box
+  // about. Corner origin left the flipped photo a full height
+  // away from its handles (Hilal's screenshot).
   const handlers={onClick:onPick,onTap:onPick,onTouchStart:startTouchDrag,onMouseDown:startTouchDrag};
   if(!image)return null;
-  return <KImage id={item.id} image={image} x={pos.x} y={pos.y} width={pos.width} height={pos.height} cropX={crop?crop.cropX:undefined} cropY={crop?crop.cropY:undefined} cropWidth={crop?crop.cropWidth:undefined} cropHeight={crop?crop.cropHeight:undefined} opacity={item.opacity??1} stroke={item.stroke||undefined} strokeWidth={item.strokeWidth||0} shadowColor={item.shadowColor||'#000000'} shadowBlur={item.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((item.shadowBlur||0)/2)} shadowEnabled={(item.shadowBlur||0)>0} rotation={item.rotation||0} locked={!!item.locked} draggable={false} {...handlers}/>;
+  return <KImage id={item.id} image={image} x={pos.x+pos.width/2} y={pos.y+pos.height/2} offsetX={pos.width/2} offsetY={pos.height/2} width={pos.width} height={pos.height} cropX={crop?crop.cropX:undefined} cropY={crop?crop.cropY:undefined} cropWidth={crop?crop.cropWidth:undefined} cropHeight={crop?crop.cropHeight:undefined} opacity={item.opacity??1} stroke={item.stroke||undefined} strokeWidth={item.strokeWidth||0} shadowColor={item.shadowColor||'#000000'} shadowBlur={item.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((item.shadowBlur||0)/2)} shadowEnabled={(item.shadowBlur||0)>0} rotation={item.rotation||0} locked={!!item.locked} draggable={false} {...handlers}/>;
 }
 export default function DesignCanvas({items,onCommit,selected,setSelected,background='#171411',canvasHeight=300}) {
  const stageRef=useRef(null),trRef=useRef(null),wrapRef=useRef(null),panRef=useRef(null),expandRef=useRef(null),[frame,setFrame]=useState({w:900,h:520}),[zoom,setZoom]=useState(1),[mode,setMode]=useState('move');
@@ -199,7 +204,7 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  // is near the frame top, otherwise it keeps its long stem.
  // 0.2.31: measured from the VISIBLE top edge, so an expanded
  // photo filling the frame keeps the handle inside it.
- const selectedProxy=selectedVisible?proxyBoxForVisible(selectedVisible,scale,canvasHeight):null;
+ const selectedProxy=selectedVisible?proxyBoxForVisible(selectedVisible,scale,canvasHeight,selectedItem.rotation||0):null;
  const rotateOffset=selectedProxy?rotateAnchorOffset(selectedProxy.y,scale,canvasHeight):50;
  const proxyHandlers={
   onTransformStart:()=>{
@@ -211,7 +216,7 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
     const rw=node.cropWidth()/(v.fx1-v.fx0),rh=node.cropHeight()/(v.fy1-v.fy0);
     region={x:node.cropX()-v.fx0*rw,y:node.cropY()-v.fy0*rh,width:rw,height:rh};
    }
-   expandRef.current={id:selectedItem.id,startGeom:{x:selectedGeom.x,y:selectedGeom.y,width:selectedGeom.width,height:selectedGeom.height},region,pending:null,rotation:selectedItem.rotation||0,proxyInsets:proxyBoxForVisible(v,scale,canvasHeight).insets};
+   expandRef.current={id:selectedItem.id,startGeom:{x:selectedGeom.x,y:selectedGeom.y,width:selectedGeom.width,height:selectedGeom.height},region,pending:null,rotation:selectedItem.rotation||0,proxyInsets:proxyBoxForVisible(v,scale,canvasHeight,selectedItem.rotation||0).insets};
   },
   onTransformEnd:e=>{
    const ctx=expandRef.current;expandRef.current=null;
@@ -228,7 +233,7 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
   onExpand:(geom,visible)=>{
    const ctx=expandRef.current;if(ctx)ctx.pending=geom;
    const node=stageRef.current?.findOne('#'+selectedItem.id);if(!node)return;
-   node.x(visible.x);node.y(visible.y);node.width(visible.width);node.height(visible.height);
+   node.x(visible.x+visible.width/2);node.y(visible.y+visible.height/2);node.width(visible.width);node.height(visible.height);node.offsetX(visible.width/2);node.offsetY(visible.height/2);
    const region=ctx?.region;
    if(region){node.cropX(region.x+visible.fx0*region.width);node.cropY(region.y+visible.fy0*region.height);node.cropWidth((visible.fx1-visible.fx0)*region.width);node.cropHeight((visible.fy1-visible.fy0)*region.height);}
    node.getLayer()?.batchDraw();
@@ -257,7 +262,7 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  // frame edges in both orientations, natural aspect, photo slide,
  // texts above images.
  const modeBtn=(value,label,disabled)=><button type="button" className="secondary" aria-pressed={mode===value} disabled={disabled} onClick={()=>setMode(value)} style={{minWidth:44,fontSize:12,lineHeight:1.4,padding:'6px 10px',...(mode===value?{background:'#e9b94f',color:'#171411',fontWeight:'bold'}:{})}}>{label}</button>;
- return <div><div style={{display:'flex',justifyContent:'center',alignItems:'center',gap:12,marginBottom:8,flexWrap:'wrap'}}><button type="button" className="secondary" aria-label="تصغير اللوحة" disabled={zoom<=1} onClick={()=>setZoom(z=>Math.max(1,Math.round((z-.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>−</button><b style={{minWidth:52,textAlign:'center',fontSize:12}}>{Math.round(zoom*100)}٪</b><button type="button" className="secondary" aria-label="تكبير اللوحة" disabled={zoom>=4} onClick={()=>setZoom(z=>Math.min(4,Math.round((z+.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>+</button>{modeBtn('pan','تحريك العرض',zoom<=1)}{modeBtn('move','تحريك العنصر',false)}</div><div ref={wrapRef} className="konva-wrap" onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} style={{overflow:'auto',justifyContent:zoom>1?'flex-start':'center',maxHeight:frame.h+16,touchAction:'none',cursor:panMode?'grab':'default'}}><Stage ref={stageRef} width={Math.round(900*scale)} height={Math.round(canvasHeight*scale)} scaleX={scale} scaleY={scale} onMouseDown={startPan} onTouchStart={startPan}>
+ return <div><div style={{display:'flex',justifyContent:'center',alignItems:'center',gap:12,marginBottom:8,flexWrap:'wrap'}}><button type="button" className="secondary" aria-label="تصغير اللوحة" disabled={zoom<=1} onClick={()=>setZoom(z=>Math.max(1,Math.round((z-.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>−</button><b style={{minWidth:52,textAlign:'center',fontSize:12}}>{Math.round(zoom*100)}٪</b><button type="button" className="secondary" aria-label="تكبير اللوحة" disabled={zoom>=4} onClick={()=>setZoom(z=>Math.min(4,Math.round((z+.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>+</button>{modeBtn('pan','تحريك العرض',zoom<=1)}{modeBtn('move','تحريك العنصر',false)}<button type="button" className="secondary" disabled={!selectedItem||!!selectedItem.locked} onClick={()=>{const a=autoAlignGeometry(selectedItem,canvasHeight);if(a)patch(selectedItem.id,a);}} style={{minWidth:44,fontSize:12,lineHeight:1.4,padding:'6px 10px'}}>محاذاة تلقائيًا</button></div><div ref={wrapRef} className="konva-wrap" onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} style={{overflow:'auto',justifyContent:zoom>1?'flex-start':'center',maxHeight:frame.h+16,touchAction:'none',cursor:panMode?'grab':'default'}}><Stage ref={stageRef} width={Math.round(900*scale)} height={Math.round(canvasHeight*scale)} scaleX={scale} scaleY={scale} onMouseDown={startPan} onTouchStart={startPan}>
  {/* 0.2.33: items and handles clip at the GOLD editor frame itself
      (inset FRAME_INSET), not merely the board edges — Hilal: «نجح
      التوسيع لكن الصوره تخرج خارج إطار المحرر». The background alone
@@ -271,7 +276,7 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  </Layer>
  <Layer><Rect x={FRAME_INSET} y={FRAME_INSET} width={900-2*FRAME_INSET} height={canvasHeight-2*FRAME_INSET} stroke="#e9b94f" strokeWidth={5} cornerRadius={15} listening={false}/></Layer>
  <Layer clipX={FRAME_INSET} clipY={FRAME_INSET} clipWidth={900-2*FRAME_INSET} clipHeight={canvasHeight-2*FRAME_INSET}>
- {selectedProxy&&!panMode&&<Rect id={selectedItem.id+'-proxy'} x={selectedProxy.x} y={selectedProxy.y} width={selectedProxy.width} height={selectedProxy.height} rotation={selectedItem.rotation||0} fill="rgba(0,0,0,0)" listening={false} {...proxyHandlers}/>}
+ {selectedProxy&&!panMode&&<Rect id={selectedItem.id+'-proxy'} x={selectedProxy.x+selectedProxy.width/2} y={selectedProxy.y+selectedProxy.height/2} offsetX={selectedProxy.width/2} offsetY={selectedProxy.height/2} width={selectedProxy.width} height={selectedProxy.height} rotation={selectedItem.rotation||0} fill="rgba(0,0,0,0)" listening={false} {...proxyHandlers}/>}
  <Transformer ref={trRef} rotateEnabled rotateAnchorOffset={rotateOffset} keepRatio={false} borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill="#171411" boundBoxFunc={(oldBox,newBox)=>boundTransformBox(oldBox,newBox,scale,canvasHeight,selectedAspect,expandCtx)}/>
  </Layer></Stage></div></div>;
 }

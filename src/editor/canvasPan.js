@@ -251,15 +251,67 @@ export function anchorInsetsForVisible(visible, scale, canvasHeight) {
   const bottom = Math.max(0, visible.y + visible.height - (canvasHeight - FRAME_INSET - half));
   return { left, top, right, bottom };
 }
-export function proxyBoxForVisible(visible, scale, canvasHeight) {
-  const i = anchorInsetsForVisible(visible, scale, canvasHeight);
+export function proxyBoxForVisible(visible, scale, canvasHeight, rotation = 0) {
+  const raw = anchorInsetsForVisible(visible, scale, canvasHeight);
+  // 0.2.35, Hilal: «نجح التوسيع داخل الاطار لكن بعد تحريك مقبض
+  // الانعكاس العلوي تخرج المقابض من الصوره في الافقي والعمودي».
+  // The photo node rotated about its top-left corner (Konva's
+  // default origin) while the Transformer rotates its box about
+  // the box CENTRE, so after a flip the photo sat a full height
+  // away from its handles, exactly as his screenshot shows.
+  // Photo and proxy now both rotate about their centre, and the
+  // proxy shrinks SYMMETRICALLY so its centre is the visible
+  // part's centre exactly — handles stay glued to the photo's
+  // edges at every angle, inset only by the anchor margin.
+  let ix = Math.max(raw.left, raw.right);
+  let iy = Math.max(raw.top, raw.bottom);
+  let width = Math.max(1, visible.width - 2 * ix);
+  let height = Math.max(1, visible.height - 2 * iy);
+  // Rotated past a quarter turn, an expanded photo's corners
+  // pass the frame and are clipped there (0.2.33 layer clip);
+  // the proxy is NOT shrunk to chase them inside, because a
+  // shrunken handles box reads as detached from the photo —
+  // the exact fault Hilal reported. Handles stay on the photo's
+  // edges; nothing draws outside the gold frame.
   return {
-    x: visible.x + i.left,
-    y: visible.y + i.top,
-    width: Math.max(1, visible.width - i.left - i.right),
-    height: Math.max(1, visible.height - i.top - i.bottom),
-    insets: i,
+    x: visible.x + ix,
+    y: visible.y + iy,
+    width,
+    height,
+    insets: { left: ix, top: iy, right: ix, bottom: iy },
   };
+}
+
+// Centre-origin rotation geometry (0.2.35). A rect rotated about
+// its centre: corners in board units, and the Konva Transformer
+// box for it (x/y = the rotated top-left corner point, width/
+// height the unrotated dims, in absolute stage px) and back.
+export function rotatedRectCorners(rect, rotationDeg) {
+  const rad = (Number(rotationDeg) || 0) * Math.PI / 180;
+  const cx = rect.x + rect.width / 2, cy = rect.y + rect.height / 2;
+  const cos = Math.cos(rad), sin = Math.sin(rad);
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => {
+    const dx = sx * rect.width / 2, dy = sy * rect.height / 2;
+    return { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
+  });
+}
+export function boxForRotatedRect(rect, rotationDeg, scale) {
+  const s = Number(scale) > 0 ? Number(scale) : 1;
+  const tl = rotatedRectCorners(rect, rotationDeg)[0];
+  return {
+    x: tl.x * s, y: tl.y * s,
+    width: rect.width * s, height: rect.height * s,
+    rotation: Number(rotationDeg) || 0,
+  };
+}
+export function rectForRotatedBox(box, scale) {
+  const s = Number(scale) > 0 ? Number(scale) : 1;
+  const rad = (Number(box.rotation) || 0) * Math.PI / 180;
+  const w = box.width / s, h = box.height / s;
+  // Konva's getCenter: box x/y is the rotated top-left corner.
+  const cx = box.x / s + (w / 2) * Math.cos(rad) + (h / 2) * Math.sin(-rad);
+  const cy = box.y / s + (h / 2) * Math.cos(rad) + (w / 2) * Math.sin(rad);
+  return { x: cx - Math.abs(w) / 2, y: cy - Math.abs(h) / 2, width: Math.abs(w), height: Math.abs(h) };
 }
 
 export function dragBoundPosition(pos, scale, width, height, canvasHeight) {
@@ -296,15 +348,27 @@ export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect, e
     // inside the gold frame at every intermediate step, including
     // the step where the photo first reaches an edge.
     const i = expandCtx.proxyInsets || { left: 0, top: 0, right: 0, bottom: 0 };
+    // 0.2.35: after a flip/rotation the Konva box x/y is the
+    // ROTATED top-left corner, not the axis-aligned top-left, so
+    // reading it as axis-aligned displaced the returned handles
+    // box from the photo by its full size. Convert through the
+    // centre both ways; resizing a rotated photo expands about
+    // its centre at its aspect, handles glued to its edges.
+    const rotation = Number(newBox.rotation) || 0;
+    const rotated = Math.abs(((rotation % 360) + 360) % 360) > 1e-9;
+    const proxyReq = rotated
+      ? rectForRotatedBox(newBox, s0)
+      : { x: newBox.x / s0, y: newBox.y / s0, width: Math.abs(newBox.width) / s0, height: Math.abs(newBox.height) / s0 };
     const requested = {
-      x: newBox.x / s0 - i.left, y: newBox.y / s0 - i.top,
-      width: Math.abs(newBox.width) / s0 + i.left + i.right,
-      height: Math.abs(newBox.height) / s0 + i.top + i.bottom,
+      x: proxyReq.x - i.left, y: proxyReq.y - i.top,
+      width: proxyReq.width + i.left + i.right,
+      height: proxyReq.height + i.top + i.bottom,
     };
     const { geom, visible } = expandImageGeometry(expandCtx.startGeom, requested, canvasHeight, PHOTO_INSET);
     if (expandCtx.onExpand) expandCtx.onExpand(geom, visible);
-    const proxy = proxyBoxForVisible(visible, s0, canvasHeight);
+    const proxy = proxyBoxForVisible(visible, s0, canvasHeight, rotation);
     expandCtx.proxyInsets = proxy.insets;
+    if (rotated) return { ...newBox, ...boxForRotatedRect(proxy, rotation, s0) };
     return {
       ...newBox,
       x: proxy.x * s0, y: proxy.y * s0,
@@ -574,4 +638,32 @@ export function rotateAnchorOffset(itemY,scale,canvasHeight){
  else offset=Math.max(16,Math.min(cap,topPx-10));
  const maxOffset=topPx-FRAME_INSET*scale-(ANCHOR_SIZE/2+1);
  return Math.min(offset,maxOffset);
+}
+
+// 0.2.35, Hilal: «فوق الاطار العمودي والافقي اجعلى زر محاذاة
+// تلقائيا لان المحاذاه اليدويه من حواف الاطار تكون صعبه قليلا» —
+// one press above the editor frame aligns the selected element
+// automatically inside the frame instead of dragging it by the
+// frame edges by hand: centred on both axes, an expanded photo
+// centred so its visible part is symmetric, everything clamped
+// inside/covering with no gap, handles glued as before.
+export function autoAlignGeometry(item, canvasHeight) {
+  if (!item || item.locked) return null;
+  if (item.type === 'image') {
+    const geom = clampImageItem(item, canvasHeight);
+    const pos = clampCoverPosition(
+      450 - geom.width / 2, canvasHeight / 2 - geom.height / 2,
+      geom.width, geom.height, canvasHeight, PHOTO_INSET);
+    return { x: pos.x, y: pos.y };
+  }
+  const width = Math.max(1, Number(item.width) || 1);
+  const height = item.type === 'text'
+    ? Math.max(1, (Number(item.fontSize) || 24) * (Number(item.lineHeight) || 1.2))
+    : Math.max(1, Number(item.height) || 1);
+  const clampAxis = (pos, size, frame) => Math.max(
+    FRAME_INSET, Math.min(Math.max(FRAME_INSET, frame - FRAME_INSET - size), pos));
+  return {
+    x: clampAxis(450 - width / 2, width, 900),
+    y: clampAxis(canvasHeight / 2 - height / 2, height, canvasHeight),
+  };
 }

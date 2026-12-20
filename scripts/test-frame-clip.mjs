@@ -232,8 +232,9 @@ export async function renderExpanded(canvasHeight, geom) {
   const photo = findAll(container, n => n.type === 'konva-Image')[0];
   const tr = findAll(container, n => n.type === 'konva-Transformer')[0];
   return { stageW: stage.props.width, layers,
-    proxy: proxy && { x: proxy.props.x, y: proxy.props.y, width: proxy.props.width, height: proxy.props.height },
-    photo: photo && { x: photo.props.x, y: photo.props.y, width: photo.props.width, height: photo.props.height },
+    proxy: proxy && { x: proxy.props.x - proxy.props.width / 2, y: proxy.props.y - proxy.props.height / 2, width: proxy.props.width, height: proxy.props.height },
+    // 0.2.35 centre origin: props x/y are the centre.
+    photo: photo && { x: photo.props.x - photo.props.width / 2, y: photo.props.y - photo.props.height / 2, width: photo.props.width, height: photo.props.height },
     rotateAnchorOffset: tr.props.rotateAnchorOffset };
 }
 `);
