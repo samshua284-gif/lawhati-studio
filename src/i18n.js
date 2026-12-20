@@ -179,7 +179,7 @@ export const STRINGS={
  "تحديد مربع": "Box Selection",
  "إزالة عنصر": "Remove Element",
  "إزالة العنصر المحدد": "Remove Selected Element",
- "وضع إزالة عنصر: اسحب مربعًا حول العنصر كاملًا كالنجمة، ثم اضغط «إزالة العنصر المحدد» فيُزال ويُملأ مكانه من الخلفية المحيطة، وفي الشعار الشفاف يصير مكانه شفافًا.": "Remove element mode: drag a box around the whole element, like the star, then tap «Remove Selected Element» and it is removed and its place filled from the surrounding background; in a transparent logo its place becomes transparent.",
+ "وضع إزالة عنصر: اسحب مربعًا حول العنصر المراد إزالته كاملًا، ثم اضغط «إزالة العنصر المحدد» فيُزال ويُملأ مكانه من الخلفية المحيطة، وفي الشعار الشفاف يصير مكانه شفافًا.": "Remove element mode: drag a box around the whole element you want to remove, then tap «Remove Selected Element» and it is removed and its place filled from the surrounding background; in a transparent logo its place becomes transparent.",
  "وضع تحديد مربع: اسحب لرسم مربع فوق الشيء، حرّكه من داخله، واسحب حواف الإطار المتقطع أو زواياه لتغيير مقاسه، ثم اضغط «إزالة العيب المحدد».": "Box selection mode: drag to draw a box over the object, move it from inside, and drag the dashed frame edges or corners to resize it, then tap «Remove Selected Blemish».",
  "بعد التعديل": "After Editing",
  "إلغاء الإزالة": "Cancel Removal",
