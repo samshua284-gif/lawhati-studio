@@ -22,6 +22,18 @@ import java.util.Locale;
 // file manager. A Blob anchor download inside the WebView never lands there.
 @CapacitorPlugin(name = "PublicDownload")
 public class PublicDownloadPlugin extends Plugin {
+    // Only characters forbidden in file names are replaced. Arabic letters,
+    // spaces and the «- عمودي» / «- أفقي» suffix stay exactly as written,
+    // so the project name is readable in the file manager.
+    static String safeFileName(String requestedName) {
+        String safeName = requestedName == null ? ""
+                : requestedName.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").trim();
+        if (safeName.isEmpty() || safeName.replace(".", "").isEmpty()) {
+            return "lawhati-file";
+        }
+        return safeName;
+    }
+
     @PluginMethod
     public void saveFile(PluginCall call) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -43,7 +55,7 @@ public class PublicDownloadPlugin extends Plugin {
             return;
         }
 
-        String safeName = requestedName.replaceAll("[^A-Za-z0-9._-]", "_");
+        String safeName = safeFileName(requestedName);
         String extension = "application/json".equals(mimeType) ? ".json"
                 : ("image/png".equals(mimeType) ? ".png" : ".svg");
         if (!safeName.toLowerCase(Locale.ROOT).endsWith(extension)) {

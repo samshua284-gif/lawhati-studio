@@ -81,4 +81,18 @@ assert.match(app, /const name=baseProjectName\(saveNameDraft\);const orientation
 assert.match(app, /setProjectName\(projectNameFromFile\(p\.name,f\.name\)\)/);
 assert.match(app, /المشروع: \{projectName\|\|'lawhati-project'\} - \{orientationLabel\(boardOrientation\(print\)\)\}/);
 
+// The native Downloads plugin must not strip Arabic (0.2.53): its
+// sanitizer replaces only forbidden file-name characters, so the
+// Arabic name Hilal typed reaches MediaStore literally instead of
+// turning into underscores in the file manager.
+const pluginJava = readFileSync(new URL('../native/android/PublicDownloadPlugin.java', import.meta.url), 'utf8');
+assert.ok(!pluginJava.includes('[^A-Za-z0-9._-]'), 'plugin must not strip non-English letters');
+const sanitizer = /replaceAll\("((?:[^"\\]|\\.)*)", "_"\)/.exec(pluginJava);
+assert.ok(sanitizer, 'plugin sanitizer pattern found');
+const jsPattern = new RegExp(sanitizer[1].replace('\\\\p{Cntrl}', '\\u0000-\\u001f\\u007f'), 'g');
+assert.equal('لافتة محل النور - عمودي.json'.replace(jsPattern, '_'), 'لافتة محل النور - عمودي.json');
+assert.equal('لافتة محل النور - أفقي.json'.replace(jsPattern, '_'), 'لافتة محل النور - أفقي.json');
+assert.equal('محل/النور: فرع*1?.json'.replace(jsPattern, '_'), 'محل_النور_ فرع_1_.json');
+assert.equal(pluginCall.fileName, 'لافتة محل النور - عمودي.json');
+
 console.log('project name ok');
