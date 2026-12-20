@@ -7,7 +7,7 @@
 // scrollTop by dy (board moves down by dy), and likewise horizontally.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, dragBoundPosition, touchDragPosition, handleTouchResizePosition, boundTransformBox, clampImageItem, containRectInFrame, imageExportViewBox, trimWhiteMargins, FRAME_INSET, PHOTO_INSET } from '../src/editor/canvasPan.js';
+import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, dragBoundPosition, touchDragPosition, boundTransformBox, clampImageItem, containRectInFrame, imageExportViewBox, trimWhiteMargins, FRAME_INSET, PHOTO_INSET } from '../src/editor/canvasPan.js';
 import { fitCanvas } from '../src/editor/canvasFit.js';
 import { dragRetouchPan } from '../src/editor/retouchPan.js';
 
@@ -162,7 +162,7 @@ assert.match(canvas, /canDrag=\{!panMode\}/, 'elements not draggable while zoome
 assert.match(canvas, /const panMode=zoom>1;/, '0.2.14: zoomed is always view-pan, no element-move while zoomed');
 assert.match(canvas, /modeBtn\('move','تحريك العنصر',zoom>1\)/, 'element-move button disabled while zoomed');
 assert.match(canvas, /draggable=\{!panMode&&!it\.locked\}/, 'text not draggable in pan mode');
-assert.match(canvas, /const node=panMode\|\|selItem\?\.type==='image'\?null:stage\.findOne/, 'transformer hidden in pan mode and never attached to images (0.2.23 custom handles)');
+assert.match(canvas, /const node=panMode\?null:stage\.findOne/, 'transformer hidden in pan mode, attached to images as before (0.2.26 revert)');
 assert.match(canvas, /clipX=\{0\} clipY=\{0\} clipWidth=\{900\} clipHeight=\{canvasHeight\}/, 'items clipped to board frame');
 assert.ok(canvas.indexOf('clipWidth={900}') < canvas.indexOf('stroke="#e9b94f" strokeWidth={5}'), 'gold frame drawn after (above) items, never hidden behind image');
 assert.match(canvas, /touchDragPosition\(start,point\(ev\),orig/, 'image drag bounded by touchDragPosition clamp (0.2.22)');
@@ -457,105 +457,46 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,canvasHeight,select
     'canvas not CSS-shrunk (touch scale stays true)');
 }
 
-// --- 0.2.23 handles Hilal can actually grab + zero protrusion ---
-// «تحريك المقابض لايعمل في الافقي والعمودي وايضا الافقي ما زالت
-// حواف الصوره ظاهره من الاطار». Konva anchors are 10 logical
-// units: at fitted scale 0.38/0.16 that is a 4px/2px target.
-// Image handles now use the photo's own touch path with large
-// hit rects. Feed touchstart/move/end SCREEN coordinates for
-// EVERY handle he can see, both orientations, through
-// handleTouchResizePosition at the real display scale.
+// --- 0.2.26 revert to previous handles + zero protrusion ---
+// Hilal after 0.2.23-0.2.25 failed on his phone: «كان التصميم
+// السابق جيد تستطيع عكس الصوره من المقبض العلوي الطويل», then chose
+// «أرجعي المقابض كما كانت قبل، واتركي عكس الصورة من المقبض
+// العلوي». Handles are the previous Konva Transformer anchors as
+// in 0.2.22: same size/shape, rotate anchor on its long stem above
+// the photo (dragging it flips/rotates the photo), NO custom handle
+// touch path, NO enlarged invisible hit areas, NO max-size notice.
+// Only field-confirmed successes stay: photo inside the gold frame
+// edges both orientations, natural aspect, slide, texts above.
 {
   const trim = { x: 0, y: 0.046, width: 1, height: 0.908 };
-  const aspect = 652 / 908;
   const base = { id: 'img1', type: 'image', frameContain: true, contentTrim: trim,
     sourceWidth: 652, sourceHeight: 1000, src: 'data:image/jpeg;base64,PHOTO' };
-  const handles = ['top-left','top-center','top-right','middle-left','middle-right',
-    'bottom-left','bottom-center','bottom-right'];
-  for (const [boardH, displayW] of [[300, 342], [2700, 147]]) {
+  for (const boardH of [300, 2700]) {
     const item = clampImageItem({ ...base, x: 0, y: 0, width: 900, height: boardH }, boardH);
-    // Zero protrusion past the gold frame (inset PHOTO_INSET).
     const protrusion = Math.max(PHOTO_INSET - item.x, PHOTO_INSET - item.y,
       item.x + item.width - (900 - PHOTO_INSET),
       item.y + item.height - (boardH - PHOTO_INSET));
     assert.ok(protrusion <= 1e-9, `board ${boardH}: edge protrusion ${protrusion} = 0`);
-    const displayScale = displayW / 900;
-    const orig = { x: item.x, y: item.y, width: item.width, height: item.height };
-    for (const handle of handles) {
-      // Shrink drag: finger moves toward the photo centre by
-      // 40 screen px on each axis the handle controls.
-      const sx = handle.includes('left') ? 1 : handle.includes('right') ? -1 : 0;
-      const sy = handle.includes('top') ? 1 : handle.includes('bottom') ? -1 : 0;
-      const start = { x: 200, y: 400 };
-      let g = orig;
-      for (const step of [15, 30, 40]) // touchmove steps
-        g = handleTouchResizePosition(start,
-          { x: start.x + sx * step, y: start.y + sy * step },
-          orig, handle, aspect, boardH, displayScale);
-      assert.ok(g.height < orig.height - 20,
-        `board ${boardH} ${handle}: finger drag actually resizes (h ${orig.height.toFixed(0)} -> ${g.height.toFixed(0)})`);
-      assert.ok(Math.abs(g.width / g.height - aspect) < 1e-9,
-        `board ${boardH} ${handle}: aspect locked, no stretch`);
-      assert.ok(g.x >= PHOTO_INSET - 1e-9 && g.y >= PHOTO_INSET - 1e-9
-        && g.x + g.width <= 900 - PHOTO_INSET + 1e-9
-        && g.y + g.height <= boardH - PHOTO_INSET + 1e-9,
-        `board ${boardH} ${handle}: wholly inside gold frame`);
-      // Opposite edge anchored (centre for edge-centre handles).
-      if (handle.includes('left')) assert.ok(Math.abs(g.x + g.width - (orig.x + orig.width)) < 1e-6, `${handle}: right edge anchored`);
-      if (handle.includes('right')) assert.ok(Math.abs(g.x - orig.x) < 1e-6, `${handle}: left edge anchored`);
-      if (sx === 0) assert.ok(Math.abs(g.x + g.width / 2 - (orig.x + orig.width / 2)) < 1e-6, `${handle}: centre anchored`);
-      if (handle.includes('top')) assert.ok(Math.abs(g.y + g.height - (orig.y + orig.height)) < 1e-6, `${handle}: bottom edge anchored`);
-      if (handle.includes('bottom')) assert.ok(Math.abs(g.y - orig.y) < 1e-6, `${handle}: top edge anchored`);
-      if (sy === 0) assert.ok(Math.abs(g.y + g.height / 2 - (orig.y + orig.height / 2)) < 1e-6, `${handle}: centre anchored`);
-      // Grow drag far beyond the frame: capped inside gold frame,
-      // aspect intact, never protrudes, never stretches.
-      const grown = handleTouchResizePosition(start,
-        { x: start.x - sx * 600, y: start.y - sy * 600 },
-        orig, handle, aspect, boardH, displayScale);
-      assert.ok(Math.abs(grown.width / grown.height - aspect) < 1e-9,
-        `board ${boardH} ${handle}: grow aspect locked`);
-      assert.ok(grown.x >= PHOTO_INSET - 1e-9 && grown.y >= PHOTO_INSET - 1e-9
-        && grown.x + grown.width <= 900 - PHOTO_INSET + 1e-9
-        && grown.y + grown.height <= boardH - PHOTO_INSET + 1e-9,
-        `board ${boardH} ${handle}: grow capped inside gold frame, zero protrusion`);
-    }
-    // Export geometry = stored geometry (App draws x/y/width/height
-    // meet), so print matches the inside-gold-frame display.
+    assert.ok(Math.abs(item.width / item.height - 652 / 908) < 1e-9,
+      `board ${boardH}: natural aspect kept`);
     assert.match(app, /width="'\+x\.width\+'" height="'\+x\.height\+'"/,
       `board ${boardH}: export uses same geometry`);
   }
-  // Wiring: custom large-hit handles, transformer anchors off for
-  // images, gold frame drawn at PHOTO_INSET.
-  assert.match(canvas, /enabledAnchors=\{selectedItem\?\.type==='image'\?\[\]:undefined\}/,
-    'Konva anchors off for images (4px targets Hilal could not grab)');
-  assert.match(canvas, /onTouchStart=\{startHandleDrag\(name\)\}/, 'handle touchstart starts custom resize');
-  assert.match(canvas, /handleTouchResizePosition\(start,point\(ev\),orig,handle,aspect,canvasHeight,displayScale/,
-    'handle drag through real touch path');
-  assert.match(canvas, /const hitSize=Math\.max\(90,48\/scale\)/,
-    'handle invisible hit area 48 screen px in both orientations (0.2.25)');
-  // 0.2.25, Hilal: «الصوره تخرج من إطار المقابض وترجع اليه» —
-  // traced on the rendered surface: a grab landing on the photo
-  // beside a handle slid the node imperatively while the handle
-  // frame stayed at the stored geometry (divergence growing each
-  // intermediate touchmove, frame jumping back on touchend). The
-  // slide now publishes the same live geometry the frame/handles
-  // draw from, in every intermediate step, and commits before
-  // clearing it — photo bounds = frame bounds throughout.
-  assert.match(canvas, /onLiveGeom&&onLiveGeom\(\{x:last\.x,y:last\.y,width:shown\.width,height:shown\.height\}\)/,
-    'photo slide publishes live geometry so handle frame follows every step');
-  assert.match(canvas, /onLiveGeom=\{setLiveGeom\}/, 'live geometry wired from Picture to canvas');
-  assert.ok(canvas.indexOf('if(moved)patch(selectedItem.id') < canvas.indexOf('setLiveGeom(null);', canvas.indexOf('if(moved)patch(selectedItem.id')),
-    'handle resize commits before clearing live geometry (no rebound)');
+  // Wiring: previous Transformer exactly — rotateEnabled (the long
+  // top handle flips the photo), keepRatio for images, default
+  // anchor size/shape, no enabledAnchors restriction, and none of
+  // the 0.2.23-0.2.25 custom-handle machinery remains.
+  assert.match(canvas, /<Transformer ref=\{trRef\} rotateEnabled keepRatio=\{selectedItem\?\.type==='image'\} borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill="#171411"/,
+    'previous Transformer handles restored, rotate (long top) handle enabled');
+  assert.doesNotMatch(canvas, /enabledAnchors|anchorSize=|startHandleDrag|handleDefs|hitSize|anchorVisual|liveGeom/,
+    'no custom handles / enlarged hit areas / live-geom frame (0.2.23-0.2.25 removed)');
+  assert.doesNotMatch(canvas, /الصورة في أكبر مقاس داخل الإطار/,
+    'no max-size notice (0.2.24 removed)');
+  assert.doesNotMatch(app, /onNotice=\{setNotice\}/, 'notice wiring removed from App');
   assert.match(canvas, /x=\{FRAME_INSET\} y=\{FRAME_INSET\} width=\{900-2\*FRAME_INSET\}/,
     'gold frame stroke centred at FRAME_INSET');
-  // 0.2.24: visible handle square back to pre-0.2.23 size at
-  // Hilal's order; outward pull at max size explains itself.
-  assert.match(canvas, /const anchorVisual=10;/, 'visible handle size restored to previous');
-  assert.match(canvas, /anchorSize=\{10\}/, 'transformer anchor size restored to previous');
-  assert.match(canvas, /الصورة في أكبر مقاس داخل الإطار/, 'outward pull at max size gives a notice, not silence');
-  // 0.2.24: an OLD saved design whose photo protrudes past the
-  // gold frame (full-height 300, or ordinary placed at y=0) is
-  // contained inside the gold inner edge on open, zero protrusion.
+  // An OLD saved design whose photo protrudes past the gold frame
+  // is contained inside the gold inner edge on open, zero protrusion.
   for (const old of [
     { type: 'image', src: 'x', sourceWidth: 400, sourceHeight: 560, frameContain: true, containFrameHeight: 300, x: 343, y: 0, width: 214, height: 300 },
     { type: 'image', src: 'x', sourceWidth: 400, sourceHeight: 560, x: 343, y: 0, width: 214, height: 300 },

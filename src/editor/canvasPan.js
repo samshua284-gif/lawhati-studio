@@ -255,55 +255,6 @@ export function touchDragPosition(startClient, client, orig, width, height, canv
     width, height, 900, canvasHeight, inset);
 }
 
-// 0.2.23, Hilal: «تحريك المقابض لايعمل في الافقي والعمودي».
-// Konva Transformer anchors are anchorSize=10 LOGICAL units, and
-// the stage is fitted at scale ~0.38 (horizontal) / ~0.16
-// (vertical) on his phone — a 4px / 2px touch target no finger
-// can grab, however correct boundTransformBox is. Image handles
-// therefore get the same own touch path as the photo drag
-// (0.2.22): large hit areas in DesignCanvas feed the finger's
-// screen coordinates through here. Every handle (side, top,
-// bottom, corner) resizes aspect-locked, the opposite edge (or
-// centre, for edge-centre handles) anchored, capped so the photo
-// never crosses the gold frame.
-export function resizeImageByHandle(orig, handle, dx, dy, aspect, canvasHeight, inset = PHOTO_INSET) {
-  const i = Math.max(0, Number(inset) || 0);
-  const ratio = Number(aspect) > 0 ? Number(aspect) : orig.width / orig.height;
-  const sx = handle.includes('left') ? -1 : handle.includes('right') ? 1 : 0;
-  const sy = handle.includes('top') ? -1 : handle.includes('bottom') ? 1 : 0;
-  let width = orig.width, height = orig.height;
-  if (sx && sy) {
-    const w = orig.width + sx * dx, h = orig.height + sy * dy;
-    if (Math.abs(h - orig.height) / orig.height > Math.abs(w - orig.width) / orig.width) {
-      height = h; width = height * ratio;
-    } else { width = w; height = width / ratio; }
-  } else if (sx) { width = orig.width + sx * dx; height = width / ratio; }
-  else if (sy) { height = orig.height + sy * dy; width = height * ratio; }
-  const cx = orig.x + orig.width / 2, cy = orig.y + orig.height / 2;
-  const maxW = sx < 0 ? orig.x + orig.width - i
-    : sx > 0 ? 900 - i - orig.x
-    : 2 * Math.min(cx - i, 900 - i - cx);
-  const maxH = sy < 0 ? orig.y + orig.height - i
-    : sy > 0 ? canvasHeight - i - orig.y
-    : 2 * Math.min(cy - i, canvasHeight - i - cy);
-  const cap = Math.min(1, maxW / width, maxH / height);
-  width *= cap; height *= cap;
-  const minH = 40, minW = minH * ratio;
-  if (height < minH && maxH >= minH && maxW >= minW) { height = minH; width = minW; }
-  const x = sx < 0 ? orig.x + orig.width - width : sx > 0 ? orig.x : cx - width / 2;
-  const y = sy < 0 ? orig.y + orig.height - height : sy > 0 ? orig.y : cy - height / 2;
-  const p = clampImageWithinFrame(x, y, width, height, 900, canvasHeight, i);
-  return { x: p.x, y: p.y, width, height };
-}
-
-export function handleTouchResizePosition(startClient, client, orig, handle, aspect, canvasHeight, displayScale, inset = PHOTO_INSET) {
-  const s = Number(displayScale) > 0 ? Number(displayScale) : 1;
-  return resizeImageByHandle(orig, handle,
-    ((Number(client.x) || 0) - (Number(startClient.x) || 0)) / s,
-    ((Number(client.y) || 0) - (Number(startClient.y) || 0)) / s,
-    aspect, canvasHeight, inset);
-}
-
 export function clampImageItem(item, canvasHeight) {
   if (!item || item.type !== 'image') return item;
   if (item.frameContain || item.coverFrame || item.coverTrim || item.coverBg) {
