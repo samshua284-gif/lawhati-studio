@@ -5,6 +5,20 @@
 // Automatic fill left a ghost on the tilted air-conditioner photo
 // through 0.2.72; real wall pixels cannot reflect a ceiling mural.
 //
+// 0.2.77 field fix: Hilal 0.2.76 clone still showed a shadow
+// rectangle upper-right (patch lum 168 vs blemish-box 178, bottom
+// jump ~43 vs 21). Two candidates measured on the real-gradient
+// scene: A) auto-expand over connected shadow (featherOut 38% of
+// short side, stronger shadow lift, outward value clamped to the
+// box edge instead of extrapolating source/correction beyond it)
+// vs B) hybrid wall-field + texture (50% blend: RMSE 7.57->7.20,
+// gradX 25.7->30.9 truth 31.1, but topErr 8.7->10.7 and shadow
+// dip worse). A chosen: shadow dip 13.3->6.1, top jump 14->8,
+// left jump 9->6, right 3->1, RMSE unchanged, texture preserved.
+// B kept as opts.harmonize 'hybrid50'/'expandHybrid' for measurement.
+// Blemish box remains proven cleaner on Hilal's photo; clone now
+// erases shadow the user's box missed.
+//
 // 0.2.76 field fix: Hilal on 0.2.75 «يبدو احسن قليلا» — faint
 // top trace under the frame + left shadow dip remained; his
 // blemish-box fill on the same photo was cleaner (smooth boundary
@@ -220,7 +234,7 @@ export function harmonisationPlanes(src, dest, source, width, height) {
 // value) around the perimeter, repair contaminated segments, diffuse
 // across the box. Returns {grid, nx, ny, featherOut, outward} or null
 // when harmonisation must not run (transparent either side).
-export function boundaryCorrection(src, dest, source, width, height, improved = true) {
+export function boundaryCorrection(src, dest, source, width, height, improved = true, wantWall = false) {
   const px = [0, 0, 0, 0];
   const shortSide = Math.min(dest.w, dest.h);
   const step = Math.max(2, Math.round(shortSide / 70));
@@ -383,10 +397,37 @@ export function boundaryCorrection(src, dest, source, width, height, improved = 
     cur = next;
   }
   pts.forEach((q, i) => { q.corr = cur[i]; });
+  if (wantWall) {
+    // Wall field boundary values: outside RGB, foreign repaired by
+    // circular smoothing (same weights), for hybrid mode.
+    let wcur = pts.map(q => q.outside ? [q.outside[0], q.outside[1], q.outside[2]] : [0,0,0]);
+    for (let i = 0; i < N; i++) if (pts[i].foreign) {
+      let a = i, b = i;
+      while (pts[(a + N) % N].foreign && i - a < N) a--;
+      while (pts[b % N].foreign && b - i < N) b++;
+      const va = wcur[(a + N) % N], vb = wcur[b % N];
+      const t = (i - a) / Math.max(1, b - a);
+      wcur[i] = [0,1,2].map(ch => va[ch] * (1 - t) + vb[ch] * t);
+    }
+    for (let iter = 0; iter < 8; iter++) {
+      wcur = wcur.map((v, i) => {
+        const out = [0,0,0]; let wSum = 0;
+        for (let k = -win; k <= win; k++) {
+          const j = (i + k + N) % N;
+          if (pts[j].foreign) continue;
+          const w = 1 - Math.abs(k) / (win + 1);
+          for (let ch = 0; ch < 3; ch++) out[ch] += w * (pts[j].outside ? pts[j].outside[ch] : wcur[j][ch]);
+          wSum += w;
+        }
+        return wSum > 0 ? out.map(v2 => v2 / wSum) : v;
+      });
+    }
+    pts.forEach((q, i) => { q.wall = wcur[i]; });
+  }
   // Edge profiles resampled from the smoothed perimeter.
-  const profile = (filter, key, size) => {
+  const profile = (filter, key, size, profileKey = 'corr') => {
     const seg = pts.filter(filter)
-      .map(q => ({ t: q[key] / size, corr: q.corr }))
+      .map(q => ({ t: q[key] / size, corr: q[profileKey] }))
       .sort((a, b) => a.t - b.t);
     return t => {
       if (!seg.length) return [0, 0, 0];
@@ -482,10 +523,37 @@ export function boundaryCorrection(src, dest, source, width, height, improved = 
   // 0.2.76: wider outward dissolve (20% vs 9%) so the shadow
   // remnant beside the box (Hilal's left dip ~149 vs wall ~174)
   // is lifted over a broader zone instead of ending in a step.
+  let wallGrid = null;
+  if (wantWall) {
+    const wTop = profile(q => q.ny === -1, 'lx', dest.w, 'wall');
+    const wBottom = profile(q => q.ny === 1, 'lx', dest.w, 'wall');
+    const wLeft = profile(q => q.nx === -1, 'ly', dest.h, 'wall');
+    const wRight = profile(q => q.nx === 1, 'ly', dest.h, 'wall');
+    wallGrid = new Float32Array(nx * ny * 3);
+    const d00 = wTop(0), d10 = wTop(1), d01 = wBottom(0), d11 = wBottom(1);
+    for (let gy = 0; gy < ny; gy++) for (let gx = 0; gx < nx; gx++) {
+      const u = gx / (nx - 1), v = gy / (ny - 1);
+      const T = wTop(u), B = wBottom(u), L = wLeft(v), R = wRight(v);
+      for (let ch = 0; ch < 3; ch++) {
+        const bilin = d00[ch]*(1-u)*(1-v) + d10[ch]*u*(1-v) + d01[ch]*(1-u)*v + d11[ch]*u*v;
+        wallGrid[(gy*nx+gx)*3+ch] = (1-v)*T[ch] + v*B[ch] + (1-u)*L[ch] + u*R[ch] - bilin;
+      }
+    }
+    for (let iter = 0; iter < 600; iter++)
+      for (let gy = 0; gy < ny; gy++) for (let gx = 0; gx < nx; gx++) {
+        if (fixed[gy*nx+gx]) continue;
+        for (let ch = 0; ch < 3; ch++) {
+          const i = (gy*nx+gx)*3+ch; let sum=0,n=0;
+          if (gx>0){sum+=wallGrid[i-3];n++;} if (gx<nx-1){sum+=wallGrid[i+3];n++;}
+          if (gy>0){sum+=wallGrid[i-nx*3];n++;} if (gy<ny-1){sum+=wallGrid[i+nx*3];n++;}
+          wallGrid[i]=sum/n;
+        }
+      }
+  }
   const featherOut = improved
     ? clampNum(Math.round(shortSide * 0.20), 16, 80)
     : clampNum(Math.round(shortSide * 0.09), 8, 48);
-  return { grid, nx, ny, featherOut, pts, improved };
+  return { grid, nx, ny, featherOut, pts, improved, wallGrid };
 }
 
 function evalGrid(grid, nx, ny, u, v, out, lo, hi) {
@@ -533,9 +601,14 @@ export async function clonePatchAsync(imageData, dest, source, width, height, op
     opts.feather ?? Math.round(Math.min(dest.w, dest.h) * 0.05), 6, 40);
   const src = imageData.data;
   const out = new Uint8ClampedArray(src); // the one full copy
-  const corr = (opts.harmonize === false || opts.harmonize === 'plane')
+  const mode = opts.harmonize ?? 'expand'; // 0.2.77 default; 'v76' = 0.2.76 for measurement
+  const corr = (mode === false || mode === 'plane')
     ? null : boundaryCorrection(src, dest, source, width, height,
-      opts.harmonize !== 'boundary'); // 'boundary' = 0.2.75, for measurement
+      mode !== 'boundary', mode === 'hybrid' || mode === 'hybrid50' || mode === 'expandHybrid');
+  if (corr && (mode === 'expand' || mode === 'expandHybrid'))
+    corr.featherOut = clampNum(Math.round(Math.min(dest.w, dest.h) * 0.38), 24, 110);
+  const hybridT = mode === 'hybrid' ? 1 : (mode === 'hybrid50' || mode === 'expandHybrid') ? 0.5 : 0;
+  const harmPlanes = hybridT ? harmonisationPlanes(src, dest, source, width, height) : null;
   const harm = corr ? null
     : (opts.harmonize === false ? null
       : harmonisationPlanes(src, dest, source, width, height));
@@ -562,13 +635,22 @@ export async function clonePatchAsync(imageData, dest, source, width, height, op
       const edge = Math.min(local.x, local.y, dest.w - local.x, dest.h - local.y);
       if (corr ? edge < -corr.featherOut
         : (local.x < 0 || local.x >= dest.w || local.y < 0 || local.y >= dest.h)) continue;
-      const sLocal = { x: local.x / dest.w * source.w, y: local.y / dest.h * source.h };
+      const clampLocal = corr && (mode === 'expand' || mode === 'expandHybrid');
+      const sLocal = { x: (clampLocal ? clampNum(local.x, 0, dest.w) : local.x) / dest.w * source.w,
+        y: (clampLocal ? clampNum(local.y, 0, dest.h) : local.y) / dest.h * source.h };
       const sPoint = fromBoxLocal(source, sLocal);
       sample(src, width, height, sPoint.x - 0.5, sPoint.y - 0.5, px);
       const p = (y * width + x) * 4;
       if (corr) {
-        evalCorrection(corr, local.x / dest.w, local.y / dest.h, corrRgb);
+        evalCorrection(corr, clampNum(local.x,0,dest.w) / dest.w, clampNum(local.y,0,dest.h) / dest.h, corrRgb);
         for (let ch = 0; ch < 3; ch++) fixedRgb[ch] = px[ch] + corrRgb[ch];
+        if (hybridT && corr.wallGrid && harmPlanes) {
+          evalGrid(corr.wallGrid, corr.nx, corr.ny, local.x / dest.w, local.y / dest.h, wallRgb, 0, 255);
+          evalPlane(harmPlanes.sourcePlane, local.x / dest.w, local.y / dest.h, sourceRgb);
+          for (let ch = 0; ch < 3; ch++)
+            fixedRgb[ch] = fixedRgb[ch] * (1 - hybridT)
+              + (wallRgb[ch] + (px[ch] - sourceRgb[ch])) * hybridT;
+        }
         // Inside: full corrected patch (boundary correction makes the
         // edge meet the wall; no element rim). Outside: dissolve over
         // the surrounding wall across the expanded blend zone.
@@ -583,8 +665,10 @@ export async function clonePatchAsync(imageData, dest, source, width, height, op
         if (corr.improved && edge < 0 && w > 0) {
           const lumSrc = 0.299 * src[p] + 0.587 * src[p + 1] + 0.114 * src[p + 2];
           const lumCorr = 0.299 * fixedRgb[0] + 0.587 * fixedRgb[1] + 0.114 * fixedRgb[2];
-          if (lumCorr - lumSrc > 12)
-            w = Math.max(w, 0.92 * Math.pow(smooth(1 + edge / corr.featherOut), 0.35));
+          const liftThresh = (mode === 'expand' || mode === 'expandHybrid') ? 6 : 12;
+          if (lumCorr - lumSrc > liftThresh)
+            w = Math.max(w, ((mode === 'expand' || mode === 'expandHybrid') ? 0.98 : 0.92)
+              * Math.pow(smooth(1 + edge / corr.featherOut), (mode === 'expand' || mode === 'expandHybrid') ? 0.22 : 0.35));
         }
         if (w <= 0) continue;
         for (let ch = 0; ch < 3; ch++)

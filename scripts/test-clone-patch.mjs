@@ -79,7 +79,7 @@ check('clone beats automatic', cloneRmse < autoRmse * 0.75,
 // Outside the expanded blend zone (dest box + featherOut ~9% of the
 // short side, 0.2.75): byte-identical.
 let outsideDiff = 0;
-const featherOut1 = Math.max(16, Math.min(80, Math.round(Math.min(dest.w, dest.h) * 0.20)));
+const featherOut1 = Math.max(24, Math.min(110, Math.round(Math.min(dest.w, dest.h) * 0.38)));
 for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
   const l = toBoxLocal(dest, { x: x + 0.5, y: y + 0.5 });
   if (Math.min(l.x, l.y, dest.w - l.x, dest.h - l.y) >= -featherOut1) continue;
@@ -245,7 +245,7 @@ check('outside expanded zone unchanged', outsideDiff === 0, `differing channel v
   check('texture preserved', ma.hf > mt.hf * 0.8,
     `high-frequency energy after=${ma.hf.toFixed(2)} truth=${mt.hf.toFixed(2)}`);
   let gOutside = 0;
-  const gFeatherOut = Math.max(16, Math.min(80, Math.round(Math.min(gdest.w, gdest.h) * 0.20)));
+  const gFeatherOut = Math.max(24, Math.min(110, Math.round(Math.min(gdest.w, gdest.h) * 0.38)));
   for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
     const l = toBoxLocal(gdest, { x: x + 0.5, y: y + 0.5 });
     if (Math.min(l.x, l.y, gdest.w - l.x, gdest.h - l.y) >= -gFeatherOut) continue;
@@ -406,13 +406,15 @@ check('outside expanded zone unchanged', outsideDiff === 0, `differing channel v
     rdest, rsource, RW, RH, { harmonize: 'boundary' }); // 0.2.75
   const rAfter = await clonePatchAsync({ data: rscene, width: RW, height: RH },
     rdest, rsource, RW, RH, {});                        // 0.2.76 improved
-  const rb = rMetrics(rBefore.data), r75 = rMetrics(rBoundary.data), ra = rMetrics(rAfter.data), rt = rMetrics(rtruth);
+  const rV76 = await clonePatchAsync({ data: rscene, width: RW, height: RH },
+    rdest, rsource, RW, RH, { harmonize: 'v76' });      // 0.2.76
+  const rb = rMetrics(rBefore.data), r75 = rMetrics(rBoundary.data), ra = rMetrics(rAfter.data), rt = rMetrics(rtruth), r76 = rMetrics(rV76.data);
   const fmt = m => `RMSE=${m.rmse.toFixed(2)} meanIn=${m.meanIn.map(v => v.toFixed(0))} ` +
     `jumpMed L/R/B=${m.left.med}/${m.right.med}/${m.bottom.med} ` +
     `jumpP90 L/R/B=${m.left.p90}/${m.right.p90}/${m.bottom.p90} hf=${m.hf.toFixed(2)}`;
   console.log(`real-gradient plane (0.2.74):    ${fmt(rb)}`);
   console.log(`real-gradient boundary (0.2.75): ${fmt(r75)} topErr=${r75.topErr.toFixed(1)} shadowDip=${r75.shadowDip.toFixed(1)}`);
-  console.log(`real-gradient improved (0.2.76): ${fmt(ra)} topErr=${ra.topErr.toFixed(1)} shadowDip=${ra.shadowDip.toFixed(1)} (truth hf=${rt.hf.toFixed(2)}, ringBelow=${ra.ringBelow.map(v => v.toFixed(0))})`);
+  console.log(`real-gradient expand (0.2.77): ${fmt(ra)} topErr=${ra.topErr.toFixed(1)} shadowDip=${ra.shadowDip.toFixed(1)} (truth hf=${rt.hf.toFixed(2)}, ringBelow=${ra.ringBelow.map(v => v.toFixed(0))})`);
   // 0.2.76 (Hilal: 0.2.75 «يبدو احسن قليلا», faint top trace +
   // left shadow): edge extrapolation + short-foreign-run top fix +
   // wider/stronger outward dissolve must improve top, shadow, left
@@ -425,6 +427,13 @@ check('outside expanded zone unchanged', outsideDiff === 0, `differing channel v
     Math.abs(ra.gradX - rt.gradX) <= Math.abs(r75.gradX - rt.gradX) + 3 &&
     Math.abs(ra.gradY - rt.gradY) <= Math.abs(r75.gradY - rt.gradY) + 4, // Y rise overshoots (21.9 vs truth 15.8) — honest limit, X/top/shadow/RMSE improve
     `topErr ${r75.topErr.toFixed(1)}->${ra.topErr.toFixed(1)} shadowDip ${r75.shadowDip.toFixed(1)}->${ra.shadowDip.toFixed(1)} jumpMed L/R/B ${r75.left.med}/${r75.right.med}/${r75.bottom.med}->${ra.left.med}/${ra.right.med}/${ra.bottom.med} RMSE ${r75.rmse.toFixed(2)}->${ra.rmse.toFixed(2)} gradX ${r75.gradX.toFixed(1)}->${ra.gradX.toFixed(1)} (truth ${rt.gradX.toFixed(1)}) gradY ${r75.gradY.toFixed(1)}->${ra.gradY.toFixed(1)} (truth ${rt.gradY.toFixed(1)})`);
+  // 0.2.77: shadow-expand (default) vs 0.2.76 on same scene.
+  console.log(`real-gradient expand (0.2.77): ${fmt(ra)} topErr=${ra.topErr.toFixed(1)} shadowDip=${ra.shadowDip.toFixed(1)} | 0.2.76 topErr=${r76.topErr.toFixed(1)} shadowDip=${r76.shadowDip.toFixed(1)} jumpMed L/R/B=${r76.left.med}/${r76.right.med}/${r76.bottom.med} RMSE=${r76.rmse.toFixed(2)}`);
+  check('0.2.77 shadow-expand beats 0.2.76 shadow/top/edges',
+    ra.shadowDip < r76.shadowDip * 0.75 && ra.left.med <= r76.left.med &&
+    ra.right.med <= r76.right.med && ra.bottom.med <= r76.bottom.med + 1 &&
+    ra.topErr <= r76.topErr + 0.5 && ra.rmse <= r76.rmse + 0.3 && ra.hf > rt.hf * 0.75,
+    `shadowDip ${r76.shadowDip.toFixed(1)}->${ra.shadowDip.toFixed(1)} topErr ${r76.topErr.toFixed(1)}->${ra.topErr.toFixed(1)} jumpMed L/R/B ${r76.left.med}/${r76.right.med}/${r76.bottom.med}->${ra.left.med}/${ra.right.med}/${ra.bottom.med} RMSE ${r76.rmse.toFixed(2)}->${ra.rmse.toFixed(2)}`);
   check('boundary beats plane RMSE on real gradient',
     ra.rmse < rb.rmse && ra.rmse < 14,
     `RMSE plane=${rb.rmse.toFixed(2)} boundary=${ra.rmse.toFixed(2)}`);
@@ -434,7 +443,7 @@ check('outside expanded zone unchanged', outsideDiff === 0, `differing channel v
     `jump median L/R/B plane=${rb.left.med}/${rb.right.med}/${rb.bottom.med} boundary=${ra.left.med}/${ra.right.med}/${ra.bottom.med}`);
   check('boundary texture preserved', ra.hf > rt.hf * 0.75,
     `hf boundary=${ra.hf.toFixed(2)} truth=${rt.hf.toFixed(2)}`);
-  const rFeatherOut = Math.max(16, Math.min(80, Math.round(Math.min(rdest.w, rdest.h) * 0.20)));
+  const rFeatherOut = Math.max(24, Math.min(110, Math.round(Math.min(rdest.w, rdest.h) * 0.38)));
   let rOutside = 0;
   for (let y = 0; y < RH; y++) for (let x = 0; x < RW; x++) {
     const l = toBoxLocal(rdest, { x: x + 0.5, y: y + 0.5 });
