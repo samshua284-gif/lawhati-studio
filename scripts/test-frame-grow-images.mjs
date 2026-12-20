@@ -289,8 +289,8 @@ assert.match(app, /canvasWidth=\{canvasWidth\}/, 'grown width reaches the editor
 assert.match(app, /viewBox="0 0 '\+canvasWidth\+' '/, 'SVG export width includes grown frame');
 assert.match(app, /svgHeight=physical\?esc\(effectiveHeightCm\)\+'cm'/,
   'SVG export height includes grown frame');
-assert.match(app, /fitPrintSizeToFrame\(\{widthCm:Number\(print\.printSizeW\)\|\|Number\(print\.width\),heightCm:Number\(print\.printSizeH\)\|\|Number\(print\.height\),frameWidth:canvasWidth,frameHeight:canvasHeight\}\)/,
-  'print size follows the current editor frame ratio (0.2.60, Hilal choice)');
+assert.match(app, /fitPrintSizeToFrame\(\{widthCm:Number\(print\.printSizeW\)\|\|Number\(print\.width\),heightCm:Number\(print\.printSizeH\)\|\|Number\(print\.height\),frameWidth:boardRatioWidth,frameHeight:boardRatioHeight\}\)/,
+  'print size follows the design board ratio, not 400% view growth (0.2.61)');
 assert.match(app, /planPrintPdf\(\{widthCm:printSize\.widthCm,heightCm:printSize\.heightCm/,
   'PDF page is the frame-fitted print size, never stretched');
 assert.doesNotMatch(app, /planPrintPdf\(\{widthCm:effectiveWidthCm/,

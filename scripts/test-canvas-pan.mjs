@@ -649,8 +649,10 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,effH,selectedAspect
     'long top handle stem adapts near frame top, stays inside');
   assert.ok((canvas.match(/clipWidth=\{effW-2\*FRAME_INSET\}/g) || []).length >= 2,
     'items and transformer layers clipped at gold editor frame (0.2.33)');
-  assert.ok(app.indexOf("'+body+'") < app.indexOf('rx="15"'),
-    'export gold frame above photo, matching editor');
+  // 0.2.61: Hilal saw the yellow editor edges in the PDF — the
+  // gold frame stays in the editor only, never in export.
+  assert.ok(!app.includes('rx="15"'),
+    'no gold editor frame in SVG/PDF export (0.2.61)');
   assert.doesNotMatch(app, /xMidYMid slice|coverBg[^}]*fill/,
     'no automatic cover crop / background fill returns');
 }

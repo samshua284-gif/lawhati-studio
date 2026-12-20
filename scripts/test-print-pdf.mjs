@@ -216,12 +216,36 @@ assert.ok(near(fittedPlan.trimWidthCm / fittedPlan.trimHeightCm, 1800 / 3600, 0.
 // App wiring: every print-window opener corrects the stored size,
 // width/height inputs compute each other, the PDF box shows the
 // fitted size and the explanation is present for translation.
-assert.ok(app.includes('const openPrintModal=()=>{const fitted=fitPrintSizeToFrame({widthCm:Number(print.printSizeW)||Number(print.width),frameWidth:canvasWidth,frameHeight:canvasHeight})'),
+assert.ok(app.includes('const openPrintModal=()=>{const fitted=fitPrintSizeToFrame({widthCm:Number(print.printSizeW)||Number(print.width),frameWidth:boardRatioWidth,frameHeight:boardRatioHeight})'),
   'opening the print window corrects a mismatched stored size');
 assert.equal((app.match(/onClick=\{openPrintModal\}/g) || []).length, 4, 'all print openers correct the size');
 assert.ok(app.includes('onChange={e=>editPrintWidth(e.target.value)}'), 'width input computes height');
 assert.ok(app.includes('onChange={e=>editPrintHeight(e.target.value)}'), 'height input computes width');
-assert.ok(app.includes('المقاس يتبع نسبة إطار المحرر الحالي تلقائيًا'), 'explanation text present');
+assert.ok(app.includes('المقاس يتبع نسبة لوحة التصميم تلقائيًا لا نمو تحريك العرض'), 'explanation text present');
 assert.ok(app.includes('fmtCm(printPlan.trimWidthCm)'), 'PDF box shows the fitted size');
+
+// 0.2.61: at 400% view growth Hilal's grown frame was
+// 1710x10800 (base board 900x2700 from his 100x300 cm, frameGrow
+// 4, frameWidth 1710) and the grown ratio turned width 100 into
+// 631.58 cm at 32 DPI. The print size must follow the design
+// board ratio (900x2700), so width 100 stays 100x300 at 64 DPI,
+// and the grown canvas is contained undistorted in that page.
+const board400 = fitPrintSizeToFrame({ widthCm: 100, heightCm: 631.58, frameWidth: 900, frameHeight: 2700 });
+assert.deepEqual([board400.widthCm, board400.heightCm], [100, 300],
+  '400% view growth: board ratio keeps 100x300, never 631.58');
+const plan400 = planPrintPdf({ widthCm: board400.widthCm, heightCm: board400.heightCm, bleedMm: 10 });
+assert.equal(plan400.effectiveDpi, 64, '400% case back to 64 DPI, not 32');
+assert.ok(app.includes('const boardRatioWidth=900,boardRatioHeight=baseCanvasHeight;'),
+  'print ratio anchored on the design board, not grown canvas');
+assert.ok(!app.includes('frameWidth:canvasWidth,frameHeight:canvasHeight'),
+  'grown canvas ratio no longer drives print size');
+assert.ok(app.includes('preserveAspectRatio="xMidYMid meet"'),
+  'grown design contained undistorted in the board-ratio page');
+// 0.2.61: phone back in the print window closes the window only.
+assert.ok(app.includes("registerPlugin('LawhatiBack')"), 'back plugin registered in JS');
+assert.ok(app.includes("LawhatiBack.addListener('backButton'"), 'back press forwarded to JS');
+assert.ok(app.includes('if(modalRef.current)setModal(false);'),
+  'back closes the open print window first');
+assert.ok(app.includes('LawhatiBack.exitApp()'), 'back exits only when nothing is open');
 
 console.log(`print pdf ok: A4 ${a4.pixelWidth}x${a4.pixelHeight}@${a4.effectiveDpi}dpi, Hilal vertical 100x300+10mm ${signV.pixelWidth}x${signV.pixelHeight}@${signV.effectiveDpi}dpi, horizontal 300x100+10mm ${sign.pixelWidth}x${sign.pixelHeight}@${sign.effectiveDpi}dpi, vertical rendered in ${stripsV.length} strips of at most ${PRINT_STRIP_MAX_PIXELS} px`);

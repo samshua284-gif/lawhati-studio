@@ -9,6 +9,7 @@ cp native/android/PublicDownloadPlugin.java "$PLUGIN_DIR/PublicDownloadPlugin.ja
 cp native/android/EnhancementWakeLockPlugin.java "$PLUGIN_DIR/EnhancementWakeLockPlugin.java"
 cp native/android/NativeImageEnhancementPlugin.java "$PLUGIN_DIR/NativeImageEnhancementPlugin.java"
 cp native/android/ImageEnhancementService.java "$PLUGIN_DIR/ImageEnhancementService.java"
+cp native/android/LawhatiBackPlugin.java "$PLUGIN_DIR/LawhatiBackPlugin.java"
 
 # Run ONNX inference in Android rather than in a backgrounded WebView.
 grep -q 'onnxruntime-android' android/app/build.gradle || sed -i '/dependencies {/a\    implementation "com.microsoft.onnxruntime:onnxruntime-android:1.18.0"' android/app/build.gradle
@@ -31,6 +32,7 @@ import com.lawhati.studio.plugins.PublicMediaPlugin;
 import com.lawhati.studio.plugins.PublicDownloadPlugin;
 import com.lawhati.studio.plugins.EnhancementWakeLockPlugin;
 import com.lawhati.studio.plugins.NativeImageEnhancementPlugin;
+import com.lawhati.studio.plugins.LawhatiBackPlugin;
 
 public class MainActivity extends BridgeActivity {
     @Override
@@ -39,6 +41,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PublicDownloadPlugin.class);
         registerPlugin(EnhancementWakeLockPlugin.class);
         registerPlugin(NativeImageEnhancementPlugin.class);
+        registerPlugin(LawhatiBackPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
@@ -49,6 +52,7 @@ test -s "$PLUGIN_DIR/PublicDownloadPlugin.java"
 test -s "$PLUGIN_DIR/EnhancementWakeLockPlugin.java"
 test -s "$PLUGIN_DIR/NativeImageEnhancementPlugin.java"
 test -s "$PLUGIN_DIR/ImageEnhancementService.java"
+test -s "$PLUGIN_DIR/LawhatiBackPlugin.java"
 grep -q "onnxruntime-android" android/app/build.gradle
 grep -q "ImageEnhancementService" "$MANIFEST"
 grep -q "registerPlugin(NativeImageEnhancementPlugin.class)" "$APP_JAVA_DIR/MainActivity.java"
