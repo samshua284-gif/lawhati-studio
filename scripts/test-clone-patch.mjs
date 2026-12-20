@@ -456,5 +456,83 @@ check('outside expanded zone unchanged', outsideDiff === 0, `differing channel v
 }
 
 
+// 0.2.78 field failure (Hilal on 0.2.77: «الان الظل ارتفع للاعلى»):
+// symmetric shadow expansion painted over the wood frame above the
+// box (upper strip lum 80 -> 103 on his photo). Scene: dest below a
+// close frame line, shadow above/left/bottom outside the box.
+// Default (guard+asym top) must not paint the frame band, must keep
+// upper wall shadow mostly erased, and match 0.2.77 on other sides.
+{
+  const UW2 = 1000, UH2 = 1300; let useed = 11;
+  const urand = () => { useed = (useed * 1103515245 + 12345) & 0x7fffffff; return useed / 0x7fffffff; };
+  const utruth = new Uint8ClampedArray(UW2 * UH2 * 4);
+  for (let y = 0; y < UH2; y++) for (let x = 0; x < UW2; x++) {
+    const p = (y * UW2 + x) * 4, lineY = 395 - x * 0.05;
+    const mottle = Math.sin(x * 0.019 + Math.sin(y * 0.015) * 2) * 8
+      + Math.sin((x + y) * 0.007) * 6 + (urand() - 0.5) * 7;
+    let r, g, b;
+    if (y < lineY - 30) { r = 70; g = 135; b = 190; }
+    else if (y < lineY) { r = 155; g = 102; b = 58; }
+    else {
+      const tt = Math.min(1, Math.max(0, (x - 500) / 450) * 0.62 + Math.max(0, (y - 250) / 500) * 0.55);
+      const lum = Math.min(254, 105 + 155 * Math.pow(tt, 1.55)) + mottle;
+      const k = Math.max(0, (254 - lum) / 140);
+      r = lum * (1 + 0.075 * k); g = lum * (1 - 0.01 * k); b = lum * (1 - 0.17 * k);
+    }
+    utruth[p] = r; utruth[p + 1] = g; utruth[p + 2] = b; utruth[p + 3] = 255;
+  }
+  const uscene2 = new Uint8ClampedArray(utruth);
+  const udest2 = { x: 660, y: 430, w: 300, h: 175, angle: -8 };
+  for (let y = 0; y < UH2; y++) for (let x = 0; x < UW2; x++) {
+    const l = toBoxLocal(udest2, { x: x + 0.5, y: y + 0.5 }), p = (y * UW2 + x) * 4;
+    const shadow = (l.x >= -26 && l.x < 0 && l.y >= 0 && l.y < udest2.h)
+      || (l.y >= -24 && l.y < 0 && l.x >= 0 && l.x < udest2.w)
+      || (l.y >= udest2.h && l.y < udest2.h + 24 && l.x >= 0 && l.x < udest2.w);
+    if (shadow) for (let ch = 0; ch < 3; ch++) uscene2[p + ch] *= 0.82;
+    if (l.x >= 0 && l.x < udest2.w && l.y >= 0 && l.y < udest2.h) {
+      uscene2[p] = 238; uscene2[p + 1] = 240; uscene2[p + 2] = 242;
+    }
+  }
+  const usource2 = { x: 600, y: 830, w: 300, h: 175, angle: -8 };
+  const uLum = v => 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2];
+  const uSample = (data, lx, ly) => {
+    const pt = fromBoxLocal(udest2, { x: lx, y: ly });
+    const p = (Math.round(pt.y) * UW2 + Math.round(pt.x)) * 4;
+    return [data[p], data[p + 1], data[p + 2]];
+  };
+  const uMetrics = data => {
+    const dip = (x0, x1, y0, y1) => { let s = 0, c = 0;
+      for (let lx = x0; lx < x1; lx += 3) for (let ly = y0; ly < y1; ly += 4) {
+        s += uLum(uSample(utruth, lx, ly)) - uLum(uSample(data, lx, ly)); c++;
+      } return s / c; };
+    // Frame band: local y -70..-45 crosses the wood frame line.
+    let frameChange = 0, fc = 0;
+    for (let lx = 15; lx < udest2.w - 15; lx += 4)
+      for (let ly = -70; ly < -45; ly += 3) {
+        frameChange += uLum(uSample(data, lx, ly)) - uLum(uSample(uscene2, lx, ly)); fc++;
+      }
+    return {
+      upperDip: dip(15, udest2.w - 15, -22, -3),
+      leftDip: dip(-22, -3, 15, udest2.h - 15),
+      bottomDip: dip(15, udest2.w - 15, udest2.h + 3, udest2.h + 22),
+      frameChange: frameChange / fc,
+    };
+  };
+  const u77 = await clonePatchAsync({ data: uscene2, width: UW2, height: UH2 },
+    udest2, usource2, UW2, UH2, { harmonize: 'expand' });   // 0.2.77
+  const u78 = await clonePatchAsync({ data: uscene2, width: UW2, height: UH2 },
+    udest2, usource2, UW2, UH2, {});                          // 0.2.78 default
+  const m77 = uMetrics(u77.data), m78 = uMetrics(u78.data);
+  console.log(`upper-shadow 0.2.77: upperDip=${m77.upperDip.toFixed(1)} leftDip=${m77.leftDip.toFixed(1)} frameChange=${m77.frameChange.toFixed(1)}`);
+  console.log(`upper-shadow 0.2.78: upperDip=${m78.upperDip.toFixed(1)} leftDip=${m78.leftDip.toFixed(1)} frameChange=${m78.frameChange.toFixed(1)}`);
+  check('0.2.78 frame not painted, upper shadow kept erased, sides kept',
+    Math.abs(m78.frameChange) <= Math.abs(m77.frameChange) &&
+    m78.upperDip < m77.upperDip + 3 && m78.upperDip < 14 &&
+    Math.abs(m78.leftDip - m77.leftDip) < 0.6 &&
+    Math.abs(m78.bottomDip - m77.bottomDip) < 0.6,
+    `frameChange ${m77.frameChange.toFixed(1)}->${m78.frameChange.toFixed(1)} upperDip ${m77.upperDip.toFixed(1)}->${m78.upperDip.toFixed(1)} leftDip ${m77.leftDip.toFixed(1)}->${m78.leftDip.toFixed(1)} bottomDip ${m77.bottomDip.toFixed(1)}->${m78.bottomDip.toFixed(1)}`);
+}
+
+
 console.log(failed ? `\n${failed} FAILURES` : '\nALL PASS');
 process.exit(failed ? 1 : 0);

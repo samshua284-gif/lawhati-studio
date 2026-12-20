@@ -1,3 +1,16 @@
+// 0.2.78 field fix: Hilal on 0.2.77 «الان الظل ارتفع للاعلى» —
+// the symmetric shadow expansion painted the edge-clamped patch
+// value upward over the wood ceiling frame itself (upper strip lum
+// 80 -> 103 on his photo), displacing the shadow band to the frame.
+// outwardFactor only checked the nearest perimeter sample, not the
+// pixel being painted. Now: per-pixel foreign-chroma guard (cd >
+// 0.21; frame ~0.28, shadowed wall below it) so frame/mural pixels
+// are never painted, plus a shorter top-dominant outward dissolve
+// (20% vs 38%). Measured: frame-band painting 7.5 -> 0.0, upper
+// wall shadow dip 8.0 -> 10.0 (vs 21.8 for asym alone), left/
+// right/bottom identical to 0.2.77. Blemish box still cleaner on
+// his photo (patch 177.8/gradY 47 vs clone 165.9/19).
+//
 // Clone-patch element removal (Hilal's own idea, 2026-12-20:
 // «لماذا لانقص بقعة الجدار ونلصقها مكان المكيف»): the user boxes the
 // element, then boxes a clean patch of the real background, and the app
@@ -553,7 +566,7 @@ export function boundaryCorrection(src, dest, source, width, height, improved = 
   const featherOut = improved
     ? clampNum(Math.round(shortSide * 0.20), 16, 80)
     : clampNum(Math.round(shortSide * 0.09), 8, 48);
-  return { grid, nx, ny, featherOut, pts, improved, wallGrid };
+  return { grid, nx, ny, featherOut, pts, improved, wallGrid, medChroma };
 }
 
 function evalGrid(grid, nx, ny, u, v, out, lo, hi) {
@@ -601,13 +614,16 @@ export async function clonePatchAsync(imageData, dest, source, width, height, op
     opts.feather ?? Math.round(Math.min(dest.w, dest.h) * 0.05), 6, 40);
   const src = imageData.data;
   const out = new Uint8ClampedArray(src); // the one full copy
-  const mode = opts.harmonize ?? 'expand'; // 0.2.77 default; 'v76' = 0.2.76 for measurement
+  const mode = opts.harmonize ?? 'expandGuardAsym'; // 0.2.78 default; 'expand' = 0.2.77, 'v76' = 0.2.76 for measurement
+  const isExpand = typeof mode === 'string' && mode.startsWith('expand');
+  const asymTop = mode === 'expandAsym' || mode === 'expandAsymHybrid' || mode === 'expandGuardAsym';
+  const pixelGuard = typeof mode === 'string' && mode.includes('Guard');
   const corr = (mode === false || mode === 'plane')
     ? null : boundaryCorrection(src, dest, source, width, height,
-      mode !== 'boundary', mode === 'hybrid' || mode === 'hybrid50' || mode === 'expandHybrid');
-  if (corr && (mode === 'expand' || mode === 'expandHybrid'))
+      mode !== 'boundary', mode === 'hybrid' || mode === 'hybrid50' || mode === 'expandHybrid' || mode === 'expandAsymHybrid');
+  if (corr && isExpand)
     corr.featherOut = clampNum(Math.round(Math.min(dest.w, dest.h) * 0.38), 24, 110);
-  const hybridT = mode === 'hybrid' ? 1 : (mode === 'hybrid50' || mode === 'expandHybrid') ? 0.5 : 0;
+  const hybridT = mode === 'hybrid' ? 1 : (mode === 'hybrid50' || mode === 'expandHybrid' || mode === 'expandAsymHybrid') ? 0.5 : 0;
   const harmPlanes = hybridT ? harmonisationPlanes(src, dest, source, width, height) : null;
   const harm = corr ? null
     : (opts.harmonize === false ? null
@@ -635,7 +651,7 @@ export async function clonePatchAsync(imageData, dest, source, width, height, op
       const edge = Math.min(local.x, local.y, dest.w - local.x, dest.h - local.y);
       if (corr ? edge < -corr.featherOut
         : (local.x < 0 || local.x >= dest.w || local.y < 0 || local.y >= dest.h)) continue;
-      const clampLocal = corr && (mode === 'expand' || mode === 'expandHybrid');
+      const clampLocal = corr && isExpand;
       const sLocal = { x: (clampLocal ? clampNum(local.x, 0, dest.w) : local.x) / dest.w * source.w,
         y: (clampLocal ? clampNum(local.y, 0, dest.h) : local.y) / dest.h * source.h };
       const sPoint = fromBoxLocal(source, sLocal);
@@ -654,21 +670,49 @@ export async function clonePatchAsync(imageData, dest, source, width, height, op
         // Inside: full corrected patch (boundary correction makes the
         // edge meet the wall; no element rim). Outside: dissolve over
         // the surrounding wall across the expanded blend zone.
+        // 0.2.78: asymmetric outward zone. Hilal on 0.2.77: «الان
+        // الظل ارتفع للاعلى» — the symmetric 38% expansion painted
+        // the edge-clamped patch value upward into the wall strip
+        // under the ceiling frame (upper strip lum 80 -> 103 on his
+        // photo), displacing the shadow band to the frame instead of
+        // erasing it. Top-dominant outward pixels get a much shorter
+        // dissolve and no shadow lift; left/right/bottom keep the
+        // 0.2.77 expansion that measurably erased their shadow.
+        const outTop = -local.y, outBottom = local.y - dest.h;
+        const outLeft = -local.x, outRight = local.x - dest.w;
+        const topDominant = asymTop && outTop > 0 &&
+          outTop >= outBottom && outTop >= outLeft && outTop >= outRight;
+        const featherSide = topDominant
+          ? clampNum(Math.round(Math.min(dest.w, dest.h) * (mode === 'expandGuardAsym' ? 0.20 : 0.10)), 8, 40)
+          : corr.featherOut;
+        if (edge < -featherSide) continue;
         let w = edge >= 0 ? 1
-          : Math.pow(smooth(1 + edge / corr.featherOut), corr.improved ? 0.45 : 1)
+          : Math.pow(smooth(1 + edge / featherSide), corr.improved ? 0.45 : 1)
             * outwardFactor(corr, dest, local.x, local.y);
         // 0.2.76 shadow lift: outward pixels much darker than the
         // corrected patch value are the element's shadow remnant on
         // the same wall (foreign frame already zeroed by
         // outwardFactor) — blend those strongly toward the wall
         // value instead of leaving Hilal's left dip (~149 vs ~174).
-        if (corr.improved && edge < 0 && w > 0) {
+        // 0.2.78 candidate: per-pixel foreign guard. outwardFactor
+        // only checks the nearest perimeter sample, so expansion
+        // upward painted over the wood frame itself (Hilal: shadow
+        // rose to the frame). A pixel whose own chroma is foreign
+        // to the patch material is never painted over.
+        if (pixelGuard && edge < 0 && w > 0 && corr.medChroma) {
+          const sum = Math.max(1, src[p] + src[p + 1] + src[p + 2]);
+          const cd = Math.abs(src[p] / sum - corr.medChroma[0])
+            + Math.abs(src[p + 1] / sum - corr.medChroma[1])
+            + Math.abs(src[p + 2] / sum - corr.medChroma[2]);
+          if (cd > 0.21) w = 0;
+        }
+        if (corr.improved && edge < 0 && w > 0 && !(topDominant && !pixelGuard)) {
           const lumSrc = 0.299 * src[p] + 0.587 * src[p + 1] + 0.114 * src[p + 2];
           const lumCorr = 0.299 * fixedRgb[0] + 0.587 * fixedRgb[1] + 0.114 * fixedRgb[2];
-          const liftThresh = (mode === 'expand' || mode === 'expandHybrid') ? 6 : 12;
+          const liftThresh = isExpand ? 6 : 12;
           if (lumCorr - lumSrc > liftThresh)
-            w = Math.max(w, ((mode === 'expand' || mode === 'expandHybrid') ? 0.98 : 0.92)
-              * Math.pow(smooth(1 + edge / corr.featherOut), (mode === 'expand' || mode === 'expandHybrid') ? 0.22 : 0.35));
+            w = Math.max(w, (isExpand ? 0.98 : 0.92)
+              * Math.pow(smooth(1 + edge / featherSide), isExpand ? 0.22 : 0.35));
         }
         if (w <= 0) continue;
         for (let ch = 0; ch < 3; ch++)
