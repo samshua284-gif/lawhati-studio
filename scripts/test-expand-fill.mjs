@@ -225,6 +225,6 @@ function dragHandle(startGeom, boardH, scale, propose, label, shrinking = false,
 // body drag cover-clamped, export visible rect.
 assert.match(canvas, /id=\{selectedItem\.id\+'-proxy'\}/, 'transformer rides visible-part proxy box');
 assert.match(canvas, /imageCropFractions\(fitted\)/, 'editor draws body inside frame, crop inside photo');
-assert.match(app, /imageVisibleRect\(x,canvasHeight\)/, 'export places visible part only');
+assert.match(app, /imageVisibleRect\(x,canvasHeight,canvasWidth\)/, 'export places visible part only');
 
 console.log('expand-to-fill body-inside-frame tests passed');

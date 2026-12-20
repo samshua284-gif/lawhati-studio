@@ -183,10 +183,10 @@ assert.match(canvas, /modeBtn\('move','تحريك العنصر',false\)/, 'eleme
 assert.match(canvas, /modeBtn\('pan','تحريك العرض',zoom<=1\)/, 'view-pan button stays for revealing the board while zoomed');
 assert.match(canvas, /draggable=\{!panMode&&!it\.locked\}/, 'text not draggable in pan mode');
 assert.match(canvas, /const node=panMode\?null:stage\.findOne/, 'transformer hidden in pan mode, attached to photo proxy box (0.2.31)');
-assert.match(canvas, /clipX=\{FRAME_INSET\} clipY=\{FRAME_INSET\} clipWidth=\{900-2\*FRAME_INSET\} clipHeight=\{effH-2\*FRAME_INSET\}/, 'items clipped at gold editor frame (0.2.33)');
-assert.ok(canvas.indexOf('clipWidth={900-2*FRAME_INSET}') < canvas.indexOf('stroke="#e9b94f" strokeWidth={5}'), 'gold frame drawn after (above) items, never hidden behind image');
+assert.match(canvas, /clipX=\{FRAME_INSET\} clipY=\{FRAME_INSET\} clipWidth=\{effW-2\*FRAME_INSET\} clipHeight=\{effH-2\*FRAME_INSET\}/, 'items clipped at gold editor frame (0.2.33)');
+assert.ok(canvas.indexOf('clipWidth={effW-2*FRAME_INSET}') < canvas.indexOf('stroke="#e9b94f" strokeWidth={5}'), 'gold frame drawn after (above) items, never hidden behind image');
 assert.match(canvas, /dragImageBody\(start,point\(ev\),orig/, 'image body drag bounded inside frame (0.2.37)');
-assert.match(canvas, /boundBoxFunc=\{\(oldBox,newBox\)=>boundTransformBox\(oldBox,newBox,scale,effH,selectedAspect,expandCtx\)\}/, 'transformer box is visible part, expansion clipped at frame edges');
+assert.match(canvas, /boundBoxFunc=\{\(oldBox,newBox\)=>boundTransformBox\(oldBox,newBox,scale,effH,selectedAspect,expandCtx,effW\)\}/, 'transformer box is visible part, expansion clipped at frame edges');
 assert.match(app, /setItems\(clampImages\(next,h\)\)/, 'every commit clamps stored image positions');
 assert.match(app, /setItems\(clampImages\(next\)\)/, 'property updates clamp stored image positions');
 
@@ -307,8 +307,8 @@ assert.match(canvas, /containRectInFrame\(region\.width,region\.height,900,baseC
   'editor contains photo at its own shape');
 assert.doesNotMatch(canvas, /fill=\{analysis\.bg/, 'editor spreads no background colour');
 assert.doesNotMatch(app, /xMidYMid slice/, 'export never slice-crops the photo');
-assert.match(app, /imageExportViewBox\(x,canvasHeight\)/, 'SVG export visible part of trimmed photo');
-assert.match(app, /imageExportViewBox\(item,canvasHeight\)/, 'PDF bleed visible part of trimmed photo');
+assert.match(app, /imageExportViewBox\(x,canvasHeight,canvasWidth\)/, 'SVG export visible part of trimmed photo');
+assert.match(app, /imageExportViewBox\(item,canvasHeight,canvasWidth\)/, 'PDF bleed visible part of trimmed photo');
 // 0.2.43: nested export svg is none so a side-handle stretch
 // prints stretched with no letterbox gap; contained fallback
 // still meets (whole photo at its shape).
@@ -362,7 +362,7 @@ assert.match(canvas, /touchAction:'none'/,
     'shape/text resize stays free');
 }
 assert.match(canvas, /keepRatio=\{false\}/, 'proxy keepRatio off: aspect locked in expandImageGeometry (0.2.33 anchor insets)');
-assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,effH,selectedAspect,expandCtx\)/,
+assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,effH,selectedAspect,expandCtx,effW\)/,
   'every handle aspect-locked for images');
 
 // --- 0.2.21 contained photo slides along the long axis ---
@@ -521,7 +521,7 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,effH,selectedAspect
   assert.doesNotMatch(canvas, /الصورة في أكبر مقاس داخل الإطار/,
     'no max-size notice (0.2.24 removed)');
   assert.doesNotMatch(app, /onNotice=\{setNotice\}/, 'notice wiring removed from App');
-  assert.match(canvas, /x=\{FRAME_INSET\} y=\{FRAME_INSET\} width=\{900-2\*FRAME_INSET\}/,
+  assert.match(canvas, /x=\{FRAME_INSET\} y=\{FRAME_INSET\} width=\{effW-2\*FRAME_INSET\}/,
     'gold frame stroke centred at FRAME_INSET');
   // An OLD saved design whose photo protrudes past the gold frame
   // is contained inside the gold inner edge on open, zero protrusion.
@@ -647,7 +647,7 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,effH,selectedAspect
     'transform-end commits body inside frame plus crop (0.2.37)');
   assert.match(canvas, /rotateAnchorOffset=\{rotateOffset\}/,
     'long top handle stem adapts near frame top, stays inside');
-  assert.ok((canvas.match(/clipWidth=\{900-2\*FRAME_INSET\}/g) || []).length >= 2,
+  assert.ok((canvas.match(/clipWidth=\{effW-2\*FRAME_INSET\}/g) || []).length >= 2,
     'items and transformer layers clipped at gold editor frame (0.2.33)');
   assert.ok(app.indexOf("'+body+'") < app.indexOf('rx="15"'),
     'export gold frame above photo, matching editor');

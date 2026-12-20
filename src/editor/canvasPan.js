@@ -132,9 +132,9 @@ export function clampImageWithinFrame(x, y, width, height, frameWidth, frameHeig
 // geometry is the photo's real rect, which may pass the frame,
 // and everything drawn/exported is its visible intersection with
 // the frame rect below, cropped from the same fractions.
-export function photoFrameRect(canvasHeight, inset = PHOTO_INSET) {
+export function photoFrameRect(canvasHeight, inset = PHOTO_INSET, canvasWidth = 900) {
   const i = Math.max(0, Number(inset) || 0);
-  return { x: i, y: i, width: 900 - 2 * i, height: canvasHeight - 2 * i };
+  return { x: i, y: i, width: canvasWidth - 2 * i, height: canvasHeight - 2 * i };
 }
 
 // Position clamp with no gap: a photo smaller than the frame on
@@ -142,8 +142,8 @@ export function photoFrameRect(canvasHeight, inset = PHOTO_INSET) {
 // on an axis may slide only while it still covers that axis
 // edge to edge, so sliding chooses the visible part and can
 // never leave a blank strip inside the frame.
-export function clampCoverPosition(x, y, width, height, canvasHeight, inset = PHOTO_INSET) {
-  const f = photoFrameRect(canvasHeight, inset);
+export function clampCoverPosition(x, y, width, height, canvasHeight, inset = PHOTO_INSET, canvasWidth = 900) {
+  const f = photoFrameRect(canvasHeight, inset, canvasWidth);
   const axis = (pos, size, start, frameSize) => {
     const lo = Math.min(start, start + frameSize - size);
     const hi = Math.max(start, start + frameSize - size);
@@ -159,21 +159,21 @@ export function clampCoverPosition(x, y, width, height, canvasHeight, inset = PH
 // BOTH axes (cover) and no further — one axis flush with the
 // frame, the other clipped. Growing past cover would only crop
 // more of the photo away (the 0.2.18 failure he rejected).
-export function expansionCapRatio(width, height, canvasHeight, inset = PHOTO_INSET) {
-  const f = photoFrameRect(canvasHeight, inset);
+export function expansionCapRatio(width, height, canvasHeight, inset = PHOTO_INSET, canvasWidth = 900) {
+  const f = photoFrameRect(canvasHeight, inset, canvasWidth);
   return Math.max(f.width / Math.max(1, width), f.height / Math.max(1, height));
 }
 
-export function capExpansionSize(width, height, canvasHeight, inset = PHOTO_INSET) {
-  const k = Math.min(1, expansionCapRatio(width, height, canvasHeight, inset));
+export function capExpansionSize(width, height, canvasHeight, inset = PHOTO_INSET, canvasWidth = 900) {
+  const k = Math.min(1, expansionCapRatio(width, height, canvasHeight, inset, canvasWidth));
   return { width: width * k, height: height * k };
 }
 
 // The visible part of a real photo rect: its intersection with
 // the frame rect, plus the crop fractions of the real rect that
 // intersection represents (fx0..fx1, fy0..fy1 in 0..1).
-export function visibleImageRect(geom, canvasHeight, inset = PHOTO_INSET) {
-  const f = photoFrameRect(canvasHeight, inset);
+export function visibleImageRect(geom, canvasHeight, inset = PHOTO_INSET, canvasWidth = 900) {
+  const f = photoFrameRect(canvasHeight, inset, canvasWidth);
   const x = Math.max(geom.x, f.x);
   const y = Math.max(geom.y, f.y);
   const right = Math.min(geom.x + geom.width, f.x + f.width);
@@ -238,8 +238,8 @@ export function virtualFromBody(body, cropOffset, aspect) {
 }
 // Body+crop for a transient virtual rect: the body is its
 // intersection with the frame, wholly inside by construction.
-export function bodyFromVirtual(geom, canvasHeight, aspect) {
-  const v = visibleImageRect(geom, canvasHeight, PHOTO_INSET);
+export function bodyFromVirtual(geom, canvasHeight, aspect, canvasWidth = 900) {
+  const v = visibleImageRect(geom, canvasHeight, PHOTO_INSET, canvasWidth);
   const a = Number(aspect) > 0 ? Number(aspect) : geom.width / Math.max(1, geom.height);
   return {
     body: { x: v.x, y: v.y, width: v.width, height: v.height },
@@ -254,25 +254,25 @@ export function bodyFromVirtual(geom, canvasHeight, aspect) {
 // 180deg the box is the body itself, so a flip restores the
 // exact size; intermediate angles shrink only as much as the
 // frame forces, computed from the drag-start body each step.
-export function fitRotatedBody(body, rotationDeg, canvasHeight, inset = PHOTO_INSET) {
+export function fitRotatedBody(body, rotationDeg, canvasHeight, inset = PHOTO_INSET, canvasWidth = 900) {
   const i = Math.max(0, Number(inset) || 0);
   const rad = (Number(rotationDeg) || 0) * Math.PI / 180;
   const cos = Math.abs(Math.cos(rad)), sin = Math.abs(Math.sin(rad));
   const aabbW = body.width * cos + body.height * sin;
   const aabbH = body.width * sin + body.height * cos;
-  const k = Math.min(1, (900 - 2 * i) / Math.max(1, aabbW), (canvasHeight - 2 * i) / Math.max(1, aabbH));
+  const k = Math.min(1, (canvasWidth - 2 * i) / Math.max(1, aabbW), (canvasHeight - 2 * i) / Math.max(1, aabbH));
   const width = body.width * k, height = body.height * k;
   const bw = aabbW * k, bh = aabbH * k;
   const clampC = (c, size, frame) => Math.max(i + size / 2, Math.min(frame - i - size / 2, c));
-  const cx = clampC(body.x + body.width / 2, bw, 900);
+  const cx = clampC(body.x + body.width / 2, bw, canvasWidth);
   const cy = clampC(body.y + body.height / 2, bh, canvasHeight);
   return { x: cx - width / 2, y: cy - height / 2, width, height };
 }
-export function bodyInsideFrame(body, rotationDeg, canvasHeight, inset = PHOTO_INSET) {
+export function bodyInsideFrame(body, rotationDeg, canvasHeight, inset = PHOTO_INSET, canvasWidth = 900) {
   const i = Math.max(0, Number(inset) || 0);
   return rotatedRectCorners(body, rotationDeg).every(p =>
     p.x >= i - 1e-9 && p.y >= i - 1e-9
-    && p.x <= 900 - i + 1e-9 && p.y <= canvasHeight - i + 1e-9);
+    && p.x <= canvasWidth - i + 1e-9 && p.y <= canvasHeight - i + 1e-9);
 }
 
 // One handle-drag step, from the geometry at drag start and the
@@ -287,13 +287,13 @@ export function bodyInsideFrame(body, rotationDeg, canvasHeight, inset = PHOTO_I
 // frame-filling photo returns it toward the centre, wholly
 // inside). The result is cover-clamped, so no step ever leaves
 // a gap, and capped at cover, so it fills and stops.
-export function expandImageGeometry(start, requested, canvasHeight, inset = PHOTO_INSET) {
-  const f = photoFrameRect(canvasHeight, inset);
-  const v = visibleImageRect(start, canvasHeight, inset);
+export function expandImageGeometry(start, requested, canvasHeight, inset = PHOTO_INSET, canvasWidth = 900) {
+  const f = photoFrameRect(canvasHeight, inset, canvasWidth);
+  const v = visibleImageRect(start, canvasHeight, inset, canvasWidth);
   const rw = v.width > 0 ? Math.abs(requested.width) / v.width : 1;
   const rh = v.height > 0 ? Math.abs(requested.height) / v.height : 1;
   let ratio = Math.abs(rw - 1) >= Math.abs(rh - 1) ? rw : rh;
-  const cap = expansionCapRatio(start.width, start.height, canvasHeight, inset);
+  const cap = expansionCapRatio(start.width, start.height, canvasHeight, inset, canvasWidth);
   ratio = Math.max(0.02, Math.min(cap, ratio));
   const width = start.width * ratio;
   const height = start.height * ratio;
@@ -317,9 +317,9 @@ export function expandImageGeometry(start, requested, canvasHeight, inset = PHOT
   const pos = clampCoverPosition(
     anchorX - (anchorX - start.x) * ratio,
     anchorY - (anchorY - start.y) * ratio,
-    width, height, canvasHeight, inset);
+    width, height, canvasHeight, inset, canvasWidth);
   const geom = { x: pos.x, y: pos.y, width, height };
-  return { geom, visible: visibleImageRect(geom, canvasHeight, inset), ratio };
+  return { geom, visible: visibleImageRect(geom, canvasHeight, inset, canvasWidth), ratio };
 }
 
 // 0.2.33, Hilal on 0.2.31: «نجح التوسيع لكن الصوره تخرج خارج إطار
@@ -337,17 +337,17 @@ export function expandImageGeometry(start, requested, canvasHeight, inset = PHOT
 // on its corners exactly as before (zero inset), and the layers
 // themselves now clip at the gold frame as a second wall.
 export const ANCHOR_SIZE = 10; // Konva Transformer default, previous design
-export function anchorInsetsForVisible(visible, scale, canvasHeight) {
+export function anchorInsetsForVisible(visible, scale, canvasHeight, canvasWidth = 900) {
   const s = Number(scale) > 0 ? Number(scale) : 1;
   const half = (ANCHOR_SIZE / 2 + 1) / s; // anchor half + stroke, logical units
   const left = Math.max(0, FRAME_INNER_INSET + half - visible.x);
   const top = Math.max(0, FRAME_INNER_INSET + half - visible.y);
-  const right = Math.max(0, visible.x + visible.width - (900 - FRAME_INNER_INSET - half));
+  const right = Math.max(0, visible.x + visible.width - (canvasWidth - FRAME_INNER_INSET - half));
   const bottom = Math.max(0, visible.y + visible.height - (canvasHeight - FRAME_INNER_INSET - half));
   return { left, top, right, bottom };
 }
-export function proxyBoxForVisible(visible, scale, canvasHeight, rotation = 0) {
-  const raw = anchorInsetsForVisible(visible, scale, canvasHeight);
+export function proxyBoxForVisible(visible, scale, canvasHeight, rotation = 0, canvasWidth = 900) {
+  const raw = anchorInsetsForVisible(visible, scale, canvasHeight, canvasWidth);
   // 0.2.35, Hilal: «نجح التوسيع داخل الاطار لكن بعد تحريك مقبض
   // الانعكاس العلوي تخرج المقابض من الصوره في الافقي والعمودي».
   // The photo node rotated about its top-left corner (Konva's
@@ -381,7 +381,7 @@ export function proxyBoxForVisible(visible, scale, canvasHeight, rotation = 0) {
     const cy = visible.y + visible.height / 2;
     const hx0 = ((visible.width - 2 * ix) / 2) * cos + ((visible.height - 2 * iy) / 2) * sin;
     const hy0 = ((visible.width - 2 * ix) / 2) * sin + ((visible.height - 2 * iy) / 2) * cos;
-    const limitX = Math.min(cx - FRAME_INNER_INSET, 900 - FRAME_INNER_INSET - cx) - half;
+    const limitX = Math.min(cx - FRAME_INNER_INSET, canvasWidth - FRAME_INNER_INSET - cx) - half;
     const limitY = Math.min(cy - FRAME_INNER_INSET, canvasHeight - FRAME_INNER_INSET - cy) - half;
     const f = Math.min(1,
       hx0 > 0 ? limitX / hx0 : 1,
@@ -437,10 +437,10 @@ export function rectForRotatedBox(box, scale) {
   return { x: cx - Math.abs(w) / 2, y: cy - Math.abs(h) / 2, width: Math.abs(w), height: Math.abs(h) };
 }
 
-export function dragBoundPosition(pos, scale, width, height, canvasHeight) {
+export function dragBoundPosition(pos, scale, width, height, canvasHeight, canvasWidth = 900) {
   const s = Number(scale) > 0 ? Number(scale) : 1;
   // 0.2.37: the body itself is clamped wholly inside the frame.
-  const p = clampImageWithinFrame(pos.x / s, pos.y / s, width, height, 900, canvasHeight, PHOTO_INSET);
+  const p = clampImageWithinFrame(pos.x / s, pos.y / s, width, height, canvasWidth, canvasHeight, PHOTO_INSET);
   return { x: p.x * s, y: p.y * s };
 }
 
@@ -458,8 +458,8 @@ export function dragBoundPosition(pos, scale, width, height, canvasHeight) {
 // (his 0.2.42 video) nor stretching up/down out at the sides.
 // Corner handles keep the field-confirmed 0.2.31 expansion at
 // the natural aspect with crop inside the photo.
-export function stretchImageGeometry(startBody, requested, canvasHeight, axis) {
-  const f = photoFrameRect(canvasHeight, PHOTO_INSET);
+export function stretchImageGeometry(startBody, requested, canvasHeight, axis, canvasWidth = 900) {
+  const f = photoFrameRect(canvasHeight, PHOTO_INSET, canvasWidth);
   const min = 8;
   if (axis === 'x') {
     const left = Math.max(f.x, Math.min(f.x + f.width - min, requested.x));
@@ -471,7 +471,7 @@ export function stretchImageGeometry(startBody, requested, canvasHeight, axis) {
   return { x: startBody.x, y: top, width: startBody.width, height: bottom - top };
 }
 
-export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect, expandCtx) {
+export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect, expandCtx, canvasWidth = 900) {
   // 0.2.39, Hilal: «المقبض العلوي لايعمل عند تحريكه يخرج من إطار
   // الصوره». Konva's Transformer box carries rotation in RADIANS
   // (its _getNodeRect: rotation = getAngle(this.rotation())), while
@@ -500,10 +500,10 @@ export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect, e
     if (expandCtx?.startBody || expandCtx?.startGeom) {
       const s1 = Number(scale) > 0 ? Number(scale) : 1;
       const startBody = expandCtx.startBody
-        || visibleImageRect(expandCtx.startGeom, canvasHeight, PHOTO_INSET);
-      const body = fitRotatedBody(startBody, rotation, canvasHeight, PHOTO_INSET);
+        || visibleImageRect(expandCtx.startGeom, canvasHeight, PHOTO_INSET, canvasWidth);
+      const body = fitRotatedBody(startBody, rotation, canvasHeight, PHOTO_INSET, canvasWidth);
       if (expandCtx.onRotate) expandCtx.onRotate(rotation, body);
-      const proxy = proxyBoxForVisible(body, s1, canvasHeight, rotation);
+      const proxy = proxyBoxForVisible(body, s1, canvasHeight, rotation, canvasWidth);
       expandCtx.proxyInsets = proxy.insets;
       return { ...newBox, ...boxForRotatedRect(proxy, rotation, s1), rotation: newBox.rotation };
     }
@@ -550,7 +550,7 @@ export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect, e
     // corner drag (both axes move) keeps the confirmed
     // aspect expansion with crop inside the photo.
     const startBody = expandCtx.startBody
-      || visibleImageRect(expandCtx.startGeom, canvasHeight, PHOTO_INSET);
+      || visibleImageRect(expandCtx.startGeom, canvasHeight, PHOTO_INSET, canvasWidth);
     const dw = Math.abs(requested.width - startBody.width);
     const dh = Math.abs(requested.height - startBody.height);
     const stretchAxis = dw > 0.5 && dh <= 0.5 ? 'x'
@@ -562,28 +562,28 @@ export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect, e
             const cx = startBody.x + startBody.width / 2;
             const cy = startBody.y + startBody.height / 2;
             const w = stretchAxis === 'x'
-              ? Math.max(8, Math.min(900 - 2 * PHOTO_INSET, requested.width)) : startBody.width;
+              ? Math.max(8, Math.min(canvasWidth - 2 * PHOTO_INSET, requested.width)) : startBody.width;
             const h = stretchAxis === 'y'
               ? Math.max(8, Math.min(canvasHeight - 2 * PHOTO_INSET, requested.height)) : startBody.height;
             return { x: cx - w / 2, y: cy - h / 2, width: w, height: h };
           })()
-        : stretchImageGeometry(startBody, requested, canvasHeight, stretchAxis);
-      body = fitRotatedBody(stretched, rotation, canvasHeight, PHOTO_INSET);
+        : stretchImageGeometry(startBody, requested, canvasHeight, stretchAxis, canvasWidth);
+      body = fitRotatedBody(stretched, rotation, canvasHeight, PHOTO_INSET, canvasWidth);
       converted = {
         body, cropOffset: undefined, cropAspect: undefined,
         fractions: { fx0: 0, fy0: 0, fx1: 1, fy1: 1 },
       };
     } else {
-      const { geom } = expandImageGeometry(expandCtx.startGeom, requested, canvasHeight, PHOTO_INSET);
+      const { geom } = expandImageGeometry(expandCtx.startGeom, requested, canvasHeight, PHOTO_INSET, canvasWidth);
       // 0.2.37: geom is transient virtual math only. What is
       // drawn/saved is the body (visible part, wholly inside the
       // frame, rotation-fitted) plus the crop that fills it.
       converted = bodyFromVirtual(geom, canvasHeight,
-        expandCtx.cropAspect || geom.width / Math.max(1, geom.height));
-      body = fitRotatedBody(converted.body, rotation, canvasHeight, PHOTO_INSET);
+        expandCtx.cropAspect || geom.width / Math.max(1, geom.height), canvasWidth);
+      body = fitRotatedBody(converted.body, rotation, canvasHeight, PHOTO_INSET, canvasWidth);
     }
     if (expandCtx.onExpand) expandCtx.onExpand(body, converted);
-    const proxy = proxyBoxForVisible(body, s0, canvasHeight, rotation);
+    const proxy = proxyBoxForVisible(body, s0, canvasHeight, rotation, canvasWidth);
     expandCtx.proxyInsets = proxy.insets;
     if (rotated) return { ...newBox, ...boxForRotatedRect(proxy, rotation, s0), rotation: newBox.rotation };
     return {
@@ -616,7 +616,7 @@ export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect, e
   // meet the frame edges and stops there — never past them, in
   // any direction, mid-drag and not only on release. The handles
   // ride the box edges, so they stay inside too.
-  const f = fitImageWithinFrame(x, y, width, height, 900, canvasHeight, PHOTO_INSET);
+  const f = fitImageWithinFrame(x, y, width, height, canvasWidth, canvasHeight, PHOTO_INSET);
   return { ...newBox, x: f.x * s, y: f.y * s, width: f.width * s, height: f.height * s };
 }
 
@@ -709,7 +709,7 @@ export function trimWhiteMargins(data, width, height) {
 // photo's natural aspect with no stretch and no background-colour
 // rectangle. Null without a usable source size; the caller then
 // falls back to a plain image at the visible rect.
-export function imageExportViewBox(item, canvasHeight = 300) {
+export function imageExportViewBox(item, canvasHeight = 300, canvasWidth = 900) {
   const sw = Number(item?.sourceWidth) || 0;
   const sh = Number(item?.sourceHeight) || 0;
   if (sw < 2 || sh < 2) return null;
@@ -718,7 +718,7 @@ export function imageExportViewBox(item, canvasHeight = 300) {
     ? { x: t.x * sw, y: t.y * sh, width: t.width * sw, height: t.height * sh }
     : { x: 0, y: 0, width: sw, height: sh };
   if (!(region.width > 1 && region.height > 1)) return null;
-  const geom = clampImageItem(item, canvasHeight);
+  const geom = clampImageItem(item, canvasHeight, canvasWidth);
   // 0.2.37: geom is the body inside the frame; the crop inside
   // the photo is what export shows, at the body's exact aspect.
   const v = imageCropFractions(geom);
@@ -733,10 +733,10 @@ export function imageExportViewBox(item, canvasHeight = 300) {
 // The rect an image occupies visibly inside the frame, for
 // export/print placement (the stored geometry may pass the frame
 // after expansion; only this part ever shows).
-export function imageVisibleRect(item, canvasHeight = 300) {
+export function imageVisibleRect(item, canvasHeight = 300, canvasWidth = 900) {
   // 0.2.37: the stored geometry IS the visible body, inside
   // the frame; export places exactly it.
-  const geom = clampImageItem(item, canvasHeight);
+  const geom = clampImageItem(item, canvasHeight, canvasWidth);
   return { x: geom.x, y: geom.y, width: geom.width, height: geom.height };
 }
 
@@ -760,14 +760,14 @@ export function orderFrameFillBehind(items, canvasHeight) {
 // finger's SCREEN coordinates through here. displayScale is screen
 // px per logical board unit (displayed stage width / 900), which
 // already accounts for the fitted stage scale and any CSS shrink.
-export function touchDragPosition(startClient, client, orig, width, height, canvasHeight, displayScale, inset = PHOTO_INSET) {
+export function touchDragPosition(startClient, client, orig, width, height, canvasHeight, displayScale, inset = PHOTO_INSET, canvasWidth = 900) {
   const s = Number(displayScale) > 0 ? Number(displayScale) : 1;
   // 0.2.37: the body slides wholly inside the frame and stops
   // at its edges; it never passes them (no cover geometry).
   return clampImageWithinFrame(
     (Number(orig.x) || 0) + ((Number(client.x) || 0) - (Number(startClient.x) || 0)) / s,
     (Number(orig.y) || 0) + ((Number(client.y) || 0) - (Number(startClient.y) || 0)) / s,
-    width, height, 900, canvasHeight, inset);
+    width, height, canvasWidth, canvasHeight, inset);
 }
 
 // Body drag with crop choice (0.2.37): on an axis the body
@@ -775,7 +775,7 @@ export function touchDragPosition(startClient, client, orig, width, height, canv
 // the crop inside the photo (chooses the visible part, stops
 // flush with no gap) while the body stays put inside the
 // frame; on every other axis the body itself slides inside.
-export function dragImageBody(startClient, client, origBody, cropOffset, cropAspect, canvasHeight, displayScale) {
+export function dragImageBody(startClient, client, origBody, cropOffset, cropAspect, canvasHeight, displayScale, canvasWidth = 900) {
   const s = Number(displayScale) > 0 ? Number(displayScale) : 1;
   const dx = ((Number(client.x) || 0) - (Number(startClient.x) || 0)) / s;
   const dy = ((Number(client.y) || 0) - (Number(startClient.y) || 0)) / s;
@@ -783,7 +783,7 @@ export function dragImageBody(startClient, client, origBody, cropOffset, cropAsp
   let offset = cropOffset ? { ...cropOffset } : undefined;
   const aspect = Number(cropAspect) > 0 ? Number(cropAspect) : null;
   const f = aspect ? cropFractionsForBody(origBody, aspect) : { width: 1, height: 1 };
-  const fillsX = origBody.width >= 900 - 2 * PHOTO_INSET - 0.5;
+  const fillsX = origBody.width >= canvasWidth - 2 * PHOTO_INSET - 0.5;
   const fillsY = origBody.height >= canvasHeight - 2 * PHOTO_INSET - 0.5;
   if (offset && aspect && fillsX && f.width < 1 - 1e-9) {
     offset.x = (Number(cropOffset.x) || 0) - dx / (origBody.width / f.width);
@@ -795,18 +795,18 @@ export function dragImageBody(startClient, client, origBody, cropOffset, cropAsp
   } else {
     body.y = origBody.y + dy;
   }
-  const p = clampImageWithinFrame(body.x, body.y, body.width, body.height, 900, canvasHeight, PHOTO_INSET);
+  const p = clampImageWithinFrame(body.x, body.y, body.width, body.height, canvasWidth, canvasHeight, PHOTO_INSET);
   body.x = p.x; body.y = p.y;
   if (offset && aspect) offset = clampCropOffset(offset, body, aspect);
   return { body, cropOffset: offset };
 }
 
-export function clampImageItem(item, canvasHeight) {
+export function clampImageItem(item, canvasHeight, canvasWidth = 900) {
   if (!item || item.type !== 'image') return item;
   if (item.frameContain || item.coverFrame || item.coverTrim || item.coverBg) {
     const aspect = imageContentAspect(item);
     if (aspect) {
-      const rect = containRectInFrame(aspect.width, aspect.height, 900, canvasHeight, PHOTO_INSET);
+      const rect = containRectInFrame(aspect.width, aspect.height, canvasWidth, canvasHeight, PHOTO_INSET);
       const trim = item.contentTrim || item.coverTrim;
       // 0.2.21, Hilal: «نجح الأمر لكن شد الصوره للاسفل في العمودي
       // واليسار او اليمين للأفقي لايعمل». The contained photo must
@@ -826,31 +826,31 @@ export function clampImageItem(item, canvasHeight) {
           const slack = frame - size;
           return slack > 0.5 ? Math.max(0, Math.min(1, (Number(pos) || 0) / slack)) : 0.5;
         };
-        x = PHOTO_INSET + frac(item.x - PHOTO_INSET, item.width, 900 - 2 * PHOTO_INSET)
-          * Math.max(0, 900 - 2 * PHOTO_INSET - rect.width);
+        x = PHOTO_INSET + frac(item.x - PHOTO_INSET, item.width, canvasWidth - 2 * PHOTO_INSET)
+          * Math.max(0, canvasWidth - 2 * PHOTO_INSET - rect.width);
         // Old frame height is stored on the item; without it
         // (0.2.20 saves) a width-flush photo's y fraction is
         // unknowable, so it re-centres on that axis once.
         const oldH = Number(item.containFrameHeight) || 0;
         y = PHOTO_INSET + (oldH ? frac(item.y - PHOTO_INSET, item.height, oldH - 2 * PHOTO_INSET)
-          : item.width >= 879.5 ? 0.5 : frac(item.y - PHOTO_INSET, item.height, canvasHeight - 2 * PHOTO_INSET))
+          : item.width >= canvasWidth - 20.5 ? 0.5 : frac(item.y - PHOTO_INSET, item.height, canvasHeight - 2 * PHOTO_INSET))
           * Math.max(0, canvasHeight - 2 * PHOTO_INSET - rect.height);
         // Same frame, same size: keep the exact stored position.
         if (item.width === rect.width && item.height === rect.height) {
-          const p = clampImageWithinFrame(item.x, item.y, rect.width, rect.height, 900, canvasHeight, PHOTO_INSET);
+          const p = clampImageWithinFrame(item.x, item.y, rect.width, rect.height, canvasWidth, canvasHeight, PHOTO_INSET);
           x = p.x; y = p.y;
         }
       }
       // 0.2.37: a contained body already rotation-fitted inside
       // (shrunk by a turn) stays exactly as stored on this board.
       if (item.frameContain && !migrating && item.containFrameHeight === canvasHeight
-        && bodyInsideFrame(item, item.rotation || 0, canvasHeight)
+        && bodyInsideFrame(item, item.rotation || 0, canvasHeight, PHOTO_INSET, canvasWidth)
         && (item.width !== rect.width || item.height !== rect.height)
         && !item.cropOffset) return item;
       // Rotated contained body: shrink about its centre until
       // its corners are inside; unrotated/180deg unchanged.
       const fittedBody = fitRotatedBody(
-        { x, y, width: rect.width, height: rect.height }, item.rotation || 0, canvasHeight);
+        { x, y, width: rect.width, height: rect.height }, item.rotation || 0, canvasHeight, PHOTO_INSET, canvasWidth);
       if (item.frameContain && !migrating
         && item.x === fittedBody.x && item.y === fittedBody.y
         && item.width === fittedBody.width && item.height === fittedBody.height
@@ -885,14 +885,14 @@ export function clampImageItem(item, canvasHeight) {
   };
   let body, cropOffset = item.cropOffset, cropAspect = item.cropAspect;
   const whollyInside = raw.x >= PHOTO_INSET - 1e-9 && raw.y >= PHOTO_INSET - 1e-9
-    && raw.x + raw.width <= 900 - PHOTO_INSET + 1e-9
+    && raw.x + raw.width <= canvasWidth - PHOTO_INSET + 1e-9
     && raw.y + raw.height <= canvasHeight - PHOTO_INSET + 1e-9;
   if (cropOffset || whollyInside) {
     const size = {
-      width: Math.min(raw.width, 900 - 2 * PHOTO_INSET),
+      width: Math.min(raw.width, canvasWidth - 2 * PHOTO_INSET),
       height: Math.min(raw.height, canvasHeight - 2 * PHOTO_INSET),
     };
-    const pos = clampImageWithinFrame(raw.x, raw.y, size.width, size.height, 900, canvasHeight, PHOTO_INSET);
+    const pos = clampImageWithinFrame(raw.x, raw.y, size.width, size.height, canvasWidth, canvasHeight, PHOTO_INSET);
     body = { x: pos.x, y: pos.y, width: size.width, height: size.height };
     if (cropOffset) {
       cropAspect = Number(cropAspect) > 0 ? Number(cropAspect)
@@ -900,16 +900,16 @@ export function clampImageItem(item, canvasHeight) {
       cropOffset = clampCropOffset(cropOffset, body, cropAspect);
     }
   } else {
-    const size = capExpansionSize(raw.width, raw.height, canvasHeight, PHOTO_INSET);
-    const pos = clampCoverPosition(raw.x, raw.y, size.width, size.height, canvasHeight, PHOTO_INSET);
+    const size = capExpansionSize(raw.width, raw.height, canvasHeight, PHOTO_INSET, canvasWidth);
+    const pos = clampCoverPosition(raw.x, raw.y, size.width, size.height, canvasHeight, PHOTO_INSET, canvasWidth);
     const converted = bodyFromVirtual(
       { x: pos.x, y: pos.y, width: size.width, height: size.height },
-      canvasHeight, raw.width / raw.height);
+      canvasHeight, raw.width / raw.height, canvasWidth);
     body = converted.body;
     cropOffset = converted.cropOffset;
     cropAspect = converted.cropAspect;
   }
-  body = fitRotatedBody(body, rotation, canvasHeight, PHOTO_INSET);
+  body = fitRotatedBody(body, rotation, canvasHeight, PHOTO_INSET, canvasWidth);
   if (cropOffset) {
     const clamped = clampCropOffset(cropOffset, body, cropAspect);
     cropOffset = item.cropOffset
@@ -946,7 +946,7 @@ export function rotateAnchorOffset(itemY,scale,canvasHeight){
 // the centre; cap the offset so that centre (plus anchor
 // half) never crosses a frame edge. With room, the previous
 // stem length is unchanged.
-export function rotateAnchorOffsetForBody(body, proxy, scale, canvasHeight, rotation = 0) {
+export function rotateAnchorOffsetForBody(body, proxy, scale, canvasHeight, rotation = 0, canvasWidth = 900) {
   const s = Number(scale) > 0 ? Number(scale) : 1;
   const desired = rotateAnchorOffset(proxy.y, s, canvasHeight);
   const rad = (Number(rotation) || 0) * Math.PI / 180;
@@ -954,7 +954,7 @@ export function rotateAnchorOffsetForBody(body, proxy, scale, canvasHeight, rota
   const cx = body.x + body.width / 2, cy = body.y + body.height / 2;
   const half = ((ANCHOR_SIZE / 2) * (Math.abs(Math.cos(rad)) + Math.abs(Math.sin(rad))) + 1) / s;
   let maxDist = Infinity;
-  if (dx > 1e-9) maxDist = Math.min(maxDist, (900 - FRAME_INNER_INSET - half - cx) / dx);
+  if (dx > 1e-9) maxDist = Math.min(maxDist, (canvasWidth - FRAME_INNER_INSET - half - cx) / dx);
   if (dx < -1e-9) maxDist = Math.min(maxDist, (FRAME_INNER_INSET + half - cx) / dx);
   if (dy > 1e-9) maxDist = Math.min(maxDist, (canvasHeight - FRAME_INNER_INSET - half - cy) / dy);
   if (dy < -1e-9) maxDist = Math.min(maxDist, (FRAME_INNER_INSET + half - cy) / dy);
@@ -969,7 +969,7 @@ export function rotateAnchorOffsetForBody(body, proxy, scale, canvasHeight, rota
 // frame edges by hand: centred on both axes, an expanded photo
 // centred so its visible part is symmetric, everything clamped
 // inside/covering with no gap, handles glued as before.
-export function autoAlignGeometry(item, canvasHeight) {
+export function autoAlignGeometry(item, canvasHeight, canvasWidth = 900) {
   if (!item || item.locked) return null;
   // 0.2.40, Hilal: after tilting the photo with the top handle,
   // «محاذاة تلقائيًا» must centre it at its current size inside
@@ -982,13 +982,13 @@ export function autoAlignGeometry(item, canvasHeight) {
     // is wider/taller than the frame (a long body turned across
     // it) does it shrink proportionally, never stretch, so the
     // straightened body and its handles stay inside.
-    const geom = clampImageItem(item, canvasHeight);
+    const geom = clampImageItem(item, canvasHeight, canvasWidth);
     const k = Math.min(1,
-      (900 - 2 * PHOTO_INSET) / Math.max(1, geom.width),
+      (canvasWidth - 2 * PHOTO_INSET) / Math.max(1, geom.width),
       (canvasHeight - 2 * PHOTO_INSET) / Math.max(1, geom.height));
     const width = geom.width * k, height = geom.height * k;
     const body = {
-      x: 450 - width / 2, y: canvasHeight / 2 - height / 2,
+      x: canvasWidth / 2 - width / 2, y: canvasHeight / 2 - height / 2,
       width, height,
     };
     let cropOffset = geom.cropOffset;
@@ -1005,7 +1005,7 @@ export function autoAlignGeometry(item, canvasHeight) {
   const clampAxis = (pos, size, frame) => Math.max(
     FRAME_INSET, Math.min(Math.max(FRAME_INSET, frame - FRAME_INSET - size), pos));
   return {
-    x: clampAxis(450 - width / 2, width, 900),
+    x: clampAxis(canvasWidth / 2 - width / 2, width, canvasWidth),
     y: clampAxis(canvasHeight / 2 - height / 2, height, canvasHeight),
     rotation: 0,
   };

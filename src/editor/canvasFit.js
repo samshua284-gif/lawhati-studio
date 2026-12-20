@@ -40,3 +40,31 @@ export function grownCanvasHeight(baseCanvasHeight, frameGrow) {
   const g = Math.min(4, Math.max(1, Number(frameGrow) || 1));
   return Math.round(h * g);
 }
+
+// 0.2.47, Hilal on 0.2.46: «جميل لكن هل يمكن تمديد الاطار افقيا
+// ليملا بعض المساحه من اليمين واليسار مع بقاء مساحه قليله فارغه
+// من الاتجاهين» — the golden frame also extends HORIZONTALLY as
+// the view percentage rises. On his vertical board the frame is
+// narrow and centred with wide empty sides, so it widens toward
+// the screen edges leaving only a small empty margin (12px) on
+// each side, reached at 150%; the extra side area inside it is
+// real workspace for more images, like the extra height of
+// 0.2.46. Where the frame already fills the screen width
+// (horizontal board) it extends past the edges by the percentage
+// and view-pan reveals the side area. The stage scale never
+// changes, so the first photo's screen size is unchanged.
+export function grownCanvasWidth(containerWidth, scale, frameGrow) {
+  const g = Math.min(4, Math.max(1, Number(frameGrow) || 1));
+  if (g <= 1) return 900;
+  const s = Number(scale) > 0 ? Number(scale) : 1;
+  const baseDisplay = 900 * s;
+  const target = Math.max(200, Number(containerWidth) || 900) - 24;
+  let display;
+  if (target > baseDisplay) {
+    const f = Math.min(1, (g - 1) / 0.5);
+    display = baseDisplay + (target - baseDisplay) * f;
+  } else {
+    display = baseDisplay * g;
+  }
+  return Math.min(3600, Math.round(display / s));
+}
