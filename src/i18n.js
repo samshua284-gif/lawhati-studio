@@ -255,6 +255,8 @@ export const STRINGS={
  "تعذر تشغيل خدمة Android؛ تتم متابعة التحسين بالمحرك الاحتياطي…": "Could not start the Android service; continuing enhancement with the backup engine…",
  "إنهاء الألوان والشفافية وتجهيز الصورة…": "Finalizing colors and transparency and preparing the image…",
  "اكتمل التحسين بالذكاء الاصطناعي Real-ESRGAN x4": "AI enhancement complete with Real-ESRGAN x4",
+ " — المقاس الناتج ": " — resulting size ",
+ " النتيجة أصغر من صورتك الأصلية لأن الأصل أكبر من سقف ذاكرة آمن؛ التحسين هنا ينقّي التفاصيل ولا يكبّر المقاس.": " The result is smaller than your original because the original exceeds a safe memory ceiling; here enhancement refines detail rather than enlarging the size.",
  " — لم تتغير الصورة الأصلية.": " — the original image was not changed.",
  "جارٍ إيقاف التحسين…": "Stopping enhancement…",
  "حُفظ ملف المشروع في التنزيلات باسم ": "Project file saved to Downloads as ",

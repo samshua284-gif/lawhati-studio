@@ -486,7 +486,10 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
     localEnhanced:true,autoEnhanced:auto,preRetouchAvailable:false,enhancementMethod:auto?(usedNativeEngine?'real-esrgan-x4-android-auto':'real-esrgan-x4-wasm-auto'):(usedNativeEngine?'real-esrgan-x4-android':'real-esrgan-x4-wasm')
    });
    setEnhanceProgress(100);setEnhanceStage(tr("اكتمل التحسين بنجاح."));
-   setNotice(tr("اكتمل التحسين بالذكاء الاصطناعي Real-ESRGAN x4"));
+   // Honest size: the 4MP memory cap can make a large photo come out
+   // smaller than its original (measured: 4000x3000 -> 2309x1732).
+   // Say the real output size and the cap, never a bare "x4".
+   setNotice(tr("اكتمل التحسين بالذكاء الاصطناعي Real-ESRGAN x4")+tr(" — المقاس الناتج ")+width.toLocaleString('en')+' × '+height.toLocaleString('en')+tr(" بكسل.")+(capped?tr(" خُفّض المقاس النهائي حتى لا تنفد ذاكرة الهاتف."):'')+((width<srcW||height<srcH)?tr(" النتيجة أصغر من صورتك الأصلية لأن الأصل أكبر من سقف ذاكرة آمن؛ التحسين هنا ينقّي التفاصيل ولا يكبّر المقاس."):'') ,capped?8000:4000);
   }catch(error){
    if(error?.name==='AbortError'||enhanceControl.current.cancelled){setNotice(tr("تم إيقاف التحسين بناءً على طلبك. بقيت الصورة الأصلية دون تغيير."));}
    else{console.error('Real-ESRGAN enhancement failed',error);setNotice(tr("تعذر تحسين الصورة: ")+tr(String(error?.message||error))+tr(" — لم تتغير الصورة الأصلية."));}
