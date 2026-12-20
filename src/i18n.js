@@ -350,6 +350,8 @@ export const STRINGS={
  "هوامش القص (Bleed)": "Trim Margins (Bleed)",
  "الأبعاد الاسمية:": "Nominal dimensions:",
  "حفظ الإعدادات": "Save Settings",
+ "إعادة الضبط الافتراضي": "Reset to Defaults",
+ "أعيد ضبط إعدادات الطباعة إلى الافتراضي، والتصميم والمقاس كما هما.": "Print settings were reset to defaults; the design and size are unchanged.",
  "معاينة الصورة المحسّنة": "Enhanced Image Preview",
  "تكبير الصورة": "Enlarge Image",
  "إغلاق المعاينة": "Close Preview",

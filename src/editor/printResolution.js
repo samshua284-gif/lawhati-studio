@@ -84,3 +84,14 @@ export function gradeImageResolution(dpi, guidance) {
     ratio,
   };
 }
+
+// 0.2.63, Hilal's order: "Reset to defaults" at the bottom of the
+// print dialog. Print settings alone return to automatic/default:
+// DPI is recommended again for the CURRENT size (manual lock is
+// cleared by the caller), and kind/material/finish/bleed/notes go
+// back to the app defaults. The design and the chosen size
+// (width/height/printSizeW/H/frame state) are untouched.
+export const PRINT_DEFAULTS = { kind: 'sign', material: 'Flex', finish: 'Satin', bleed: true, bleedMm: 10, notes: '' };
+export function resetPrintDefaults(print, { widthCm, heightCm }) {
+  return { ...print, ...PRINT_DEFAULTS, dpi: recommendedDpi({ widthCm, heightCm }).dpi };
+}
