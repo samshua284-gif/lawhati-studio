@@ -134,9 +134,17 @@ for (const [label, boardH, baseScale] of [['horizontal', 300, 342 / 900], ['vert
         assertStepClean(geom, boardH, scale, `${label} ${handle} zoom${zoom} step${step}`);
       }
       const { visible } = assertStepClean(geom, boardH, scale, `${label} ${handle} zoom${zoom} released`);
-      assert.ok(Math.abs(visible.width - 868) < 1e-6
-        && Math.abs(visible.height - (boardH - 2 * PHOTO_INSET)) < 1e-6,
-        `${label} ${handle}: expansion still fills frame (${visible.width}x${visible.height})`);
+      // 0.2.43: side/top/bottom stretch flush to that frame
+      // edge, other axis kept; corner expansion fills frame.
+      const flush = {
+        right: Math.abs(visible.x + visible.width - 884) < 1e-6 && Math.abs(visible.height - start.height) < 1e-6,
+        left: Math.abs(visible.x - 16) < 1e-6 && Math.abs(visible.height - start.height) < 1e-6,
+        bottom: Math.abs(visible.y + visible.height - (boardH - 16)) < 1e-6 && Math.abs(visible.width - start.width) < 1e-6,
+        top: Math.abs(visible.y - 16) < 1e-6 && Math.abs(visible.width - start.width) < 1e-6,
+        corner: Math.abs(visible.width - 868) < 1e-6 && Math.abs(visible.height - (boardH - 2 * PHOTO_INSET)) < 1e-6,
+      }[handle];
+      assert.ok(flush,
+        `${label} ${handle}: stretch flush at frame edge / corner fills (${visible.width}x${visible.height})`);
     }
     // Saved design expanded past the frame (0.2.27-style spill)
     // opens clipped inside, anchors inside.

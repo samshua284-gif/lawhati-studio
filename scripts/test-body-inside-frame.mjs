@@ -110,9 +110,17 @@ for (const [label, boardH, baseScale] of [['horizontal', 300, 342 / 900], ['vert
         }, scale, boardH, aspect, ctx);
         assertBodyClean(body, 0, boardH, scale, `${label} expand ${handle} zoom${zoom} step${step}`);
       }
-      assert.ok(Math.abs(body.width - 868) < 1e-6
-        && Math.abs(body.height - (boardH - 2 * PHOTO_INSET)) < 1e-6,
-        `${label} expand ${handle} zoom${zoom}: body fills frame inside it`);
+      // 0.2.43: single-axis stretch flush at that edge, other
+      // axis kept; corner expansion fills the frame.
+      const flush = {
+        right: Math.abs(body.x + body.width - 884) < 1e-6 && Math.abs(body.height - small.height) < 1e-6,
+        left: Math.abs(body.x - 16) < 1e-6 && Math.abs(body.height - small.height) < 1e-6,
+        bottom: Math.abs(body.y + body.height - (boardH - 16)) < 1e-6 && Math.abs(body.width - small.width) < 1e-6,
+        top: Math.abs(body.y - 16) < 1e-6 && Math.abs(body.width - small.width) < 1e-6,
+        corner: Math.abs(body.width - 868) < 1e-6 && Math.abs(body.height - (boardH - 2 * PHOTO_INSET)) < 1e-6,
+      }[handle];
+      assert.ok(flush,
+        `${label} expand ${handle} zoom${zoom}: stretch flush / corner fills, body inside frame`);
       // Body drag strong in every direction from expanded:
       // crop shifts, body stays filling inside.
       const item = clampImageItem({ type: 'image', ...body, cropOffset: { x: 0.2, y: 0.2 }, cropAspect: aspect, sourceWidth: 652, sourceHeight: 908 }, boardH);

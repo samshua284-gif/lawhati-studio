@@ -54,8 +54,11 @@ function dragHandle(startGeom, boardH, scale, propose, label, shrinking = false,
       // 0.2.37: the BODY itself inside the frame every step.
       assert.ok(insideFrame(body, boardH),
         `${label} step ${step}: body itself inside gold frame, nothing outside`);
-      assert.ok(Math.abs(converted.cropAspect - aspect) < 1e-9,
-        `${label} step ${step}: crop aspect locked, no stretch`);
+      // 0.2.43: single-axis handles stretch (no crop); corner
+      // expansion keeps the crop aspect locked.
+      assert.ok(converted.cropAspect === undefined
+        || Math.abs(converted.cropAspect - aspect) < 1e-9,
+        `${label} step ${step}: crop aspect locked on corner expansion`);
     };
     box = boundTransformBox(box, {
       x: (req.x + i.left) * scale, y: (req.y + i.top) * scale,
@@ -87,28 +90,34 @@ function dragHandle(startGeom, boardH, scale, propose, label, shrinking = false,
     x: contained.x, y: contained.y,
     width: contained.width + k * 900, height: contained.height,
   }), 'horizontal right handle');
-  assert.ok(Math.abs(vis.width - 868) < 1e-6 && Math.abs(vis.height - 268) < 1e-6,
-    `horizontal: fills frame both axes (${vis.width.toFixed(0)}x${vis.height.toFixed(0)})`);
-  assert.ok(Math.abs(geom.width - 868) < 1e-6 && Math.abs(geom.height - 268) < 1e-6
+  // 0.2.43 stretch: right handle stretches width to the right
+  // frame edge only, height untouched, whole photo, no crop.
+  assert.ok(Math.abs(vis.x + vis.width - 884) < 1e-6 && Math.abs(vis.height - 268) < 1e-6
     && insideFrame(geom, boardH),
-    'horizontal: body fills frame, wholly inside (0.2.37)');
-  const hf = imageCropFractions({ ...geom, cropOffset: crop.cropOffset, cropAspect: aspect });
-  assert.ok(Math.abs(hf.fy0 - (1 - hf.fy1)) < 1e-9, 'horizontal: top/bottom crop symmetric');
+    `horizontal: side stretch flush right, height kept (${vis.width.toFixed(0)}x${vis.height.toFixed(0)})`);
+  assert.equal(crop.cropOffset, undefined, 'horizontal stretch: no crop');
   // Left, top, bottom and corner handles reach the same fill.
-  for (const [label, propose] of [
-    ['left handle', (k) => ({ x: contained.x - k * 900, y: contained.y, width: contained.width + k * 900, height: contained.height })],
-    ['bottom handle', (k) => ({ x: contained.x, y: contained.y, width: contained.width, height: contained.height + k * 1400 })],
-    ['top handle', (k) => ({ x: contained.x, y: contained.y - k * 1400, width: contained.width, height: contained.height + k * 1400 })],
-    ['corner handle', (k) => ({ x: contained.x, y: contained.y, width: contained.width + k * 900, height: contained.height + k * 900 * 268 / contained.width })],
+  let corner = null;
+  for (const [label, propose, check] of [
+    ['left handle', (k) => ({ x: contained.x - k * 900, y: contained.y, width: contained.width + k * 900, height: contained.height }),
+      r => Math.abs(r.vis.x - 16) < 1e-6 && Math.abs(r.vis.height - 268) < 1e-6],
+    ['bottom handle', (k) => ({ x: contained.x, y: contained.y, width: contained.width, height: contained.height + k * 1400 }),
+      r => Math.abs(r.vis.width - contained.width) < 1e-6 && Math.abs(r.vis.height - 268) < 1e-6],
+    ['top handle', (k) => ({ x: contained.x, y: contained.y - k * 1400, width: contained.width, height: contained.height + k * 1400 }),
+      r => Math.abs(r.vis.width - contained.width) < 1e-6 && Math.abs(r.vis.height - 268) < 1e-6],
+    ['corner handle', (k) => ({ x: contained.x, y: contained.y, width: contained.width + k * 900, height: contained.height + k * 900 * 268 / contained.width }),
+      r => Math.abs(r.vis.width - 868) < 1e-6 && Math.abs(r.vis.height - 268) < 1e-6],
   ]) {
     const r = dragHandle(contained, boardH, scale, propose, `horizontal ${label}`);
-    assert.ok(Math.abs(r.vis.width - 868) < 1e-6 && Math.abs(r.vis.height - 268) < 1e-6,
-      `horizontal ${label}: fills frame both axes`);
+    assert.ok(check(r), `horizontal ${label}: stretch axis only / corner fills frame`);
+    if (label === 'corner handle') corner = r;
   }
+  // Slide/shrink/export below use the corner-expanded crop fill.
+  const geom2 = corner.geom, crop2 = corner.crop;
   // Slide the expanded photo: chooses the visible part, no gap.
-  const item = { type: 'image', ...geom, cropOffset: crop.cropOffset, cropAspect: aspect, sourceWidth: 652, sourceHeight: 908 };
+  const item = { type: 'image', ...geom2, cropOffset: crop2.cropOffset, cropAspect: aspect, sourceWidth: 652, sourceHeight: 908 };
   for (const [dx, dy, wantFy0] of [[0, 9999, 0], [0, -9999, null]]) {
-    const p = dragImageBody({ x: 0, y: 0 }, { x: dx, y: dy }, geom, crop.cropOffset, aspect, boardH, scale);
+    const p = dragImageBody({ x: 0, y: 0 }, { x: dx, y: dy }, geom2, crop2.cropOffset, aspect, boardH, scale);
     assert.ok(Math.abs(p.body.x - PHOTO_INSET) < 1e-9 && Math.abs(p.body.y - PHOTO_INSET) < 1e-9
       && Math.abs(p.body.width - 868) < 1e-6 && Math.abs(p.body.height - 268) < 1e-6,
       'horizontal slide: body stays filling inside frame, crop shifts');
@@ -117,10 +126,10 @@ function dragHandle(startGeom, boardH, scale, propose, label, shrinking = false,
     else assert.ok(Math.abs(f.fy1 - 1) < 1e-9, 'horizontal slide stops flush bottom, no gap');
   }
   // Shrink by the right handle back inside, wholly.
-  const shrunk = dragHandle(geom, boardH, scale, (k) => ({
+  const shrunk = dragHandle(geom2, boardH, scale, (k) => ({
     x: PHOTO_INSET, y: PHOTO_INSET,
     width: 868 - k * 718, height: 268,
-  }), 'horizontal shrink', true, crop);
+  }), 'horizontal shrink', true, crop2);
   assert.ok(shrunk.geom.width < 868 && insideFrame(shrunk.geom, boardH),
     'horizontal shrink: photo wholly back inside frame');
   assert.ok(Math.abs(shrunk.crop.fractions.fx0) < 1e-9 && Math.abs(shrunk.crop.fractions.fy0) < 1e-9
@@ -149,19 +158,31 @@ function dragHandle(startGeom, boardH, scale, propose, label, shrinking = false,
     x: (900 - contained.width / 2) / 2, y: (boardH - contained.height / 2) / 2,
     width: contained.width / 2, height: contained.height / 2,
   };
-  // Bottom handle dragged down past the frame (video case).
-  const { geom, vis, crop } = dragHandle(small, boardH, scale, (k) => ({
+  // Bottom handle dragged down past the frame: 0.2.43 stretch
+  // height only to the bottom edge, width untouched, no crop.
+  const stretched = dragHandle(small, boardH, scale, (k) => ({
     x: small.x, y: small.y, width: small.width, height: small.height + k * 3000,
   }), 'vertical bottom handle');
+  assert.ok(Math.abs(stretched.vis.width - small.width) < 1e-6
+    && Math.abs(stretched.vis.y + stretched.vis.height - 2684) < 1e-6
+    && insideFrame(stretched.geom, boardH),
+    'vertical: bottom stretch flush bottom, width kept, inside frame');
+  assert.equal(stretched.crop.cropOffset, undefined, 'vertical stretch: no crop');
+  // Corner expansion still fills both axes by crop.
+  const { geom, vis, crop } = dragHandle(small, boardH, scale, (k) => ({
+    x: small.x, y: small.y, width: small.width + k * 3000,
+    height: small.height + k * 3000 * small.height / small.width,
+  }), 'vertical corner handle');
   assert.ok(Math.abs(vis.width - 868) < 1e-6 && Math.abs(vis.height - 2668) < 1e-6,
-    `vertical: fills frame both axes (${vis.width.toFixed(0)}x${vis.height.toFixed(0)})`);
-  assert.ok(Math.abs(geom.width - 868) < 1e-6 && insideFrame(geom, boardH), 'vertical: body fills frame wholly inside (0.2.37)');
-  // Right handle from contained (width already full) also fills height.
+    `vertical corner: fills frame both axes (${vis.width.toFixed(0)}x${vis.height.toFixed(0)})`);
+  // Right handle from contained (width already full) stretches
+  // width against the frame edge: body stays filling width.
   const r2 = dragHandle(contained, boardH, scale, (k) => ({
     x: contained.x, y: contained.y, width: contained.width + k * 1200, height: contained.height,
   }), 'vertical right handle');
-  assert.ok(Math.abs(r2.vis.width - 868) < 1e-6 && Math.abs(r2.vis.height - 2668) < 1e-6,
-    'vertical right handle: expansion no longer stops at frame width');
+  assert.ok(Math.abs(r2.vis.width - 868) < 1e-6
+    && Math.abs(r2.vis.height - contained.height) < 1e-6,
+    'vertical right handle: stretch stops at frame width, height kept');
   // Slide sideways chooses the visible part, no gap.
   const p = dragImageBody({ x: 0, y: 0 }, { x: -9999, y: 0 }, geom, crop.cropOffset, aspect, boardH, scale);
   assert.ok(Math.abs(p.body.x - PHOTO_INSET) < 1e-9 && Math.abs(p.body.width - 868) < 1e-6,

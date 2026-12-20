@@ -168,7 +168,7 @@ const cases = [
     { x: 353.75, y: 16, width: 192.5, height: 268 }, 192.5 / 268,
     [['middle-left', -520, 0], ['middle-right', 520, 0],
      ['top-left', -520, -520], ['bottom-right', 520, 520]],
-    b => Math.abs(b.width - 868) < 2],
+    (b,a) => a.includes('middle') ? Math.abs(b.height-268)<2 && (Math.abs(b.x-16)<2||Math.abs(b.x+b.width-884)<2) : Math.abs(b.width - 868) < 2],
   // Counterpart: vertical board, landscape photo filling the
   // frame width, zoom 200%; stretching up/down must not exit
   // left/right.
@@ -176,7 +176,7 @@ const cases = [
     { x: 16, y: 1038.5, width: 868, height: 623 }, 868 / 623,
     [['top-center', 0, -950], ['bottom-center', 0, 950],
      ['top-left', -320, -950], ['bottom-right', 320, 950]],
-    b => Math.abs(b.height - 2668) < 2],
+    (b,a) => a.includes('center') ? Math.abs(b.width-868)<2 && (Math.abs(b.y-16)<2||Math.abs(b.y+b.height-2684)<2) : Math.abs(b.height - 2668) < 2],
 ];
 
 for (const [label, canvasHeight, scale, geom, aspect, drags, fills] of cases) {
@@ -194,8 +194,8 @@ for (const [label, canvasHeight, scale, geom, aspect, drags, fills] of cases) {
     }
     fireWindow('touchend', p0.x + dx, p0.y + dy);
     const body = sc.pending;
-    assert.ok(body && fills(body),
-      `${name}: expansion still fills the frame by cropping inside (${body?.width.toFixed(0)}x${body?.height.toFixed(0)})`);
+    assert.ok(body && fills(body, anchor),
+      `${name}: 0.2.43 stretch flush at frame edge / corner fills by crop (${body?.width.toFixed(0)}x${body?.height.toFixed(0)})`);
     // Commit re-render exactly as DesignCanvas: photo and proxy
     // redrawn from the committed body, stem re-capped.
     sc.photo.x(body.x + body.width / 2); sc.photo.y(body.y + body.height / 2);
@@ -210,7 +210,7 @@ for (const [label, canvasHeight, scale, geom, aspect, drags, fills] of cases) {
     sc.tr.nodes([sc.proxy]); sc.tr.update();
     assertInside(sc, name, canvasHeight, scale, 'committed');
     sc.stage.destroy();
-    console.log(`expand side handles OK (${name}): body+handles inside gold frame every step, fills by crop`);
+    console.log(`expand side handles OK (${name}): body+handles inside gold frame every step, stretch/crop inside frame`);
   }
 }
 console.log('test-expand-side-handles: sideways stretch never exits top/bottom, vertical stretch never exits left/right');

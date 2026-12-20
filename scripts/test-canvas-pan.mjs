@@ -309,7 +309,11 @@ assert.doesNotMatch(canvas, /fill=\{analysis\.bg/, 'editor spreads no background
 assert.doesNotMatch(app, /xMidYMid slice/, 'export never slice-crops the photo');
 assert.match(app, /imageExportViewBox\(x,canvasHeight\)/, 'SVG export visible part of trimmed photo');
 assert.match(app, /imageExportViewBox\(item,canvasHeight\)/, 'PDF bleed visible part of trimmed photo');
-assert.match(app, /preserveAspectRatio="xMidYMid meet"/, 'export contains, whole photo');
+// 0.2.43: nested export svg is none so a side-handle stretch
+// prints stretched with no letterbox gap; contained fallback
+// still meets (whole photo at its shape).
+assert.match(app, /viewBox="'\+vb\+'" preserveAspectRatio="none"/, 'export matches stretch, no gap');
+assert.match(app, /frameContain\?'xMidYMid meet':'none'/, 'contained export contains, whole photo');
 assert.match(canvas, /p\.width!==x\.width.*p\.height!==x\.height.*frameContain:undefined/,
   'resize releases frame-contain; drag keeps it so the slid place survives');
 assert.match(canvas, /touchAction:'none'/,

@@ -497,13 +497,16 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
    // 0.2.31: export/print show exactly the part visible inside
    // the frame — the stored geometry may pass the frame after
    // expansion, and only the visible intersection is placed,
-   // cropped from the content by the same fractions, at the
-   // photo's natural aspect with no stretch and no
-   // background-colour rectangle.
+   // cropped from the content by the same fractions. The nested
+   // svg is preserveAspectRatio="none" (0.2.43): when the viewBox
+   // aspect equals the body (contained/cropped) that is identical
+   // to meet, and when Hilal stretched the photo by a side handle
+   // to fill the frame with no crop, export/print stretch exactly
+   // as the editor shows instead of letterboxing the gap back.
    const vis=imageVisibleRect(x,canvasHeight);
    const vrotate=x.rotation?' transform="rotate('+Number(x.rotation)+' '+(vis.x+vis.width/2)+' '+(vis.y+vis.height/2)+')"':'';
    const vb=imageExportViewBox(x,canvasHeight);
-   if(vb)return '<svg x="'+vis.x+'" y="'+vis.y+'" width="'+vis.width+'" height="'+vis.height+'" viewBox="'+vb+'" preserveAspectRatio="xMidYMid meet" opacity="'+opacity+'"'+filter+vrotate+'><image href="'+esc(x.src)+'" x="0" y="0" width="'+x.sourceWidth+'" height="'+x.sourceHeight+'" preserveAspectRatio="none"/></svg>';
+   if(vb)return '<svg x="'+vis.x+'" y="'+vis.y+'" width="'+vis.width+'" height="'+vis.height+'" viewBox="'+vb+'" preserveAspectRatio="none" opacity="'+opacity+'"'+filter+vrotate+'><image href="'+esc(x.src)+'" x="0" y="0" width="'+x.sourceWidth+'" height="'+x.sourceHeight+'" preserveAspectRatio="none"/></svg>';
    return '<image href="'+esc(x.src)+'" x="'+vis.x+'" y="'+vis.y+'" width="'+vis.width+'" height="'+vis.height+'" opacity="'+opacity+'"'+filter+vrotate+' preserveAspectRatio="'+(x.coverFrame||x.frameContain?'xMidYMid meet':'none')+'"/>';
   }).join('');
   const physical=physicalSize&&Number.isFinite(Number(print.width))&&Number(print.width)>0&&Number.isFinite(Number(print.height))&&Number(print.height)>0;
@@ -533,7 +536,7 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
    // 0.2.20: bleed extends the board background only; the photo
    // stays whole at its own shape (meet), never slice-cropped and
    // never spread as a background-colour rectangle.
-   if(vb)return '<svg x="'+(x+bleedX)+'" y="'+(y+bleedY)+'" width="'+w+'" height="'+h+'" viewBox="'+vb+'" preserveAspectRatio="xMidYMid meet" opacity="'+op+'"'+rotate+'><image href="'+escBleed(item.src)+'" x="0" y="0" width="'+item.sourceWidth+'" height="'+item.sourceHeight+'" preserveAspectRatio="none"/></svg>';
+   if(vb)return '<svg x="'+(x+bleedX)+'" y="'+(y+bleedY)+'" width="'+w+'" height="'+h+'" viewBox="'+vb+'" preserveAspectRatio="none" opacity="'+op+'"'+rotate+'><image href="'+escBleed(item.src)+'" x="0" y="0" width="'+item.sourceWidth+'" height="'+item.sourceHeight+'" preserveAspectRatio="none"/></svg>';
    return '<image href="'+escBleed(item.src)+'" x="'+(x+bleedX)+'" y="'+(y+bleedY)+'" width="'+w+'" height="'+h+'" opacity="'+op+'"'+rotate+' preserveAspectRatio="'+(item.coverFrame||item.frameContain?'xMidYMid meet':'none')+'"/>';
   }).join('');
   const svg='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="'+viewW+'" height="'+viewH+'" viewBox="0 0 '+viewW+' '+viewH+'"><rect width="'+viewW+'" height="'+viewH+'" fill="'+escBleed(bg)+'"/>'+imageBleed+ nestedSvg+cropMarks+'</svg>';

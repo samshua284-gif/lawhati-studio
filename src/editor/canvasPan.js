@@ -444,6 +444,33 @@ export function dragBoundPosition(pos, scale, width, height, canvasHeight) {
   return { x: p.x * s, y: p.y * s };
 }
 
+// 0.2.43, Hilal's explicit choice after asking about the gaps
+// at the photo's sides («ظهور فراغ في جوانب الصوره هل سيسبب
+// مشكله في الطباعه», then «الان هذا الحجم الطبيعي في الاطار لا
+// استطيع تعديله ليملا الفراغ»): «مدّي الصورة لتملأ الإطار بلا
+// قصّ». A SIDE handle (middle-left/right) now stretches the
+// photo on the horizontal axis only, and a top/bottom handle on
+// the vertical axis only — its aspect changes by his hand, the
+// whole photo shows stretched into the body (no crop, no gap),
+// and the body stops flush at the frame edges so it can fill
+// the frame completely. The other axis is untouched, so
+// stretching sideways can never push it out at the top/bottom
+// (his 0.2.42 video) nor stretching up/down out at the sides.
+// Corner handles keep the field-confirmed 0.2.31 expansion at
+// the natural aspect with crop inside the photo.
+export function stretchImageGeometry(startBody, requested, canvasHeight, axis) {
+  const f = photoFrameRect(canvasHeight, PHOTO_INSET);
+  const min = 8;
+  if (axis === 'x') {
+    const left = Math.max(f.x, Math.min(f.x + f.width - min, requested.x));
+    const right = Math.max(left + min, Math.min(f.x + f.width, requested.x + requested.width));
+    return { x: left, y: startBody.y, width: right - left, height: startBody.height };
+  }
+  const top = Math.max(f.y, Math.min(f.y + f.height - min, requested.y));
+  const bottom = Math.max(top + min, Math.min(f.y + f.height, requested.y + requested.height));
+  return { x: startBody.x, y: top, width: startBody.width, height: bottom - top };
+}
+
 export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect, expandCtx) {
   // 0.2.39, Hilal: «المقبض العلوي لايعمل عند تحريكه يخرج من إطار
   // الصوره». Konva's Transformer box carries rotation in RADIANS
@@ -516,13 +543,45 @@ export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect, e
       width: proxyReq.width + i.left + i.right,
       height: proxyReq.height + i.top + i.bottom,
     };
-    const { geom, visible } = expandImageGeometry(expandCtx.startGeom, requested, canvasHeight, PHOTO_INSET);
-    // 0.2.37: geom is transient virtual math only. What is
-    // drawn/saved is the body (visible part, wholly inside the
-    // frame, rotation-fitted) plus the crop that fills it.
-    const converted = bodyFromVirtual(geom, canvasHeight,
-      expandCtx.cropAspect || geom.width / Math.max(1, geom.height));
-    const body = fitRotatedBody(converted.body, rotation, canvasHeight, PHOTO_INSET);
+    // 0.2.43: a single-axis handle drag is Hilal's chosen
+    // stretch («مدّي الصورة لتملأ الإطار بلا قصّ»): only that
+    // axis changes, the whole photo stretches into the body
+    // with no crop and no gap, flush at the frame edges. A
+    // corner drag (both axes move) keeps the confirmed
+    // aspect expansion with crop inside the photo.
+    const startBody = expandCtx.startBody
+      || visibleImageRect(expandCtx.startGeom, canvasHeight, PHOTO_INSET);
+    const dw = Math.abs(requested.width - startBody.width);
+    const dh = Math.abs(requested.height - startBody.height);
+    const stretchAxis = dw > 0.5 && dh <= 0.5 ? 'x'
+      : dh > 0.5 && dw <= 0.5 ? 'y' : null;
+    let converted, body;
+    if (stretchAxis) {
+      const stretched = rotated
+        ? (() => {
+            const cx = startBody.x + startBody.width / 2;
+            const cy = startBody.y + startBody.height / 2;
+            const w = stretchAxis === 'x'
+              ? Math.max(8, Math.min(900 - 2 * PHOTO_INSET, requested.width)) : startBody.width;
+            const h = stretchAxis === 'y'
+              ? Math.max(8, Math.min(canvasHeight - 2 * PHOTO_INSET, requested.height)) : startBody.height;
+            return { x: cx - w / 2, y: cy - h / 2, width: w, height: h };
+          })()
+        : stretchImageGeometry(startBody, requested, canvasHeight, stretchAxis);
+      body = fitRotatedBody(stretched, rotation, canvasHeight, PHOTO_INSET);
+      converted = {
+        body, cropOffset: undefined, cropAspect: undefined,
+        fractions: { fx0: 0, fy0: 0, fx1: 1, fy1: 1 },
+      };
+    } else {
+      const { geom } = expandImageGeometry(expandCtx.startGeom, requested, canvasHeight, PHOTO_INSET);
+      // 0.2.37: geom is transient virtual math only. What is
+      // drawn/saved is the body (visible part, wholly inside the
+      // frame, rotation-fitted) plus the crop that fills it.
+      converted = bodyFromVirtual(geom, canvasHeight,
+        expandCtx.cropAspect || geom.width / Math.max(1, geom.height));
+      body = fitRotatedBody(converted.body, rotation, canvasHeight, PHOTO_INSET);
+    }
     if (expandCtx.onExpand) expandCtx.onExpand(body, converted);
     const proxy = proxyBoxForVisible(body, s0, canvasHeight, rotation);
     expandCtx.proxyInsets = proxy.insets;
