@@ -22,8 +22,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'esbuild';
 import {
-  boundTransformBox, visibleImageRect, proxyBoxForVisible,
-  rotatedRectCorners, boxForRotatedRect, rectForRotatedBox,
+  boundTransformBox, proxyBoxForVisible, fitRotatedBody, virtualFromBody,
+  rotatedRectCorners, boxForRotatedRect, rectForRotatedBox, bodyInsideFrame,
   ANCHOR_SIZE, FRAME_INSET, PHOTO_INSET, autoAlignGeometry, clampImageItem,
 } from '../src/editor/canvasPan.js';
 
@@ -34,13 +34,17 @@ assert.match(canvas, /x=\{selectedProxy\.x\+selectedProxy\.width\/2\} y=\{select
   'proxy node centre-origin, same centre as photo');
 assert.match(canvas, /node\.x\(v\.x\+v\.width\/2\);node\.y\(v\.y\+v\.height\/2\)/,
   'body drag keeps centre origin');
-assert.match(canvas, /node\.x\(visible\.x\+visible\.width\/2\);node\.y\(visible\.y\+visible\.height\/2\)/,
+assert.match(canvas, /node\.x\(body\.x\+body\.width\/2\);node\.y\(body\.y\+body\.height\/2\)/,
   'live expansion keeps centre origin');
 
 const centre = (r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
 
 function assertGlued(geom, boardH, scale, rotation, label) {
-  const visible = visibleImageRect(geom, boardH, PHOTO_INSET);
+  // 0.2.37: geom is the body; at an angle the body is the
+  // rotation-fitted body, corners wholly inside the frame.
+  const visible = fitRotatedBody(geom, rotation, boardH, PHOTO_INSET);
+  assert.ok(bodyInsideFrame(visible, rotation, boardH),
+    `${label}: body corners inside frame at ${rotation}deg`);
   const proxy = proxyBoxForVisible(visible, scale, boardH, rotation);
   const vc = centre(visible), pc = centre(proxy);
   assert.ok(Math.abs(vc.x - pc.x) < 1e-9 && Math.abs(vc.y - pc.y) < 1e-9,
@@ -54,14 +58,7 @@ function assertGlued(geom, boardH, scale, rotation, label) {
       `${label}: handle corner ${i} glued to photo corner, inset ${d.toFixed(2)} logical`);
     // Anchors (10px centred on proxy corners) inside the gold frame.
     const half = (ANCHOR_SIZE / 2 + 1) / scale;
-    // Anchors inside wherever the photo's own corners are inside;
-    // a corner swung past the frame is clipped there (0.2.33),
-    // handles still glued to it rather than shrunk away.
-    const cornerInside = photoCorners[i].x - half >= FRAME_INSET
-      && photoCorners[i].y - half >= FRAME_INSET
-      && photoCorners[i].x + half <= 900 - FRAME_INSET
-      && photoCorners[i].y + half <= boardH - FRAME_INSET;
-    if (cornerInside) assert.ok(proxyCorners[i].x - half >= FRAME_INSET - 1e-6
+    assert.ok(proxyCorners[i].x - half >= FRAME_INSET - 1e-6
       && proxyCorners[i].y - half >= FRAME_INSET - 1e-6
       && proxyCorners[i].x + half <= 900 - FRAME_INSET + 1e-6
       && proxyCorners[i].y + half <= boardH - FRAME_INSET + 1e-6,
@@ -75,8 +72,8 @@ for (const [label, boardH, scale] of [['horizontal', 300, 342 / 900], ['vertical
     ? { x: 330, y: 77.5, width: 240, height: 145 }
     : { x: 330, y: 700, width: 240, height: 145 }; // his screenshot shape
   const expanded = boardH === 300
-    ? { x: 16, y: -470, width: 868, height: 1208 }
-    : { x: -508, y: 16, width: 1916, height: 2668 };
+    ? { x: 16, y: 16, width: 868, height: 268 }
+    : { x: 16, y: 16, width: 868, height: 2668 };
   for (const [kind, geom] of [['small', small], ['expanded', expanded]]) {
     // Drag the long top handle in 12 intermediate steps to a full
     // flip, a quarter turn and a partial turn, through the real
@@ -86,8 +83,9 @@ for (const [label, boardH, scale] of [['horizontal', 300, 342 / 900], ['vertical
       let box = boxForRotatedRect(proxy, 0, scale);
       let liveRotation = 0;
       const ctx = {
-        startGeom: geom, proxyInsets: proxy.insets,
-        onRotate: (r) => { liveRotation = r; },
+        startBody: geom, startGeom: geom, proxyInsets: proxy.insets,
+        onRotate: (r, body) => { liveRotation = r;
+          assert.ok(bodyInsideFrame(body, r, boardH), `${label} ${kind}: live body inside at ${r}deg`); },
         onExpand: () => { throw new Error('rotater must not expand'); },
       };
       for (let step = 1; step <= 12; step++) {
@@ -98,19 +96,22 @@ for (const [label, boardH, scale] of [['horizontal', 300, 342 / 900], ['vertical
         assert.equal(box.rotation, angle, `${label} ${kind} step ${step}: handles box same angle`);
         assertGlued(geom, boardH, scale, angle, `${label} ${kind} rotater ${angle}deg`);
       }
-      // Released at the target angle: still glued, centre unmoved.
+      // Released at the target angle: still glued; centre kept
+      // unless the frame forced a shift to keep corners inside.
       const after = assertGlued(geom, boardH, scale, target, `${label} ${kind} released ${target}deg`);
-      assert.deepEqual(centre(after.visible), centre(visible),
+      if (target === 180) assert.deepEqual(centre(after.visible), centre(visible),
         `${label} ${kind}: flip keeps photo centre in place`);
     }
     // Resize/expand AFTER a flip: the rotated Konva box must come
     // back centred on the visible part, handles inside the frame,
     // expansion still filling the frame (0.2.31 success kept).
     for (const rotation of [180, 45, -90]) {
-      const { proxy } = assertGlued(geom, boardH, scale, rotation, `${label} ${kind} pre-resize ${rotation}deg`);
-      let liveGeom = geom;
+      const { visible: startBody, proxy } = assertGlued(geom, boardH, scale, rotation, `${label} ${kind} pre-resize ${rotation}deg`);
+      const cropAspect = kind === 'expanded' ? 652 / 908 : geom.width / geom.height;
+      let liveGeom = startBody;
       const ctx = {
-        startGeom: geom, proxyInsets: proxy.insets,
+        startBody, startGeom: virtualFromBody(startBody, { x: 0.25, y: 0.25 }, cropAspect),
+        cropAspect, proxyInsets: proxy.insets,
         onExpand: (g) => { liveGeom = g; },
         onRotate: () => { throw new Error('resize must not rotate'); },
       };
@@ -120,15 +121,16 @@ for (const [label, boardH, scale] of [['horizontal', 300, 342 / 900], ['vertical
       const out = boundTransformBox(
         boxForRotatedRect(proxy, rotation, scale),
         boxForRotatedRect(bigProxy, rotation, scale),
-        scale, boardH, geom.width / geom.height, ctx);
+        scale, boardH, cropAspect, ctx);
       assert.equal(out.rotation, rotation, `${label} ${kind} resize ${rotation}deg: angle kept`);
       const outRect = rectForRotatedBox(out, scale);
-      const { visible } = assertGlued(liveGeom, boardH, scale, rotation,
-        `${label} ${kind} expanded after ${rotation}deg flip`);
+      const visible = liveGeom;
+      assert.ok(bodyInsideFrame(visible, rotation, boardH),
+        `${label} ${kind} expanded after ${rotation}deg flip: body inside frame`);
       assert.ok(Math.abs(centre(outRect).x - centre(visible).x) < 1e-6
         && Math.abs(centre(outRect).y - centre(visible).y) < 1e-6,
         `${label} ${kind} resize ${rotation}deg: returned handles centred on photo`);
-      assert.ok(Math.abs(visible.width - 868) < 1e-6
+      if (rotation === 180) assert.ok(Math.abs(visible.width - 868) < 1e-6
         && Math.abs(visible.height - (boardH - 2 * PHOTO_INSET)) < 1e-6,
         `${label} ${kind} resize ${rotation}deg: expansion still fills frame`);
     }
@@ -251,8 +253,8 @@ const { renderFlipped, renderAlign } = await import(outfile);
 for (const [label, boardH, geom] of [
   ['horizontal', 300, { x: 330, y: 77.5, width: 240, height: 145 }],
   ['vertical', 2700, { x: 330, y: 700, width: 240, height: 145 }],
-  ['horizontal expanded', 300, { x: 16, y: -470, width: 868, height: 1208 }],
-  ['vertical expanded', 2700, { x: -508, y: 16, width: 1916, height: 2668 }],
+  ['horizontal expanded', 300, { x: 16, y: 16, width: 868, height: 268, cropOffset: { x: 0, y: 0.39 }, cropAspect: 652 / 908 }],
+  ['vertical expanded', 2700, { x: 16, y: 16, width: 868, height: 2668, cropOffset: { x: 0.39, y: 0 }, cropAspect: 652 / 908 }],
 ]) {
   for (const rotation of [180, 45, -90]) {
     const r = await renderFlipped(boardH, geom, rotation);
@@ -275,6 +277,9 @@ for (const [label, boardH, geom] of [
     for (let i = 0; i < 4; i++) {
       const d = Math.hypot(pc[i].x - hc[i].x, pc[i].y - hc[i].y);
       assert.ok(d < 60, `${label} ${rotation}deg: rendered handle corner ${i} on photo edge (inset ${d.toFixed(1)})`);
+      assert.ok(pc[i].x >= PHOTO_INSET - 1e-6 && pc[i].y >= PHOTO_INSET - 1e-6
+        && pc[i].x <= 900 - PHOTO_INSET + 1e-6 && pc[i].y <= boardH - PHOTO_INSET + 1e-6,
+        `${label} ${rotation}deg: rendered body corner ${i} inside frame`);
     }
   }
   console.log(`rotate handles render OK (${label}): flipped photo and handles share centre`);
@@ -298,7 +303,7 @@ for (const [label, boardH] of [['horizontal', 300], ['vertical', 2700]]) {
     : { id: 'photo', type: 'image', x: -900, y: 16, width: 1916, height: 2668, sourceWidth: 652, sourceHeight: 908 };
   const ea = autoAlignGeometry(expanded, boardH);
   const aligned = clampImageItem({ ...expanded, ...ea }, boardH);
-  const vis = visibleImageRect(aligned, boardH, PHOTO_INSET);
+  const vis = aligned;
   assert.ok(Math.abs(vis.width - 868) < 1e-6 && Math.abs(vis.height - (boardH - 2 * PHOTO_INSET)) < 1e-6,
     `${label}: aligned expanded photo still fills frame`);
   assert.ok(Math.abs(aligned.x + aligned.width / 2 - 450) < 1e-6

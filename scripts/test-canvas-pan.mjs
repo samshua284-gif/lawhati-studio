@@ -165,8 +165,11 @@ for (const zoom of [1.25, 2]) {
   assert.ok(backVis.x === PHOTO_INSET && backVis.y === PHOTO_INSET
     && Math.abs(backVis.width - (900 - 2 * PHOTO_INSET)) < 1e-9
     && Math.abs(backVis.height - (300 - 2 * PHOTO_INSET)) < 1e-9
-    && Math.abs(back.width / back.height - 0.75) < 1e-9,
-    'saved expanded image fills frame clipped at edges, aspect kept (0.2.31)');
+    && Math.abs(back.cropAspect - 0.75) < 1e-9
+    && back.x >= PHOTO_INSET && back.y >= PHOTO_INSET
+    && back.x + back.width <= 900 - PHOTO_INSET + 1e-9
+    && back.y + back.height <= 300 - PHOTO_INSET + 1e-9,
+    'saved expanded image body inside frame filling it, crop aspect kept (0.2.37)');
 }
 assert.deepEqual(clampImageItem({ type: 'text', x: 0, y: 9999 }, 300).y, 9999, 'text items untouched by image clamp');
 
@@ -182,7 +185,7 @@ assert.match(canvas, /draggable=\{!panMode&&!it\.locked\}/, 'text not draggable 
 assert.match(canvas, /const node=panMode\?null:stage\.findOne/, 'transformer hidden in pan mode, attached to photo proxy box (0.2.31)');
 assert.match(canvas, /clipX=\{FRAME_INSET\} clipY=\{FRAME_INSET\} clipWidth=\{900-2\*FRAME_INSET\} clipHeight=\{canvasHeight-2\*FRAME_INSET\}/, 'items clipped at gold editor frame (0.2.33)');
 assert.ok(canvas.indexOf('clipWidth={900-2*FRAME_INSET}') < canvas.indexOf('stroke="#e9b94f" strokeWidth={5}'), 'gold frame drawn after (above) items, never hidden behind image');
-assert.match(canvas, /touchDragPosition\(start,point\(ev\),orig/, 'image drag bounded by touchDragPosition clamp (0.2.22)');
+assert.match(canvas, /dragImageBody\(start,point\(ev\),orig/, 'image body drag bounded inside frame (0.2.37)');
 assert.match(canvas, /boundBoxFunc=\{\(oldBox,newBox\)=>boundTransformBox\(oldBox,newBox,scale,canvasHeight,selectedAspect,expandCtx\)\}/, 'transformer box is visible part, expansion clipped at frame edges');
 assert.match(app, /setItems\(clampImages\(next,h\)\)/, 'every commit clamps stored image positions');
 assert.match(app, /setItems\(clampImages\(next\)\)/, 'property updates clamp stored image positions');
@@ -291,7 +294,7 @@ assert.match(app, /useEffect\(\(\)=>\{setItems\(cur=>\{const next=clampImages\(c
   const banner = { type: 'image', x: 0, y: 100, width: 900, height: 100 };
   const bannerIn = clampImageItem(banner, 300);
   const bannerVis = visibleImageRect(bannerIn, 300);
-  assert.ok(bannerVis.x === PHOTO_INSET && Math.abs(bannerVis.width - (900 - 2 * PHOTO_INSET)) < 1e-9 && Math.abs(bannerIn.width / bannerIn.height - 9) < 1e-9, 'wide-short banner visible flush inside frame (0.2.31), aspect kept');
+  assert.ok(bannerVis.x === PHOTO_INSET && Math.abs(bannerVis.width - (900 - 2 * PHOTO_INSET)) < 1e-9 && Math.abs(bannerIn.cropAspect - 9) < 1e-9 && bannerIn.x >= PHOTO_INSET && bannerIn.x + bannerIn.width <= 900 - PHOTO_INSET + 1e-9, 'wide-short banner body flush inside frame (0.2.37), crop aspect kept');
   // All-white image left whole by the trim.
   const allWhite = new Uint8ClampedArray(40 * 40 * 4).fill(255);
   assert.deepEqual(trimWhiteMargins(allWhite, 40, 40), { x: 0, y: 0, width: 40, height: 40 },
@@ -307,7 +310,7 @@ assert.doesNotMatch(app, /xMidYMid slice/, 'export never slice-crops the photo')
 assert.match(app, /imageExportViewBox\(x,canvasHeight\)/, 'SVG export visible part of trimmed photo');
 assert.match(app, /imageExportViewBox\(item,canvasHeight\)/, 'PDF bleed visible part of trimmed photo');
 assert.match(app, /preserveAspectRatio="xMidYMid meet"/, 'export contains, whole photo');
-assert.match(canvas, /\('width' in p\|\|'height' in p\)\)merged=\{\.\.\.merged,frameContain:undefined/,
+assert.match(canvas, /p\.width!==x\.width.*p\.height!==x\.height.*frameContain:undefined/,
   'resize releases frame-contain; drag keeps it so the slid place survives');
 assert.match(canvas, /touchAction:'none'/,
   'touch drag on the photo is not stolen by native scrolling');
@@ -539,8 +542,11 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,canvasHeight,select
         && keptVis.x + keptVis.width <= 900 - PHOTO_INSET + 1e-9
         && keptVis.y + keptVis.height <= 300 - PHOTO_INSET + 1e-9,
         'expanded saved photo visible part inside frame on open');
-      assert.ok(Math.abs(kept.width / kept.height - old.width / old.height) < 1e-9,
-        'returned photo aspect kept, no stretch');
+      assert.ok(Math.abs(kept.cropAspect - old.width / old.height) < 1e-9
+        && kept.x >= PHOTO_INSET && kept.y >= PHOTO_INSET
+        && kept.x + kept.width <= 900 - PHOTO_INSET + 1e-9
+        && kept.y + kept.height <= 300 - PHOTO_INSET + 1e-9,
+        'returned photo body inside frame, crop aspect kept, no stretch');
     }
   }
 }
@@ -624,14 +630,17 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,canvasHeight,select
       && backVis.x + backVis.width <= 900 - PHOTO_INSET + 1e-9
       && backVis.y + backVis.height <= boardH - PHOTO_INSET + 1e-9,
       `board ${boardH}: expanded design visible part inside frame on open (0.2.31)`);
-    assert.ok(Math.abs(back.width / back.height - aspect) < 1e-9,
-      `board ${boardH}: returned design aspect kept`);
+    assert.ok(Math.abs(back.cropAspect - aspect) < 1e-9
+      && back.x >= PHOTO_INSET && back.y >= PHOTO_INSET
+      && back.x + back.width <= 900 - PHOTO_INSET + 1e-9
+      && back.y + back.height <= boardH - PHOTO_INSET + 1e-9,
+      `board ${boardH}: returned design body inside frame, crop aspect kept`);
   }
   // Wiring: transform-end fits inside, transformer layer clipped
   // to the board so no handle draws outside, long top handle stem
   // shortened only near the frame top, export frame above photo.
-  assert.match(canvas, /patch\(ctx\.id,\{x:g\.x,y:g\.y,width:g\.width,height:g\.height,rotation:ctx\.rotation\}\)/,
-    'transform-end commits real expanded geometry, visible part clipped');
+  assert.match(canvas, /patch\(ctx\.id,\{x:g\.x,y:g\.y,width:g\.width,height:g\.height,cropOffset:g\.cropOffset,cropAspect:g\.cropAspect,rotation:ctx\.rotation\}\)/,
+    'transform-end commits body inside frame plus crop (0.2.37)');
   assert.match(canvas, /rotateAnchorOffset=\{rotateOffset\}/,
     'long top handle stem adapts near frame top, stays inside');
   assert.ok((canvas.match(/clipWidth=\{900-2\*FRAME_INSET\}/g) || []).length >= 2,
