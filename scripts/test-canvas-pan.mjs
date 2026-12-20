@@ -308,7 +308,7 @@ assert.match(canvas, /containRectInFrame\(region\.width,region\.height,900,baseC
 assert.doesNotMatch(canvas, /fill=\{analysis\.bg/, 'editor spreads no background colour');
 assert.doesNotMatch(app, /xMidYMid slice/, 'export never slice-crops the photo');
 assert.match(app, /imageExportViewBox\(x,canvasHeight,canvasWidth\)/, 'SVG export visible part of trimmed photo');
-assert.match(app, /imageExportViewBox\(item,canvasHeight,canvasWidth\)/, 'PDF bleed visible part of trimmed photo');
+assert.match(app, /nestedSvg=innerSvg\.replace\(openTag/, 'PDF renders the design SVG offset by the bleed, visible part kept');
 // 0.2.43: nested export svg is none so a side-handle stretch
 // prints stretched with no letterbox gap; contained fallback
 // still meets (whole photo at its shape).
