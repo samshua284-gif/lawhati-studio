@@ -116,6 +116,12 @@ function scene(label, canvasHeight, scale, geom) {
     get startGeom() { return ctx?.startGeom || virtualFromBody(geom, undefined, aspect); },
     get startBody() { return ctx?.startBody || geom; },
     get cropAspect() { return aspect; },
+    get rotating() { return ctx?.rotating; },
+    set rotating(v) { if (ctx) ctx.rotating = v; },
+    get stretchAxis() { return ctx?.stretchAxis; },
+    set stretchAxis(v) { if (ctx) ctx.stretchAxis = v; },
+    get lastBody() { return ctx?.lastBody; },
+    set lastBody(v) { if (ctx) ctx.lastBody = v; },
     onExpand(body) {
       pending = body;
       photo.x(body.x + body.width / 2); photo.y(body.y + body.height / 2);

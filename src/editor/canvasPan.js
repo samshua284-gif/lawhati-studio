@@ -489,7 +489,15 @@ export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect, e
   // axis-aligned while ignoring rotation, so every transform step
   // fought Konva's rotated box and the photo spun hard. A step that
   // changes rotation is the rotater: pass it through untouched.
-  if (oldBox && Math.abs((newBox.rotation || 0) - (oldBox.rotation || 0)) > 1e-9) {
+  // 0.2.48, Hilal: «تحريك مقابض الصوره غير مستقر اجعليه اكثر
+  // استقرار» — handles must move steadily, no jitter/jump.
+  // A resize step whose box rotation wobbles by a hair used to
+  // flip into the rotater path and back; only a decisive
+  // rotation (or a drag already locked as rotating) is the
+  // rotater, and it stays locked for the whole drag.
+  const rotationDelta = oldBox ? Math.abs((newBox.rotation || 0) - (oldBox.rotation || 0)) : 0;
+  if (expandCtx && rotationDelta > 0.002) expandCtx.rotating = true;
+  if (oldBox && (expandCtx?.rotating || rotationDelta > 0.002)) {
     // 0.2.37: rotation is by the long top handle alone, but the
     // BODY never leaves the frame while it turns: each step the
     // drag-start body is shrunk about its centre just enough
@@ -553,8 +561,18 @@ export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect, e
       || visibleImageRect(expandCtx.startGeom, canvasHeight, PHOTO_INSET, canvasWidth);
     const dw = Math.abs(requested.width - startBody.width);
     const dh = Math.abs(requested.height - startBody.height);
-    const stretchAxis = dw > 0.5 && dh <= 0.5 ? 'x'
-      : dh > 0.5 && dw <= 0.5 ? 'y' : null;
+    // 0.2.48 handle stability: the stretch axis is decided
+    // once, decisively, and locked for the whole drag — near
+    // the old 0.5 threshold a corner/side drag flipped between
+    // stretch and aspect-expand step to step and the handles
+    // jumped. Until the drag is decisive the box holds still.
+    if (expandCtx.stretchAxis === undefined) {
+      if (dw > 3 * dh + 1) expandCtx.stretchAxis = 'x';
+      else if (dh > 3 * dw + 1) expandCtx.stretchAxis = 'y';
+      else if (dw > 2 && dh > 2) expandCtx.stretchAxis = null;
+      else return oldBox;
+    }
+    const stretchAxis = expandCtx.stretchAxis;
     let converted, body;
     if (stretchAxis) {
       const stretched = rotated
@@ -582,6 +600,21 @@ export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect, e
         expandCtx.cropAspect || geom.width / Math.max(1, geom.height), canvasWidth);
       body = fitRotatedBody(converted.body, rotation, canvasHeight, PHOTO_INSET, canvasWidth);
     }
+    // 0.2.48 handle stability: finger noise (about 1.5 screen
+    // px, ~4 logical units at phone scale) does not move the
+    // handles at all; a real drag accumulates past it.
+    const lastBody = expandCtx.lastBody;
+    const edges = b => [b.x <= PHOTO_INSET + 0.01, b.y <= PHOTO_INSET + 0.01,
+      b.x + b.width >= canvasWidth - PHOTO_INSET - 0.01,
+      b.y + b.height >= canvasHeight - PHOTO_INSET - 0.01];
+    const newlyFlush = lastBody
+      && edges(body).some((e, i) => e && !edges(lastBody)[i]);
+    if (lastBody && !newlyFlush
+      && Math.abs(body.x - lastBody.x) < 2
+      && Math.abs(body.y - lastBody.y) < 2
+      && Math.abs(body.width - lastBody.width) < 2
+      && Math.abs(body.height - lastBody.height) < 2) return oldBox;
+    expandCtx.lastBody = body;
     if (expandCtx.onExpand) expandCtx.onExpand(body, converted);
     const proxy = proxyBoxForVisible(body, s0, canvasHeight, rotation, canvasWidth);
     expandCtx.proxyInsets = proxy.insets;
