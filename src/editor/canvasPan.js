@@ -227,6 +227,41 @@ export function expandImageGeometry(start, requested, canvasHeight, inset = PHOT
   return { geom, visible: visibleImageRect(geom, canvasHeight, inset), ratio };
 }
 
+// 0.2.33, Hilal on 0.2.31: «نجح التوسيع لكن الصوره تخرج خارج إطار
+// المحرر اجعليها لاتخرج». Diagnosis: the clip that existed was at
+// the BOARD edges (layer clip 0..900), not at the gold editor
+// frame (inset FRAME_INSET), and the Transformer anchors are
+// 10 absolute screen px centred on the visible part's edge — at
+// the vertical board's phone scale (~0.163) the visible edge sits
+// ~2.6px from the board edge, so half of every anchor (5px) drew
+// outside the gold frame, exactly as his screenshot shows, while
+// the host test only checked the visible rect's geometry and
+// never rasterised an anchor. The proxy box therefore shrinks
+// per side by just enough that every anchor lies wholly inside
+// the gold frame; a photo away from the edges keeps its handles
+// on its corners exactly as before (zero inset), and the layers
+// themselves now clip at the gold frame as a second wall.
+export const ANCHOR_SIZE = 10; // Konva Transformer default, previous design
+export function anchorInsetsForVisible(visible, scale, canvasHeight) {
+  const s = Number(scale) > 0 ? Number(scale) : 1;
+  const half = (ANCHOR_SIZE / 2 + 1) / s; // anchor half + stroke, logical units
+  const left = Math.max(0, FRAME_INSET + half - visible.x);
+  const top = Math.max(0, FRAME_INSET + half - visible.y);
+  const right = Math.max(0, visible.x + visible.width - (900 - FRAME_INSET - half));
+  const bottom = Math.max(0, visible.y + visible.height - (canvasHeight - FRAME_INSET - half));
+  return { left, top, right, bottom };
+}
+export function proxyBoxForVisible(visible, scale, canvasHeight) {
+  const i = anchorInsetsForVisible(visible, scale, canvasHeight);
+  return {
+    x: visible.x + i.left,
+    y: visible.y + i.top,
+    width: Math.max(1, visible.width - i.left - i.right),
+    height: Math.max(1, visible.height - i.top - i.bottom),
+    insets: i,
+  };
+}
+
 export function dragBoundPosition(pos, scale, width, height, canvasHeight) {
   const s = Number(scale) > 0 ? Number(scale) : 1;
   const p = clampCoverPosition(pos.x / s, pos.y / s, width, height, canvasHeight, PHOTO_INSET);
@@ -254,16 +289,26 @@ export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect, e
   // callback redraws the photo live, and the box returned here
   // is the new visible part — handles never leave the frame.
   if (expandCtx?.startGeom) {
+    // The requested box is the PROXY box (visible part shrunk by
+    // the anchor insets, 0.2.33); expand it back to the visible
+    // box the finger is asking for, expand, then return the new
+    // proxy box with fresh insets so the anchors stay wholly
+    // inside the gold frame at every intermediate step, including
+    // the step where the photo first reaches an edge.
+    const i = expandCtx.proxyInsets || { left: 0, top: 0, right: 0, bottom: 0 };
     const requested = {
-      x: newBox.x / s0, y: newBox.y / s0,
-      width: Math.abs(newBox.width) / s0, height: Math.abs(newBox.height) / s0,
+      x: newBox.x / s0 - i.left, y: newBox.y / s0 - i.top,
+      width: Math.abs(newBox.width) / s0 + i.left + i.right,
+      height: Math.abs(newBox.height) / s0 + i.top + i.bottom,
     };
     const { geom, visible } = expandImageGeometry(expandCtx.startGeom, requested, canvasHeight, PHOTO_INSET);
     if (expandCtx.onExpand) expandCtx.onExpand(geom, visible);
+    const proxy = proxyBoxForVisible(visible, s0, canvasHeight);
+    expandCtx.proxyInsets = proxy.insets;
     return {
       ...newBox,
-      x: visible.x * s0, y: visible.y * s0,
-      width: visible.width * s0, height: visible.height * s0,
+      x: proxy.x * s0, y: proxy.y * s0,
+      width: proxy.width * s0, height: proxy.height * s0,
     };
   }
   const s = Number(scale) > 0 ? Number(scale) : 1;
@@ -520,7 +565,13 @@ export function rotateAnchorOffset(itemY,scale,canvasHeight){
  // the flip handle could not be grabbed. It sits just inside
  // the top edge instead (negative offset), still on its stem;
  // with room above, the shortened stem of 0.2.29 is unchanged.
- if(topPx<16) return -16;
- if(topPx<=26) return Math.max(10,topPx-6);
- return Math.max(16,Math.min(cap,topPx-10));
+ // 0.2.33: itemY is the PROXY top (already inset so its anchors
+ // sit inside the gold frame); cap the offset so the rotate
+ // anchor's outer edge also stays inside the gold frame.
+ let offset;
+ if(topPx<16) offset=-16;
+ else if(topPx<=26) offset=Math.max(10,topPx-6);
+ else offset=Math.max(16,Math.min(cap,topPx-10));
+ const maxOffset=topPx-FRAME_INSET*scale-(ANCHOR_SIZE/2+1);
+ return Math.min(offset,maxOffset);
 }

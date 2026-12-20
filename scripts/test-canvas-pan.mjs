@@ -180,8 +180,8 @@ assert.match(canvas, /modeBtn\('move','تحريك العنصر',false\)/, 'eleme
 assert.match(canvas, /modeBtn\('pan','تحريك العرض',zoom<=1\)/, 'view-pan button stays for revealing the board while zoomed');
 assert.match(canvas, /draggable=\{!panMode&&!it\.locked\}/, 'text not draggable in pan mode');
 assert.match(canvas, /const node=panMode\?null:stage\.findOne/, 'transformer hidden in pan mode, attached to photo proxy box (0.2.31)');
-assert.match(canvas, /clipX=\{0\} clipY=\{0\} clipWidth=\{900\} clipHeight=\{canvasHeight\}/, 'items clipped to board frame');
-assert.ok(canvas.indexOf('clipWidth={900}') < canvas.indexOf('stroke="#e9b94f" strokeWidth={5}'), 'gold frame drawn after (above) items, never hidden behind image');
+assert.match(canvas, /clipX=\{FRAME_INSET\} clipY=\{FRAME_INSET\} clipWidth=\{900-2\*FRAME_INSET\} clipHeight=\{canvasHeight-2\*FRAME_INSET\}/, 'items clipped at gold editor frame (0.2.33)');
+assert.ok(canvas.indexOf('clipWidth={900-2*FRAME_INSET}') < canvas.indexOf('stroke="#e9b94f" strokeWidth={5}'), 'gold frame drawn after (above) items, never hidden behind image');
 assert.match(canvas, /touchDragPosition\(start,point\(ev\),orig/, 'image drag bounded by touchDragPosition clamp (0.2.22)');
 assert.match(canvas, /boundBoxFunc=\{\(oldBox,newBox\)=>boundTransformBox\(oldBox,newBox,scale,canvasHeight,selectedAspect,expandCtx\)\}/, 'transformer box is visible part, expansion clipped at frame edges');
 assert.match(app, /setItems\(clampImages\(next,h\)\)/, 'every commit clamps stored image positions');
@@ -354,7 +354,7 @@ assert.match(canvas, /touchAction:'none'/,
   assert.ok(Math.abs(free.height / scale - 150) < 1e-9 && Math.abs(free.width / scale - 215) < 1e-9,
     'shape/text resize stays free');
 }
-assert.match(canvas, /keepRatio=\{selectedItem\?\.type==='image'\}/, 'transformer keeps image ratio');
+assert.match(canvas, /keepRatio=\{false\}/, 'proxy keepRatio off: aspect locked in expandImageGeometry (0.2.33 anchor insets)');
 assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,canvasHeight,selectedAspect,expandCtx\)/,
   'every handle aspect-locked for images');
 
@@ -504,10 +504,10 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,canvasHeight,select
       `board ${boardH}: export uses same geometry`);
   }
   // Wiring: previous Transformer exactly — rotateEnabled (the long
-  // top handle flips the photo), keepRatio for images, default
+  // top handle flips the photo), default
   // anchor size/shape, no enabledAnchors restriction, and none of
   // the 0.2.23-0.2.25 custom-handle machinery remains.
-  assert.match(canvas, /<Transformer ref=\{trRef\} rotateEnabled rotateAnchorOffset=\{rotateOffset\} keepRatio=\{selectedItem\?\.type==='image'\} borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill="#171411"/,
+  assert.match(canvas, /<Transformer ref=\{trRef\} rotateEnabled rotateAnchorOffset=\{rotateOffset\} keepRatio=\{false\} borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill="#171411"/,
     'previous Transformer handles restored, rotate (long top) handle enabled');
   assert.doesNotMatch(canvas, /enabledAnchors|anchorSize=|startHandleDrag|handleDefs|hitSize|anchorVisual|liveGeom/,
     'no custom handles / enlarged hit areas / live-geom frame (0.2.23-0.2.25 removed)');
@@ -634,8 +634,8 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,canvasHeight,select
     'transform-end commits real expanded geometry, visible part clipped');
   assert.match(canvas, /rotateAnchorOffset=\{rotateOffset\}/,
     'long top handle stem adapts near frame top, stays inside');
-  assert.ok((canvas.match(/clipWidth=\{900\}/g) || []).length >= 2,
-    'items and transformer layers clipped to board frame');
+  assert.ok((canvas.match(/clipWidth=\{900-2\*FRAME_INSET\}/g) || []).length >= 2,
+    'items and transformer layers clipped at gold editor frame (0.2.33)');
   assert.ok(app.indexOf("'+body+'") < app.indexOf('rx="15"'),
     'export gold frame above photo, matching editor');
   assert.doesNotMatch(app, /xMidYMid slice|coverBg[^}]*fill/,

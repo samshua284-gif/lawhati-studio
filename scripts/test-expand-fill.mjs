@@ -17,7 +17,7 @@ import { readFileSync } from 'node:fs';
 import {
   boundTransformBox, clampImageItem, containRectInFrame,
   touchDragPosition, visibleImageRect, imageExportViewBox,
-  imageVisibleRect, PHOTO_INSET,
+  imageVisibleRect, proxyBoxForVisible, FRAME_INSET, PHOTO_INSET,
 } from '../src/editor/canvasPan.js';
 
 const root = new URL('..', import.meta.url).pathname;
@@ -35,37 +35,42 @@ const insideFrame = (v, boardH) =>
 // logical units at finger fraction k (may pass the frame).
 function dragHandle(startGeom, boardH, scale, propose, label, shrinking = false) {
   const startVis = visibleImageRect(startGeom, boardH);
+  // 0.2.33: the Transformer rides the proxy box (visible part
+  // shrunk so anchors lie inside the gold frame); propose()
+  // still states the VISIBLE box the finger asks for.
+  const startProxy = proxyBoxForVisible(startVis, scale, boardH);
   let box = {
-    x: startVis.x * scale, y: startVis.y * scale,
-    width: startVis.width * scale, height: startVis.height * scale, rotation: 0,
+    x: startProxy.x * scale, y: startProxy.y * scale,
+    width: startProxy.width * scale, height: startProxy.height * scale, rotation: 0,
   };
+  const ctx = { startGeom, proxyInsets: startProxy.insets, onExpand: null };
   let lastGeom = startGeom;
   let prevVisW = startVis.width;
   for (let step = 1; step <= 12; step++) {
     const req = propose(step / 12);
-    const ctx = {
-      startGeom,
-      onExpand: (geom, visible) => {
-        lastGeom = geom;
-        assert.ok(insideFrame(visible, boardH),
-          `${label} step ${step}: visible part inside gold frame, nothing outside`);
-        assert.ok(Math.abs(geom.width / geom.height - aspect) < 1e-9,
-          `${label} step ${step}: aspect locked, no stretch`);
-      },
+    const i = ctx.proxyInsets;
+    ctx.onExpand = (geom, visible) => {
+      lastGeom = geom;
+      assert.ok(insideFrame(visible, boardH),
+        `${label} step ${step}: visible part inside gold frame, nothing outside`);
+      assert.ok(Math.abs(geom.width / geom.height - aspect) < 1e-9,
+        `${label} step ${step}: aspect locked, no stretch`);
     };
     box = boundTransformBox(box, {
-      x: req.x * scale, y: req.y * scale,
-      width: req.width * scale, height: req.height * scale, rotation: 0,
+      x: (req.x + i.left) * scale, y: (req.y + i.top) * scale,
+      width: (req.width - i.left - i.right) * scale,
+      height: (req.height - i.top - i.bottom) * scale, rotation: 0,
     }, scale, boardH, aspect, ctx);
-    const vis = {
-      x: box.x / scale, y: box.y / scale,
-      width: box.width / scale, height: box.height / scale,
-    };
-    assert.ok(insideFrame(vis, boardH),
-      `${label} step ${step}: handles box inside frame at visible edges`);
-    assert.ok(shrinking ? vis.width <= prevVisW + 1e-9 : vis.width >= prevVisW - 1e-9,
+    // Anchors (10px, centred on proxy edges) wholly inside gold frame.
+    assert.ok(box.x - 5 >= FRAME_INSET * scale - 1e-9
+      && box.y - 5 >= FRAME_INSET * scale - 1e-9
+      && box.x + box.width + 5 <= (900 - FRAME_INSET) * scale + 1e-9
+      && box.y + box.height + 5 <= (boardH - FRAME_INSET) * scale + 1e-9,
+      `${label} step ${step}: every anchor inside gold frame`);
+    const visW = visibleImageRect(lastGeom, boardH).width;
+    assert.ok(shrinking ? visW <= prevVisW + 1e-9 : visW >= prevVisW - 1e-9,
       `${label} step ${step}: ${shrinking ? 'shrink' : 'expansion'} never reverses`);
-    prevVisW = vis.width;
+    prevVisW = visW;
   }
   return { geom: lastGeom, vis: visibleImageRect(lastGeom, boardH) };
 }
