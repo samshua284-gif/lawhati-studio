@@ -1119,6 +1119,169 @@ function* lineFillSteps(source, output, repair, width, height, bbox, line) {
   return total > 0 && filled / total > 0.98;
 }
 
+// Edge support of a candidate ceiling line in the ring around the
+// repair box: the line detected before mask growth and the one
+// detected after it disagree on some scenes, and each wins on
+// different ones (measured), so keep whichever the picture's own
+// aligned gradients support more strongly.
+function lineSupport(source, repair, width, height, bbox, line) {
+  if (!line) return -1;
+  const { minX, minY, maxX, maxY } = bbox, margin = 90;
+  const x0 = Math.max(1, minX - margin), x1 = Math.min(width - 2, maxX + margin);
+  const y0 = Math.max(1, minY - margin), y1 = Math.min(height - 2, maxY + margin);
+  const lum = (x, y) => { const k = (y * width + x) * 4; return 0.299 * source[k] + 0.587 * source[k + 1] + 0.114 * source[k + 2]; };
+  let support = 0;
+  for (let y = y0; y <= y1; y += 2) for (let x = x0; x <= x1; x += 2) {
+    if (x >= minX && x <= maxX && y >= minY && y <= maxY) continue;
+    const i = y * width + x;
+    if (repair[i]) continue;
+    if (Math.abs(line.nx * x + line.ny * y - line.c) > 5) continue;
+    const gx = (lum(x + 1, y) - lum(x - 1, y)) / 2;
+    const gy = (lum(x, y + 1) - lum(x, y - 1)) / 2;
+    const mag = Math.hypot(gx, gy);
+    if (mag > 24 && Math.abs(gx * line.nx + gy * line.ny) > 0.85 * mag) support += mag;
+  }
+  return support;
+}
+
+// Element-mask growth (0.2.71, Hilal: the air-conditioner ghost was
+// still there in 0.2.70). His tilted box covers the unit itself but
+// not its shadow and beige lower edge, which live OUTSIDE the box
+// and survived every fill (reproduced: fill inside the box RMSE 5.8,
+// the shadow outside it 79.8% grossly wrong). Blind dilation is not
+// the answer either: measured RMSE swung 23.5 -> 14.5 -> 46.5 as the
+// radius grew, and it would eat a neighbouring object. Grow only
+// into band pixels that are connected to the selection AND whose
+// colour disagrees with the background predicted along the ceiling
+// line (wall stays wall, trim stays trim, so the trim is not eaten
+// and the mural beyond it is never reached), plus a thin uniform
+// margin for the anti-aliased rim. Transparent-background elements
+// (star/crescent logo) are never grown into their neighbour.
+function* growElementMaskSteps(source, selectedIndices, width, height, selBbox) {
+  const bw = selBbox.maxX - selBbox.minX + 1, bh = selBbox.maxY - selBbox.minY + 1;
+  // Transparent ring: leave the mask exactly as drawn.
+  let ringTotal = 0, ringClear = 0;
+  for (let y = Math.max(0, selBbox.minY - 8); y <= Math.min(height - 1, selBbox.maxY + 8); y++)
+    for (let x = Math.max(0, selBbox.minX - 8); x <= Math.min(width - 1, selBbox.maxX + 8); x++) {
+      if (x >= selBbox.minX && x <= selBbox.maxX && y >= selBbox.minY && y <= selBbox.maxY) continue;
+      ringTotal++;
+      if (source[(y * width + x) * 4 + 3] < 10) ringClear++;
+    }
+  if (ringTotal && ringClear / ringTotal > 0.5) return null;
+
+  const capX = Math.max(16, Math.min(56, Math.round(bw * 0.14)));
+  const capY = Math.max(20, Math.min(64, Math.round(bh * 0.75)));
+  const x0 = Math.max(0, selBbox.minX - capX - 2), x1 = Math.min(width - 1, selBbox.maxX + capX + 2);
+  const y0 = Math.max(0, selBbox.minY - capY - 2), y1 = Math.min(height - 1, selBbox.maxY + capY + 2);
+  const rw = x1 - x0 + 1, rh = y1 - y0 + 1;
+  const dist = new Float32Array(rw * rh).fill(Infinity);
+  const inSel = new Uint8Array(rw * rh);
+  for (const i of selectedIndices) {
+    const x = i % width, y = (i / width) | 0;
+    dist[(y - y0) * rw + (x - x0)] = 0;
+    inSel[(y - y0) * rw + (x - x0)] = 1;
+  }
+  const wx = 1 / capX, wy = 1 / capY;
+  for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) {
+    const i = y * rw + x; let d = dist[i];
+    if (x > 0) d = Math.min(d, dist[i - 1] + wx);
+    if (y > 0) d = Math.min(d, dist[i - rw] + wy);
+    if (x > 0 && y > 0) d = Math.min(d, dist[i - rw - 1] + Math.hypot(wx, wy));
+    if (x < rw - 1 && y > 0) d = Math.min(d, dist[i - rw + 1] + Math.hypot(wx, wy));
+    dist[i] = d;
+  }
+  yield 0.025;
+  for (let y = rh - 1; y >= 0; y--) for (let x = rw - 1; x >= 0; x--) {
+    const i = y * rw + x; let d = dist[i];
+    if (x < rw - 1) d = Math.min(d, dist[i + 1] + wx);
+    if (y < rh - 1) d = Math.min(d, dist[i + rw] + wy);
+    if (x < rw - 1 && y < rh - 1) d = Math.min(d, dist[i + rw + 1] + Math.hypot(wx, wy));
+    if (x > 0 && y < rh - 1) d = Math.min(d, dist[i + rw - 1] + Math.hypot(wx, wy));
+    dist[i] = d;
+  }
+  yield 0.03;
+
+  const repair0 = yield* dilateSteps(selectedIndices, width, height, 3);
+  const line = yield* detectEdgeLineSteps(source, repair0, width, height, selBbox);
+  const dirx = line ? -line.ny : 1, diry = line ? line.nx : 0;
+  // Grow only on the selection's own side of the ceiling line: the
+  // shadow lives on the wall side, and growing up into the mural
+  // measurably worsened the crossing-trim case (RMSE 6.9 -> 18.3).
+  let majoritySign = 0;
+  if (line) {
+    let pos = 0, neg = 0;
+    for (const i of selectedIndices) {
+      const x = i % width, y = (i / width) | 0;
+      if (line.nx * x + line.ny * y - line.c > 0) pos++; else neg++;
+    }
+    majoritySign = pos >= neg ? 1 : -1;
+  }
+  const distAt = (x, y) => (x < x0 || y < y0 || x > x1 || y > y1) ? Infinity : dist[(y - y0) * rw + (x - x0)];
+  const anomaly = new Uint8Array(rw * rh);
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const li = (y - y0) * rw + (x - x0);
+      if (inSel[li] || dist[li] > 1) continue;
+      if (dist[li] <= 0.20) { anomaly[li] = 1; continue; }
+      if (line) {
+        const sd = line.nx * x + line.ny * y - line.c;
+        if (Math.sign(sd) !== majoritySign && Math.abs(sd) > 10) continue;
+      }
+      const k = (y * width + x) * 4;
+      if (source[k + 3] < 200) continue;
+      let wSum = 0; const acc = [0, 0, 0];
+      for (const sign of [1, -1]) {
+        let px = x, py = y, travelled = 0, found = false;
+        while (travelled < 1800) {
+          px += dirx * sign * 3; py += diry * sign * 3; travelled += 3;
+          const ix = Math.round(px), iy = Math.round(py);
+          if (ix < 0 || iy < 0 || ix >= width || iy >= height) break;
+          if (distAt(ix, iy) > 1.02) { found = true; break; }
+        }
+        if (!found) continue;
+        const ix = Math.max(0, Math.min(width - 1, Math.round(px + dirx * sign * 2)));
+        const iy = Math.max(0, Math.min(height - 1, Math.round(py + diry * sign * 2)));
+        const sk = (iy * width + ix) * 4, w = 1 / (travelled + 24);
+        for (let c = 0; c < 3; c++) acc[c] += source[sk + c] * w;
+        wSum += w;
+      }
+      if (!wSum) continue;
+      let diff = 0;
+      for (let c = 0; c < 3; c++) diff += Math.abs(source[k + c] - acc[c] / wSum);
+      if (diff > 80) anomaly[li] = 1;
+    }
+    if ((y & 15) === 15) yield 0.035;
+  }
+  // Keep only anomaly pixels connected to the selection.
+  const grown = new Uint8Array(rw * rh);
+  const queue = [];
+  for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) {
+    const li = y * rw + x;
+    if (!inSel[li]) continue;
+    grown[li] = 1;
+    if ((x > 0 && anomaly[li - 1]) || (x < rw - 1 && anomaly[li + 1]) ||
+        (y > 0 && anomaly[li - rw]) || (y < rh - 1 && anomaly[li + rw])) queue.push(li);
+  }
+  const seen = new Uint8Array(rw * rh);
+  for (const li of queue) seen[li] = 1;
+  while (queue.length) {
+    const li = queue.pop(), x = li % rw, y = (li / rw) | 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= rw || yy >= rh) continue;
+      const ni = yy * rw + xx;
+      if (seen[ni] || !anomaly[ni]) continue;
+      seen[ni] = 1; grown[ni] = 1; queue.push(ni);
+    }
+  }
+  const indices = [];
+  for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++)
+    if (grown[y * rw + x]) indices.push((y + y0) * width + (x + x0));
+  yield 0.04;
+  if (indices.length <= selectedIndices.length) return { indices: selectedIndices, line };
+  return { indices, line };
+}
+
 // Generator core: yields progress fractions in [0,1], returns ImageData.
 function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   const source = imageData.data;
@@ -1138,13 +1301,27 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   if (selected > maxSelection) throw new Error(tr("مساحة التحديد كبيرة لهذه الصورة. قلّل حجم الفرشاة أو قسّم المنطقة إلى أجزاء أصغر."));
   yield 0.02;
 
-  const repair = yield* dilateSteps(selectedIndices, width, height, opts.dilate ?? 3);
+  // Selected bounding box first: a large element box grows over its
+  // own shadow/rim before the repair mask is built (0.2.71).
+  let selMinX = width, selMinY = height, selMaxX = -1, selMaxY = -1;
+  for (const i of selectedIndices) {
+    const x = i % width, y = (i / width) | 0;
+    if (x < selMinX) selMinX = x; if (x > selMaxX) selMaxX = x;
+    if (y < selMinY) selMinY = y; if (y > selMaxY) selMaxY = y;
+  }
+  let repairIndices = selectedIndices, grownLine = null;
+  if (opts.element && selected > 40000 && opts.grow !== false) {
+    const grown = yield* growElementMaskSteps(source, selectedIndices, width, height,
+      { minX: selMinX, minY: selMinY, maxX: selMaxX, maxY: selMaxY });
+    if (grown) { repairIndices = grown.indices; grownLine = grown.line; }
+  }
+  const repair = yield* dilateSteps(repairIndices, width, height, opts.dilate ?? 3);
 
   // Bounding box of the repair area plus a 1px fixed margin, from the
-  // selected indices expanded by the dilation radius (no full-image scan).
+  // repair indices expanded by the dilation radius (no full-image scan).
   const radius = opts.dilate ?? 3;
   let minX = width, minY = height, maxX = -1, maxY = -1;
-  for (const i of selectedIndices) {
+  for (const i of repairIndices) {
     const x = i % width, y = (i / width) | 0;
     if (x < minX) minX = x; if (x > maxX) maxX = x;
     if (y < minY) minY = y; if (y > maxY) maxY = y;
@@ -1203,13 +1380,18 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   // fill continues the wall and the ceiling line (RMSE 16.7), run at
   // half scale on the crop around the box so a weak phone can carry
   // it, then per-channel row tonal + texture + grain at full size.
-  const edgeLine = opts.element && selected > 40000 && bw >= 96 && bh >= 64
+  let edgeLine = (opts.element && selected > 40000 && bw >= 96 && bh >= 64
     ? yield* detectEdgeLineSteps(source, repair, width, height, { minX, minY, maxX, maxY })
-    : null;
+    : null);
+  if (grownLine && lineSupport(source, repair, width, height, { minX, minY, maxX, maxY }, grownLine) >
+      lineSupport(source, repair, width, height, { minX, minY, maxX, maxY }, edgeLine)) edgeLine = grownLine;
   if (edgeLine && opts.patch !== false) {
     const lineFilled = yield* lineFillSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, edgeLine);
     if (lineFilled) {
-      yield* mapSteps(textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.9, true, edgeLine), 0.88, 0.96, 0.97, 0.97);
+      // Light texture only after a line fill (0.2.71): full-strength
+      // texture printed trim grain into the wall (brown excess 2.05%
+      // -> 1.68%, RMSE down on every ceiling-line case measured).
+      yield* mapSteps(textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.35, true, edgeLine), 0.88, 0.96, 0.97, 0.97);
       yield* mapSteps(grainSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.55), 0.96, 0.998, 0.975, 0.985);
       yield 1;
       return makeImageData(output, width, height);

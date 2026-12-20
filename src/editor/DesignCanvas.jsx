@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Stage, Layer, Rect, Text, Image as KImage, Transformer, Ellipse, RegularPolygon, Star, Line, Arrow } from 'react-konva';
 import { fitCanvas, grownCanvasHeight, grownCanvasWidth } from './canvasFit.js';
-import { dragCanvasScroll, clampImageWithinFrame, dragImageBody, boundTransformBox, clampImageItem, containRectInFrame, imageContentAspect, trimWhiteMargins, orderFrameFillBehind, rotateAnchorOffsetForBody, proxyBoxForVisible, autoAlignGeometry, imageCropFractions, virtualFromBody, fitRotatedBody, FRAME_INSET, PHOTO_INSET } from './canvasPan.js';
+import { dragCanvasScroll, clampImageWithinFrame, dragImageBody, boundTransformBox, clampImageItem, containRectInFrame, imageContentAspect, trimWhiteMargins, orderFrameFillBehind, rotateAnchorOffsetForBody, proxyBoxForVisible, autoAlignGeometry, canTransformItem, imageCropFractions, virtualFromBody, fitRotatedBody, FRAME_INSET, PHOTO_INSET } from './canvasPan.js';
 import {tr} from '../i18n.js';
 
 // Near-white margin bands baked into the photo's own edges (a photo
@@ -228,7 +228,7 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  // box equal to the photo's VISIBLE part inside the frame, with
  // the same Konva anchors as before (0.2.26) at the visible
  // edges; expanding scales the real rect past the frame clipped.
- useEffect(()=>{const stage=stageRef.current;if(!stage||!trRef.current)return;const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne('#'+selected+(sel?.type==='image'?'-proxy':''));trRef.current.nodes(node&&!node.attrs.locked?[node]:[]);trRef.current.getLayer()?.batchDraw();},[selected,items,panMode,mode,zoom,effW,effH,scale]);
+ useEffect(()=>{const stage=stageRef.current;if(!stage||!trRef.current)return;const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne('#'+selected+(sel?.type==='image'?'-proxy':''));trRef.current.nodes(node&&canTransformItem(sel)?[node]:[]);trRef.current.getLayer()?.batchDraw();},[selected,items,panMode,mode,zoom,effW,effH,scale]);
  // Fit the whole board inside the preview frame in both directions
  // (0.2.11): a vertical board used to scale to screen width and stretch
  // far beyond the screen. Zoom enlarges from that fitted size.
@@ -240,7 +240,7 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  // change it. 0.2.45 grew a dashed container behind the frame
  // and he could not put images in it.
  const frameHeight=Math.round(effH*scale);
- const patch=(id,p,opts)=>{const next=items.map(x=>{if(x.id!==id)return x;let merged={...x,...p};if(merged.type==='image'){// Dragging a frame-contained photo slides it along the frame and keeps frameContain, so its place survives save/reopen and orientation change re-contains it clamped (0.2.21). Resizing makes it an ordinary placed image at that size (still clamped inside the frame); the silent migration patch is exempt.
+ const patch=(id,p,opts)=>{if(items.find(x=>x.id===id)?.locked)return;const next=items.map(x=>{if(x.id!==id)return x;let merged={...x,...p};if(merged.type==='image'){// Dragging a frame-contained photo slides it along the frame and keeps frameContain, so its place survives save/reopen and orientation change re-contains it clamped (0.2.21). Resizing makes it an ordinary placed image at that size (still clamped inside the frame); the silent migration patch is exempt.
  if(!opts?.silent&&(('width' in p&&p.width!==x.width)||('height' in p&&p.height!==x.height)))merged={...merged,frameContain:undefined,containFrameHeight:undefined,coverFrame:undefined,coverTrim:undefined,coverBg:undefined,contentTrim:merged.contentTrim||x.coverTrim};
  if(zoom>1&&merged.frameContain)merged={...merged,frameContain:undefined,containFrameHeight:undefined};merged=clampImageItem(merged,effH,effW);}return merged;});if(next.some((x,i)=>JSON.stringify(x)!==JSON.stringify(items[i])))onCommit(next,undefined,opts);};
  // Grab-pan the viewport: dragging moves the board WITH the finger
@@ -286,7 +286,7 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  const rotateOffset=selectedProxy?rotateAnchorOffsetForBody(selectedVisible,selectedProxy,scale,effH,selectedItem.rotation||0,effW):50;
  const proxyHandlers={
   onTransformStart:()=>{
-   if(!selectedGeom)return;
+   if(!selectedGeom||selectedItem.locked)return;
    const node=stageRef.current?.findOne('#'+selectedItem.id);
    const v={x:selectedGeom.x,y:selectedGeom.y,width:selectedGeom.width,height:selectedGeom.height,...imageCropFractions(selectedGeom)};
    let region=null;
@@ -377,7 +377,7 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  </Layer>
  <Layer><Rect id="lawhati-editor-frame" x={FRAME_INSET} y={FRAME_INSET} width={effW-2*FRAME_INSET} height={effH-2*FRAME_INSET} stroke="#e9b94f" strokeWidth={5} cornerRadius={15} listening={false}/></Layer>
  <Layer clipX={FRAME_INSET} clipY={FRAME_INSET} clipWidth={effW-2*FRAME_INSET} clipHeight={effH-2*FRAME_INSET}>
- {selectedProxy&&!panMode&&<Rect id={selectedItem.id+'-proxy'} x={selectedProxy.x+selectedProxy.width/2} y={selectedProxy.y+selectedProxy.height/2} offsetX={selectedProxy.width/2} offsetY={selectedProxy.height/2} width={selectedProxy.width} height={selectedProxy.height} rotation={selectedItem.rotation||0} fill="rgba(0,0,0,0)" listening={false} {...proxyHandlers}/>}
+ {selectedProxy&&!panMode&&canTransformItem(selectedItem)&&<Rect locked={!!selectedItem.locked} id={selectedItem.id+'-proxy'} x={selectedProxy.x+selectedProxy.width/2} y={selectedProxy.y+selectedProxy.height/2} offsetX={selectedProxy.width/2} offsetY={selectedProxy.height/2} width={selectedProxy.width} height={selectedProxy.height} rotation={selectedItem.rotation||0} fill="rgba(0,0,0,0)" listening={false} {...proxyHandlers}/>}
  <Transformer ref={trRef} rotateEnabled rotateAnchorOffset={rotateOffset} keepRatio={false} borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill="#171411" boundBoxFunc={(oldBox,newBox)=>boundTransformBox(oldBox,newBox,scale,effH,selectedAspect,expandCtx,effW)}/>
  </Layer></Stage></div></div>;
 }

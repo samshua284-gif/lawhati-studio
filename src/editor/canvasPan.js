@@ -1043,3 +1043,12 @@ export function autoAlignGeometry(item, canvasHeight, canvasWidth = 900) {
     rotation: 0,
   };
 }
+
+// Element lock (0.2.71, Hilal: «جرّب قفل العنصر وما زال العنصر
+// يتحرك»). The image transformer's proxy box carried no `locked`
+// attribute, so the transformer attached to a locked photo and its
+// handles still resized/rotated it. One gate for every element
+// type: a locked element gets no transformer, no proxy, no patch.
+export function canTransformItem(item) {
+  return !!item && !item.locked;
+}
