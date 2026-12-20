@@ -48,6 +48,20 @@ public class PublicMediaPlugin extends Plugin {
         ContentResolver resolver = getContext().getContentResolver();
         try {
             byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+            // 0.2.66: trust the file signature, never the declared type.
+            // A transparent PNG must reach MediaStore as image/png with
+            // its alpha channel intact; bytes are written verbatim, so
+            // the only flattening risk was a wrong MIME/extension pair.
+            String sniffed = sniffImageMime(bytes);
+            if (sniffed == null) {
+                call.reject("تعذر التحقق من صيغة الصورة قبل الحفظ.");
+                return;
+            }
+            mimeType = sniffed;
+            extension = "image/png".equals(mimeType) ? ".png" : ("image/webp".equals(mimeType) ? ".webp" : ".jpg");
+            if (!safeName.toLowerCase(Locale.ROOT).endsWith(extension)) {
+                safeName = safeName.replaceAll("\\.[^.]+$", "") + extension;
+            }
             ContentValues values = new ContentValues();
             values.put(MediaStore.Images.Media.DISPLAY_NAME, safeName);
             values.put(MediaStore.Images.Media.MIME_TYPE, mimeType);
@@ -86,5 +100,14 @@ public class PublicMediaPlugin extends Plugin {
             String message = error.getMessage() == null ? "تعذر حفظ الصورة في معرض الصور." : error.getMessage();
             call.reject(message, error);
         }
+    }
+
+    private static String sniffImageMime(byte[] bytes) {
+        if (bytes == null || bytes.length < 12) return null;
+        if ((bytes[0] & 0xFF) == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G') return "image/png";
+        if ((bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8 && (bytes[2] & 0xFF) == 0xFF) return "image/jpeg";
+        if (bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+                && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P') return "image/webp";
+        return null;
     }
 }

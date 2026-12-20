@@ -12,7 +12,8 @@ const EnhancementWakeLock=registerPlugin('EnhancementWakeLock');
 const NativeImageEnhancement=registerPlugin('NativeImageEnhancement');
 const LawhatiBack=registerPlugin('LawhatiBack');
 import {blendWithNaturalBase,enhancePixels,targetSize} from './editor/localEnhance.js';
-import {encodeCanvas,hasTransparentPixels} from './editor/imageEncode.js';
+import {encodeCanvas,canvasHasTransparency,hasTransparentPixels} from './editor/imageEncode.js';
+import {parseImageDataUrl,gallerySavePayload} from './editor/gallerySave.js';
 import {upscaleRgbaWithRealEsrgan} from './editor/realEsrgan.js';
 import {gradeImageResolution,recommendedDpi,resetPrintDefaults,resolutionGuidance} from './editor/printResolution.js';
 import {deleteSelectedItem} from './editor/deleteItem.js';
@@ -285,36 +286,49 @@ export default function App(){
  const addShape=(shapeKind='rectangle')=>{const id='shape'+Date.now();const base={id,type:'shape',shapeKind,x:350,y:90,width:200,height:120,fill:gold,stroke:'#f5dfaa',strokeWidth:2,opacity:1};commit([...items,base]);setSelected(id);setTool('shapes');};
  const addImage=f=>{if(!f){replaceImageId.current=null;return;}const rd=new FileReader();rd.onload=()=>{const probe=new Image();probe.onload=()=>{const replaceId=replaceImageId.current;replaceImageId.current=null;const current=itemsRef.current;if(replaceId)delete preRetouchSrcRef.current[replaceId];if(replaceId&&current.some(item=>item.id===replaceId&&item.type==='image')){commit(current.map(item=>item.id===replaceId?{...item,src:rd.result,srcDropped:false,sourceWidth:probe.naturalWidth,sourceHeight:probe.naturalHeight,upscaled:false,enhancedOriginalSrc:undefined,preRetouchAvailable:false}:item));setSelected(replaceId);setTool('images');setNotice(tr("تم استبدال الصورة المختارة."));return;}const id='img'+Date.now();commit([...current,{id,type:'image',src:rd.result,x:frameGrow>1&&canvasWidth>980?Math.min(canvasWidth-296,930):300,y:60,width:280,height:180,sourceWidth:probe.naturalWidth,sourceHeight:probe.naturalHeight}]);setSelected(id);setTool('images')};probe.onerror=()=>{replaceImageId.current=null;setNotice(tr("تعذر قراءة أبعاد الصورة؛ جرّب ملف صورة آخر."));};probe.src=rd.result};rd.onerror=()=>{replaceImageId.current=null;setNotice(tr("تعذر فتح ملف الصورة."));};rd.readAsDataURL(f)};
  const upscaleSelectedImage=async()=>{if(!active||active.type!=='image'||!active.src){setNotice(tr("اختر صورة من قائمة الطبقات أولاً."));return;}setEnhanceLoading(true);try{const image=await loadImage(active.src);const {width,height,capped}=targetSize(image.naturalWidth,image.naturalHeight,Number(upscaleFactor));const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(image,0,0,width,height);const {data}=await encodeCanvas(canvas);update(active.id,{src:data,sourceWidth:width,sourceHeight:height,upscaled:true,enhancementMethod:'local-resampling'});setNotice(tr("تم تكبير الصورة محلياً إلى ")+width.toLocaleString('en')+' × '+height.toLocaleString('en')+tr(" بكسل.")+(capped?tr(" خُفّض المقاس النهائي حتى لا تنفد ذاكرة الهاتف."):'')+tr(" هذا تكبير فقط دون ضبط إضاءة أو حدّة؛ لم تُستعد تفاصيل غير موجودة في الأصل. يمكنك الآن حفظ النسخة الناتجة على جهازك."));}catch{setNotice(tr("تعذر تكبير الصورة. جرّب صورة أصغر أو اختر صورة أخرى."));}finally{setEnhanceLoading(false);}};
- const getEnhancedData=()=>{
+ // 0.2.66, Hilal: preview checkerboard correct, but the gallery file
+ // appeared white like the previous save. The save path now decodes
+ // the enhanced image, measures transparency from its pixels, and
+ // re-encodes a transparent image as PNG from those pixels; the
+ // payload bytes are then verified (PNG signature + alpha channel)
+ // and given a truly unique name before MediaStore ever sees them.
+ const prepareEnhancedData=async()=>{
   if(!active||active.type!=='image'||!active.src||!active.upscaled)throw new Error('Enhance the image before exporting');
-  // Parse the base64 data URL emitted by encodeCanvas().
-  const match=active.src.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/i);
-  if(!match)throw new Error('Unsupported image data: expected a PNG, JPEG, or WebP base64 data URL');
-  const mime=match[1].toLowerCase();
-  const base64=match[2];
-  const extension=mime==='image/jpeg'?'jpg':mime==='image/webp'?'webp':'png';
-  const fileName='lawhati-enhanced-'+(active.sourceWidth||'image')+'x'+(active.sourceHeight||'')+'.'+extension;
-  return {base64,mime,fileName,baseName:fileName.replace(/\.[^.]+$/,'')};
+  const image=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=reject;img.src=active.src;});
+  const canvas=document.createElement('canvas');
+  canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  if(!ctx)throw new Error('Canvas is unavailable');
+  ctx.drawImage(image,0,0);
+  const transparent=canvasHasTransparency(canvas);
+  let base64;
+  if(transparent){
+   const {data}=await encodeCanvas(canvas,{transparent:true});
+   base64=parseImageDataUrl(data).base64;
+  }else{
+   base64=parseImageDataUrl(active.src).base64;
+  }
+  canvas.width=0;canvas.height=0;
+  const suffix=Date.now()+'-'+Math.random().toString(36).slice(2,8);
+  return gallerySavePayload({base64,transparent,width:image.naturalWidth,height:image.naturalHeight,suffix});
  };
  const saveEnhancedImage=async()=>{
   try{
-   const {base64,mime,fileName,baseName}=getEnhancedData();
-   const uniqueSuffix=Date.now()+'-'+Math.random().toString(36).slice(2,8);
-   const uniqueFileName=fileName.replace(/(\\.[^.]+)$/,'-'+uniqueSuffix+'$1');
-   const uniqueBaseName=baseName+'-'+uniqueSuffix;
+   const {base64,mime,fileName,transparent}=await prepareEnhancedData();
    if(Capacitor.isNativePlatform()){
     // Save to Android's shared MediaStore Pictures collection, not the
     // app-specific externalMediaDirs folder (which Android removes on uninstall).
-    const saved=await PublicMedia.saveImage({base64,mimeType:mime,fileName:uniqueFileName});
+    const saved=await PublicMedia.saveImage({base64,mimeType:mime,fileName});
     if(!saved?.uri)throw new Error(tr("لم يُرجع نظام الصور مساراً صالحاً للصورة المحفوظة."));
-    showSaveNotice(tr("تم الحفظ بنجاح في معرض الصور."));
-    return {ok:true,message:tr("تم الحفظ بنجاح في معرض الصور.")};
+    const message=transparent?tr("تم الحفظ بنجاح في معرض الصور بصيغة PNG مع الشفافية."):tr("تم الحفظ بنجاح في معرض الصور.");
+    showSaveNotice(message);
+    return {ok:true,message};
    }
    const binary=atob(base64),bytes=new Uint8Array(binary.length);
    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
    const blob=new Blob([bytes],{type:mime});
    const url=URL.createObjectURL(blob),a=document.createElement('a');
-   a.href=url;a.download=uniqueFileName;a.style.display='none';document.body.appendChild(a);a.click();a.remove();
+   a.href=url;a.download=fileName;a.style.display='none';document.body.appendChild(a);a.click();a.remove();
    setTimeout(()=>URL.revokeObjectURL(url),60000);
    showSaveNotice(tr("بدأ تنزيل الصورة المحسّنة إلى جهازك."));
    return {ok:true,message:tr("بدأ تنزيل الصورة المحسّنة إلى جهازك.")};
@@ -328,7 +342,7 @@ export default function App(){
  const saveFromPreview=async()=>{if(previewSave.status==='saving')return;setPreviewSave({status:'saving',message:tr("جارٍ حفظ الصورة في الاستوديو…")});const result=await saveEnhancedImage();setPreviewSave(result?.ok?{status:'success',message:result.message}:{status:'error',message:result?.message||tr("تعذر حفظ الصورة. حاول مرة أخرى.")});};
  const shareEnhancedImage=async()=>{
   try{
-   const {base64,mime,fileName}=getEnhancedData();
+   const {base64,mime,fileName}=await prepareEnhancedData();
    if(Capacitor.isNativePlatform()){
     const cacheName='lawhati-share-'+Date.now()+'-'+fileName;
     const saved=await Filesystem.writeFile({path:cacheName,data:base64,directory:Directory.Cache,recursive:true});
