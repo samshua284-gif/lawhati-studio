@@ -168,9 +168,10 @@ assert.deepEqual(clampImageItem({ type: 'text', x: 0, y: 9999 }, 300).y, 9999, '
 assert.match(canvas, /تحريك العرض/, 'view-pan mode button labelled');
 assert.match(canvas, /تحريك العنصر/, 'element-move mode button labelled');
 assert.match(canvas, /useEffect\(\(\)=>\{setMode\(zoom>1\?'pan':'move'\);\},\[zoom\]\);/, 'zooming in switches to view-pan, 100% back to element-move');
-assert.match(canvas, /canDrag=\{!panMode\}/, 'elements not draggable while zoomed (image cannot be pulled out)');
-assert.match(canvas, /const panMode=zoom>1;/, '0.2.14: zoomed is always view-pan, no element-move while zoomed');
-assert.match(canvas, /modeBtn\('move','تحريك العنصر',zoom>1\)/, 'element-move button disabled while zoomed');
+assert.match(canvas, /canDrag=\{!panMode\}/, 'elements draggable in element-move mode, incl. while zoomed (0.2.29)');
+assert.match(canvas, /const panMode=zoom>1&&mode==='pan';/, '0.2.29: pan only when view-pan chosen; element-move available after zoom');
+assert.match(canvas, /modeBtn\('move','تحريك العنصر',false\)/, 'element-move button never disabled (0.2.29)');
+assert.match(canvas, /modeBtn\('pan','تحريك العرض',zoom<=1\)/, 'view-pan button stays for revealing the board while zoomed');
 assert.match(canvas, /draggable=\{!panMode&&!it\.locked\}/, 'text not draggable in pan mode');
 assert.match(canvas, /const node=panMode\?null:stage\.findOne/, 'transformer hidden in pan mode, attached to images as before (0.2.26 revert)');
 assert.match(canvas, /clipX=\{0\} clipY=\{0\} clipWidth=\{900\} clipHeight=\{canvasHeight\}/, 'items clipped to board frame');
@@ -630,6 +631,55 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,canvasHeight,select
     'export gold frame above photo, matching editor');
   assert.doesNotMatch(app, /xMidYMid slice|coverBg[^}]*fill/,
     'no automatic cover crop / background fill returns');
+}
+
+
+// --- 0.2.29 element-move after zooming the editor frame ---
+// Hilal: «اجعلى تحريك العنصر متاح بعد تكبير إطار المحرر». At 175%/250%
+// in both orientations, touch-dragging the photo in element-move mode
+// moves it precisely (screen px / display scale), stops at frame
+// edges, and the placed geometry is what zoom-out keeps.
+for (const boardH of [300, 2700]) {
+  const fit = fitCanvas(342, 456, boardH);
+  for (const zoom of [1.75, 2.5]) {
+    const displayScale = fit.scale * zoom;
+    const item = boardH === 300 ? { x: 300, y: 60, width: 200, height: 180 } : { x: 300, y: 900, width: 200, height: 600 };
+    // 40 screen px right/down at this zoom = 40/displayScale logical.
+    const moved = touchDragPosition({ x: 100, y: 100 }, { x: 110, y: 110 }, item, item.width, item.height, boardH, displayScale, PHOTO_INSET);
+    assert.ok(Math.abs(moved.x - (item.x + 10 / displayScale)) < 1e-6 && Math.abs(moved.y - (item.y + 10 / displayScale)) < 1e-6,
+      `board ${boardH} zoom ${zoom}: element moves precisely with finger while zoomed`);
+    for (const [dx, dy] of [[9999, 0], [-9999, 0], [0, 9999], [0, -9999]]) {
+      const b = touchDragPosition({ x: 0, y: 0 }, { x: dx, y: dy }, item, item.width, item.height, boardH, displayScale, PHOTO_INSET);
+      assert.ok(b.x >= PHOTO_INSET && b.y >= PHOTO_INSET && b.x + item.width <= 900 - PHOTO_INSET + 1e-9 && b.y + item.height <= boardH - PHOTO_INSET + 1e-9,
+        `board ${boardH} zoom ${zoom}: element never exits frame on strong drag ${dx},${dy}`);
+    }
+    // Zoom-out keeps the placed geometry exactly.
+    const placed = { type: 'image', ...item, x: moved.x, y: moved.y };
+    assert.deepEqual(clampImageItem(placed, boardH), placed, `board ${boardH} zoom ${zoom}: zoom-out keeps element where placed`);
+  }
+}
+
+
+// --- 0.2.29 rotation only from the long top handle ---
+// Hilal: «ايضا عند التحريك تدور الصوره بشده اجعلي الدوران حسب تحريك
+// المقابض فقط». Body drag locks the angle number-for-number at 100%
+// and zoomed; a rotater step passes through boundTransformBox exactly
+// as dragged (no axis-aligned refit spinning it), and a resize step
+// preserves the existing angle.
+{
+  assert.match(canvas, /e\.cancelBubble=true;/, 'body touch never reaches transformer');
+  assert.match(canvas, /node\.rotation\(origRotation\);/, 'body drag locks angle every step');
+  for (const zoom of [1, 1.75, 2.5]) {
+    const scale = fitCanvas(342, 456, 300).scale * zoom;
+    const oldBox = { x: 300 * scale, y: 60 * scale, width: 200 * scale, height: 180 * scale, rotation: 15 };
+    const rotated = boundTransformBox(oldBox, { ...oldBox, rotation: 15 + 30 }, scale, 300, 200 / 180);
+    assert.equal(rotated.rotation, 45, `zoom ${zoom}: rotater drag rotates by exactly its drag`);
+    assert.deepEqual({ x: rotated.x, y: rotated.y, width: rotated.width, height: rotated.height },
+      { x: oldBox.x, y: oldBox.y, width: oldBox.width, height: oldBox.height },
+      `zoom ${zoom}: rotater step box untouched, no spin fight`);
+    const resized = boundTransformBox(oldBox, { ...oldBox, width: 260 * scale }, scale, 300, 200 / 180);
+    assert.equal(resized.rotation, 15, `zoom ${zoom}: resize handle keeps angle exactly`);
+  }
 }
 
 console.log('canvas grab-pan direction tests passed');

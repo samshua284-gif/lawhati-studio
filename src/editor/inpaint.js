@@ -413,9 +413,12 @@ function* textureSteps(source, output, repair, width, height, bbox, amp = 0.65, 
 // rectangle. What matched was gentle deterministic grain at a fraction of
 // the neighbouring ground's own residual sigma (robust MAD of the side
 // strips), value-noise at 2px plus a fine component, edge-faded.
-function* grainSteps(source, output, repair, width, height, bbox, mult = 0.55) {
+function* grainSteps(source, output, repair, width, height, bbox, mult = 0.55, normalize = false) {
   const { minX, minY, maxX, maxY } = bbox;
   const bw = maxX - minX + 1, bh = maxY - minY + 1;
+  // Normalized grain is for blemish-size fills; a long thin stroke's huge
+  // bounding box must not rescan side strips (async gap measured 163ms).
+  if (normalize && bw * bh > 250000) return;
   const lumAt = (x, y) => { const k = (y * width + x) * 4; return 0.299 * source[k] + 0.587 * source[k + 1] + 0.114 * source[k + 2]; };
   const resid = [];
   const stripW = Math.max(8, bw);
@@ -440,7 +443,13 @@ function* grainSteps(source, output, repair, width, height, bbox, mult = 0.55) {
     h = Math.imul(h ^ (h >> 13), 1274126177);
     return (((h ^ (h >> 16)) >>> 0) / 4294967295) * 2 - 1;
   };
-  const cell = 2, fadeR = Math.max(6, bw / 4);
+  const cell = 2, fadeR = normalize ? 3 : Math.max(6, bw / 4);
+  // Normalized mode (0.2.29 strong-detail skin): the raw hash field over a
+  // small round mask has a biased mean and far less std than the textured
+  // surroundings, so collect it first, zero its mean and scale its std to
+  // sigma*mult — texture matched, brightness untouched.
+  const field = normalize ? new Float32Array(bw * bh) : null;
+  let fSum = 0, fSq = 0, fN = 0;
   for (let y = minY; y <= maxY; y++) {
     for (let x = minX; x <= maxX; x++) {
       const i = y * width + x;
@@ -453,11 +462,28 @@ function* grainSteps(source, output, repair, width, height, bbox, mult = 0.55) {
       const fine = hash(x * 3 + 101, y * 3 + 57);
       const edgeDist = Math.min(x - minX, maxX - x, y - minY, maxY - y);
       const fade = Math.min(1, Math.max(0, edgeDist) / fadeR);
-      const add = (coarse * 1.15 + fine * 0.45) * sigma * mult * fade;
+      const raw = (normalize ? coarse * 0.35 + fine * 0.85 : coarse * 1.15 + fine * 0.45) * fade;
+      if (field) { field[(y - minY) * bw + (x - minX)] = raw; fSum += raw; fSq += raw * raw; fN++; continue; }
+      const add = raw * sigma * mult;
       const k = i * 4;
       for (let c = 0; c < 3; c++) output[k + c] = Math.max(0, Math.min(255, output[k + c] + add));
     }
     if ((y & 15) === 15) yield 0.985;
+  }
+  if (field && fN) {
+    const mean = fSum / fN;
+    const std = Math.sqrt(Math.max(1e-9, fSq / fN - mean * mean));
+    const scale = sigma * mult / std;
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        const i = y * width + x;
+        if (!repair[i]) continue;
+        const add = (field[(y - minY) * bw + (x - minX)] - mean) * scale;
+        const k = i * 4;
+        for (let c = 0; c < 3; c++) output[k + c] = Math.max(0, Math.min(255, output[k + c] + add));
+      }
+      if ((y & 15) === 15) yield 0.99;
+    }
   }
 }
 
@@ -757,6 +783,20 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
       }
     }
     if ((y & 31) === 31) yield 0.92 + 0.08 * (y / Math.max(1, maxY - minY));
+  }
+  if (!structured) {
+    // Strong-detail enhancement (0.2.29, Hilal: «عند ازالة العيب في تحسين
+    // تفاصيل أقوى يترك بقعه بيضاء في مكان الازاله ، واقعي متوازن ناجح»):
+    // the strong look keeps full model texture + tone/sharpen, so the smooth
+    // harmonic fill stands as a pale smooth patch in textured skin
+    // (measured: fill std 1.2 vs ring 26.4, +3.1 brighter; natural blend
+    // ring std 5.1, no visible patch). Match the fill to its surroundings
+    // with grain at the neighbours' own
+    // residual sigma (grainSteps self-limits: smooth surroundings sigma<1
+    // add nothing, so the natural look and smooth faces are untouched).
+    // Row tonal correction was measured and rejected here: it darkened the
+    // fill by 13.6 on textured skin (row medians chase the texture).
+    yield* grainSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, opts.grain ?? 1.2, true);
   }
   if (structured) {
     // 0.2.10 final tuning, compared visually on Hilal's photo enlarged:

@@ -114,6 +114,13 @@ export function dragBoundPosition(pos, scale, width, height, canvasHeight) {
 }
 
 export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect) {
+  // 0.2.29, Hilal: «ايضا عند التحريك تدور الصوره بشده اجعلي الدوران
+  // حسب تحريك المقابض فقط» — rotation only from the long top handle,
+  // by exactly how much he drags it. This bound used to refit the box
+  // axis-aligned while ignoring rotation, so every transform step
+  // fought Konva's rotated box and the photo spun hard. A step that
+  // changes rotation is the rotater: pass it through untouched.
+  if (oldBox && Math.abs((newBox.rotation || 0) - (oldBox.rotation || 0)) > 1e-9) return newBox;
   const s = Number(scale) > 0 ? Number(scale) : 1;
   let x = newBox.x / s, y = newBox.y / s;
   let width = Math.abs(newBox.width) / s, height = Math.abs(newBox.height) / s;
@@ -330,4 +337,10 @@ export function clampImageItem(item, canvasHeight) {
   return f.x === item.x && f.y === item.y && f.width === item.width && f.height === item.height
     ? item
     : { ...item, x: f.x, y: f.y, width: f.width, height: f.height };
+}
+export function rotateAnchorOffset(itemY,scale,canvasHeight){
+ const topPx=Math.max(0,itemY)*scale;
+ const cap=canvasHeight<=300?30:50;
+ if(topPx<=26) return Math.max(10,topPx-6);
+ return Math.max(16,Math.min(cap,topPx-10));
 }
