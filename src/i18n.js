@@ -179,7 +179,7 @@ export const STRINGS={
  "تحديد مربع": "Box Selection",
  "إزالة عنصر": "Remove Element",
  "إزالة العنصر المحدد": "Remove Selected Element",
- "وضع إزالة عنصر: اسحب مربعًا حول العنصر المراد إزالته كاملًا، وأدره من المقبض الدائري فوقه إن كان العنصر مائلًا، ثم اضغط «إزالة العنصر المحدد» فيُزال ويُملأ مكانه من الخلفية المحيطة، أو اضغط «اختر بقعة نظيفة للنسخ» لقصّ بقعة نظيفة من الخلفية ولصقها مكانه، وفي الشعار الشفاف يصير مكانه شفافًا.": "Remove element mode: drag a box around the whole element you want to remove, rotate it by the round handle above it if the element is tilted, then tap «Remove Selected Element» and it is removed and its place filled from the surrounding background, or tap «Choose a Clean Patch to Copy» to cut a clean patch of background and paste it in its place; in a transparent logo its place becomes transparent.",
+ "وضع إزالة عنصر: اسحب مربعًا حول العنصر المراد إزالته كاملًا مع ظله، وأدره من المقبض الدائري فوقه إن كان العنصر مائلًا، ثم اضغط «إزالة العنصر المحدد» فيُزال ويُملأ مكانه من الخلفية المحيطة، أو اضغط «اختر بقعة نظيفة للنسخ» لقصّ بقعة نظيفة من الخلفية ولصقها مكانه، وفي الشعار الشفاف يصير مكانه شفافًا.": "Remove element mode: drag a box around the whole element you want to remove, including its shadow, rotate it by the round handle above it if the element is tilted, then tap «Remove Selected Element» and it is removed and its place filled from the surrounding background, or tap «Choose a Clean Patch to Copy» to cut a clean patch of background and paste it in its place; in a transparent logo its place becomes transparent.",
  "اختر بقعة نظيفة للنسخ": "Choose a Clean Patch to Copy",
  "لصق البقعة مكان العنصر": "Paste Patch Over Element",
  "إلغاء اختيار البقعة": "Cancel Patch Selection",

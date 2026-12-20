@@ -148,5 +148,139 @@ check('outside unchanged', outsideDiff === 0, `differing channel values outside 
     'buttons + clone handlers + edited flag (approve/restore) present');
 }
 
+
+// 0.2.74 field failure (Hilal, 2026-12-21): clone paste showed a
+// bright white tilted rectangle — clean patch from lower, brighter
+// wall (light gradient), hard edges, shadow remnant left/bottom.
+// Reproduce: cream wall brighter below, ceiling frame, tilted white
+// element upper-right, shadow outside the box on left/bottom only,
+// source patch from the brighter lower wall. Harmonised paste must
+// match surroundings (mean diff + clean-side border jump near wall
+// texture level), keep texture, and leave outside byte-identical.
+{
+  const GW = 900, GH = 1100;
+  let gseed = 7;
+  const grand = () => { gseed = (gseed * 1103515245 + 12345) & 0x7fffffff; return gseed / 0x7fffffff; };
+  const gtruth = new Uint8ClampedArray(GW * GH * 4);
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    const p = (y * GW + x) * 4, lineY = 210 - x * 0.07;
+    const mottle = Math.sin(x * 0.021 + Math.sin(y * 0.017) * 2) * 9
+      + Math.sin((x + y) * 0.008) * 7 + (grand() - 0.5) * 8;
+    let r, g, b;
+    if (y < lineY - 16) { r = 90; g = 140; b = 185; }
+    else if (y < lineY) { r = 150; g = 100; b = 58; }
+    else { const t = (y - lineY) / (GH - lineY); r = 196 + 52 * t + mottle; g = 182 + 54 * t + mottle; b = 152 + 58 * t + mottle; }
+    gtruth[p] = r; gtruth[p + 1] = g; gtruth[p + 2] = b; gtruth[p + 3] = 255;
+  }
+  const gscene = new Uint8ClampedArray(gtruth);
+  const gdest = { x: 430, y: 250, w: 360, h: 200, angle: -8 };
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    const l = toBoxLocal(gdest, { x: x + 0.5, y: y + 0.5 }), p = (y * GW + x) * 4;
+    const shadow = ((l.x >= -26 && l.x < 0) || (l.y >= gdest.h && l.y < gdest.h + 30))
+      && l.x >= -26 && l.x < gdest.w + 10 && l.y >= -8 && l.y < gdest.h + 30;
+    if (shadow) for (let ch = 0; ch < 3; ch++) gscene[p + ch] *= 0.78;
+    if (l.x >= 0 && l.x < gdest.w && l.y >= 0 && l.y < gdest.h) {
+      gscene[p] = 235; gscene[p + 1] = 238; gscene[p + 2] = 240;
+    }
+  }
+  const gsource = { x: 430, y: 640, w: 360, h: 200, angle: -8 }; // brighter lower wall
+  const sampleAt = (data, lx, ly) => {
+    const pt = fromBoxLocal(gdest, { x: lx, y: ly });
+    const p = (Math.round(pt.y) * GW + Math.round(pt.x)) * 4;
+    return [data[p], data[p + 1], data[p + 2]];
+  };
+  const metrics = data => {
+    let sum = 0, n = 0, hf = 0, hfn = 0;
+    const meanIn = [0, 0, 0];
+    for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+      const l = toBoxLocal(gdest, { x: x + 0.5, y: y + 0.5 }), p = (y * GW + x) * 4;
+      if (l.x < 25 || l.x >= gdest.w - 25 || l.y < 25 || l.y >= gdest.h - 25) continue;
+      for (let ch = 0; ch < 3; ch++) {
+        const d = data[p + ch] - gtruth[p + ch]; sum += d * d; n++; meanIn[ch] += data[p + ch];
+      }
+      hf += Math.abs(data[p] - data[p + 4]); hfn++;
+    }
+    const innerN = n / 3;
+    // Surrounding wall mean from clean top/right ring (no shadow).
+    const ringMean = [0, 0, 0]; let rn = 0;
+    for (let lx = 0; lx <= gdest.w; lx += 6) { const v = sampleAt(gscene, lx, -14); v.forEach((c, i) => ringMean[i] += c); rn++; }
+    for (let ly = 0; ly <= gdest.h; ly += 6) { const v = sampleAt(gscene, gdest.w + 14, ly); v.forEach((c, i) => ringMean[i] += c); rn++; }
+    // Border jump across clean top/right sides only (left/bottom face
+    // the shadow remnant outside the box, which no inside paste can
+    // erase — guidance now tells the user to box the shadow too).
+    const jumps = [];
+    for (let t = 0.1; t < 0.95; t += 0.05) {
+      for (const [a, b] of [[[gdest.w * t, -6], [gdest.w * t, 6]],
+                            [[gdest.w + 6, gdest.h * t], [gdest.w - 6, gdest.h * t]]]) {
+        const va = sampleAt(data, a[0], a[1]), vb = sampleAt(data, b[0], b[1]);
+        jumps.push(Math.max(...[0, 1, 2].map(ch => Math.abs(va[ch] - vb[ch]))));
+      }
+    }
+    jumps.sort((a, b) => a - b);
+    return {
+      rmse: Math.sqrt(sum / n),
+      meanDiff: meanIn.map((v, ch) => v / innerN - ringMean[ch] / rn),
+      borderMedian: jumps[Math.floor(jumps.length / 2)],
+      borderP90: jumps[Math.floor(jumps.length * 0.9)],
+      hf: hf / hfn,
+    };
+  };
+  const before = await clonePatchAsync({ data: gscene, width: GW, height: GH },
+    gdest, gsource, GW, GH, { harmonize: false, feather: 12 }); // 0.2.73 behaviour
+  const after = await clonePatchAsync({ data: gscene, width: GW, height: GH },
+    gdest, gsource, GW, GH, {});
+  const mb = metrics(before.data), ma = metrics(after.data), mt = metrics(gtruth);
+  console.log(`gradient wall before: RMSE=${mb.rmse.toFixed(2)} meanDiff=${mb.meanDiff.map(v => v.toFixed(1))} borderMedian=${mb.borderMedian} borderP90=${mb.borderP90} hf=${mb.hf.toFixed(2)}`);
+  console.log(`gradient wall after:  RMSE=${ma.rmse.toFixed(2)} meanDiff=${ma.meanDiff.map(v => v.toFixed(1))} borderMedian=${ma.borderMedian} borderP90=${ma.borderP90} hf=${ma.hf.toFixed(2)} (truth hf=${mt.hf.toFixed(2)})`);
+  check('harmonised mean matches surroundings',
+    Math.max(...ma.meanDiff.map(Math.abs)) < 6 && Math.max(...mb.meanDiff.map(Math.abs)) > 8,
+    `mean diff before=${mb.meanDiff.map(v => v.toFixed(1))} after=${ma.meanDiff.map(v => v.toFixed(1))}`);
+  check('harmonised border jump near texture level',
+    ma.borderMedian <= 10 && ma.borderMedian < mb.borderMedian * 0.6,
+    `clean-side border jump median before=${mb.borderMedian} after=${ma.borderMedian} p90 after=${ma.borderP90}`);
+  check('harmonised RMSE vs truth', ma.rmse < 8 && ma.rmse < mb.rmse * 0.6,
+    `RMSE before=${mb.rmse.toFixed(2)} after=${ma.rmse.toFixed(2)}`);
+  check('texture preserved', ma.hf > mt.hf * 0.8,
+    `high-frequency energy after=${ma.hf.toFixed(2)} truth=${mt.hf.toFixed(2)}`);
+  let gOutside = 0;
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    const l = toBoxLocal(gdest, { x: x + 0.5, y: y + 0.5 });
+    if (l.x >= 0 && l.x < gdest.w && l.y >= 0 && l.y < gdest.h) continue;
+    const p = (y * GW + x) * 4;
+    for (let ch = 0; ch < 4; ch++) if (after.data[p + ch] !== gscene[p + ch]) gOutside++;
+  }
+  check('harmonised outside unchanged', gOutside === 0, `differing values outside=${gOutside}`);
+
+  // Same-brightness patch on a uniform wall: correction ~0.
+  const UW = 700, UH = 500;
+  const uscene = new Uint8ClampedArray(UW * UH * 4);
+  for (let y = 0; y < UH; y++) for (let x = 0; x < UW; x++) {
+    const p = (y * UW + x) * 4;
+    const mottle = Math.sin(x * 0.05) * 5 + Math.sin(y * 0.04) * 5;
+    uscene[p] = 212 + mottle; uscene[p + 1] = 198 + mottle;
+    uscene[p + 2] = 170 + mottle; uscene[p + 3] = 255;
+  }
+  const udest = { x: 380, y: 120, w: 240, h: 150, angle: -6 };
+  for (let y = 0; y < UH; y++) for (let x = 0; x < UW; x++) {
+    const l = toBoxLocal(udest, { x: x + 0.5, y: y + 0.5 }), p = (y * UW + x) * 4;
+    if (l.x >= 0 && l.x < udest.w && l.y >= 0 && l.y < udest.h) {
+      uscene[p] = 60; uscene[p + 1] = 66; uscene[p + 2] = 80;
+    }
+  }
+  const usource = { x: 60, y: 120, w: 240, h: 150, angle: -6 };
+  const same = await clonePatchAsync({ data: uscene, width: UW, height: UH },
+    udest, usource, UW, UH, {});
+  const sameLegacy = await clonePatchAsync({ data: uscene, width: UW, height: UH },
+    udest, usource, UW, UH, { harmonize: false, feather: 9 });
+  let dist = 0, dn = 0;
+  for (let y = 0; y < UH; y++) for (let x = 0; x < UW; x++) {
+    const l = toBoxLocal(udest, { x: x + 0.5, y: y + 0.5 }), p = (y * UW + x) * 4;
+    if (l.x < 20 || l.x >= udest.w - 20 || l.y < 20 || l.y >= udest.h - 20) continue;
+    for (let ch = 0; ch < 3; ch++) { const d = same.data[p + ch] - sameLegacy.data[p + ch]; dist += d * d; dn++; }
+  }
+  check('same-brightness patch undistorted', Math.sqrt(dist / dn) < 3,
+    `harmonised vs legacy RMSE on uniform wall=${Math.sqrt(dist / dn).toFixed(2)}`);
+}
+
 console.log(failed ? `\n${failed} FAILURES` : '\nALL PASS');
 process.exit(failed ? 1 : 0);
