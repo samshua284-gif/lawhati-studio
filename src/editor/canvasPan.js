@@ -107,20 +107,165 @@ export function clampImageWithinFrame(x, y, width, height, frameWidth, frameHeig
 // - boundBoxFunc receives the transformer's new box in absolute pixels;
 //   clamp its position the same way so resizing cannot push the image
 //   out or leave a white gap.
+// 0.2.31, Hilal's video: «جدتي بقت مشكلة توسيع الصوره افقيا
+// وعموديا» — on the horizontal board his portrait photo already
+// fills the frame height, so the 0.2.28 inside-only clamp left it
+// nowhere to expand in width; on the vertical board expansion
+// stopped at the frame width. His settled rule across every
+// report: dragging a handle expands the photo at its own aspect,
+// no stretch, until it FILLS the frame horizontally and
+// vertically; whatever passes the frame edges is clipped there
+// visually and never shows outside (not as in 0.2.27, where the
+// whole expanded photo drew outside); the handles stay visible
+// and grabbable at the edges of the VISIBLE part; sliding the
+// photo chooses which part shows and stops with no gap; shrinking
+// by the handle brings it wholly back inside. So the stored
+// geometry is the photo's real rect, which may pass the frame,
+// and everything drawn/exported is its visible intersection with
+// the frame rect below, cropped from the same fractions.
+export function photoFrameRect(canvasHeight, inset = PHOTO_INSET) {
+  const i = Math.max(0, Number(inset) || 0);
+  return { x: i, y: i, width: 900 - 2 * i, height: canvasHeight - 2 * i };
+}
+
+// Position clamp with no gap: a photo smaller than the frame on
+// an axis stays wholly inside it; a photo larger than the frame
+// on an axis may slide only while it still covers that axis
+// edge to edge, so sliding chooses the visible part and can
+// never leave a blank strip inside the frame.
+export function clampCoverPosition(x, y, width, height, canvasHeight, inset = PHOTO_INSET) {
+  const f = photoFrameRect(canvasHeight, inset);
+  const axis = (pos, size, start, frameSize) => {
+    const lo = Math.min(start, start + frameSize - size);
+    const hi = Math.max(start, start + frameSize - size);
+    return Math.max(lo, Math.min(hi, Number(pos) || 0));
+  };
+  return {
+    x: axis(x, width, f.x, f.width),
+    y: axis(y, height, f.y, f.height),
+  };
+}
+
+// Expansion cap: the photo may grow until it fills the frame on
+// BOTH axes (cover) and no further — one axis flush with the
+// frame, the other clipped. Growing past cover would only crop
+// more of the photo away (the 0.2.18 failure he rejected).
+export function expansionCapRatio(width, height, canvasHeight, inset = PHOTO_INSET) {
+  const f = photoFrameRect(canvasHeight, inset);
+  return Math.max(f.width / Math.max(1, width), f.height / Math.max(1, height));
+}
+
+export function capExpansionSize(width, height, canvasHeight, inset = PHOTO_INSET) {
+  const k = Math.min(1, expansionCapRatio(width, height, canvasHeight, inset));
+  return { width: width * k, height: height * k };
+}
+
+// The visible part of a real photo rect: its intersection with
+// the frame rect, plus the crop fractions of the real rect that
+// intersection represents (fx0..fx1, fy0..fy1 in 0..1).
+export function visibleImageRect(geom, canvasHeight, inset = PHOTO_INSET) {
+  const f = photoFrameRect(canvasHeight, inset);
+  const x = Math.max(geom.x, f.x);
+  const y = Math.max(geom.y, f.y);
+  const right = Math.min(geom.x + geom.width, f.x + f.width);
+  const bottom = Math.min(geom.y + geom.height, f.y + f.height);
+  const width = Math.max(0, right - x);
+  const height = Math.max(0, bottom - y);
+  return {
+    x, y, width, height,
+    fx0: geom.width > 0 ? (x - geom.x) / geom.width : 0,
+    fy0: geom.height > 0 ? (y - geom.y) / geom.height : 0,
+    fx1: geom.width > 0 ? (right - geom.x) / geom.width : 1,
+    fy1: geom.height > 0 ? (bottom - geom.y) / geom.height : 1,
+  };
+}
+
+// One handle-drag step, from the geometry at drag start and the
+// box the finger is asking for (which may pass the frame edges —
+// Konva reports the anchor at the finger). The requested box is
+// the VISIBLE part's box, so its size ratio against the visible
+// part at drag start is the expansion ratio; the real rect scales
+// by it at its exact aspect, anchored on the opposite visible
+// edge, or on the visible centre on an axis where that edge is
+// already cropped/flush (expanding a height-filling portrait
+// sideways crops top and bottom symmetrically, and shrinking a
+// frame-filling photo returns it toward the centre, wholly
+// inside). The result is cover-clamped, so no step ever leaves
+// a gap, and capped at cover, so it fills and stops.
+export function expandImageGeometry(start, requested, canvasHeight, inset = PHOTO_INSET) {
+  const f = photoFrameRect(canvasHeight, inset);
+  const v = visibleImageRect(start, canvasHeight, inset);
+  const rw = v.width > 0 ? Math.abs(requested.width) / v.width : 1;
+  const rh = v.height > 0 ? Math.abs(requested.height) / v.height : 1;
+  let ratio = Math.abs(rw - 1) >= Math.abs(rh - 1) ? rw : rh;
+  const cap = expansionCapRatio(start.width, start.height, canvasHeight, inset);
+  ratio = Math.max(0.02, Math.min(cap, ratio));
+  const width = start.width * ratio;
+  const height = start.height * ratio;
+  const eps = 0.5;
+  const leftMoved = Math.abs(requested.x - v.x) > eps;
+  const rightMoved = Math.abs(requested.x + requested.width - (v.x + v.width)) > eps;
+  const topMoved = Math.abs(requested.y - v.y) > eps;
+  const bottomMoved = Math.abs(requested.y + requested.height - (v.y + v.height)) > eps;
+  const croppedLeft = start.x < f.x - eps;
+  const croppedRight = start.x + start.width > f.x + f.width + eps;
+  const croppedTop = start.y < f.y - eps;
+  const croppedBottom = start.y + start.height > f.y + f.height + eps;
+  const flushX = start.width >= f.width - eps;
+  const flushY = start.height >= f.height - eps;
+  let anchorX = v.x + v.width / 2;
+  if (leftMoved && !rightMoved && !croppedRight && !flushX) anchorX = v.x + v.width;
+  else if (rightMoved && !leftMoved && !croppedLeft && !flushX) anchorX = v.x;
+  let anchorY = v.y + v.height / 2;
+  if (topMoved && !bottomMoved && !croppedBottom && !flushY) anchorY = v.y + v.height;
+  else if (bottomMoved && !topMoved && !croppedTop && !flushY) anchorY = v.y;
+  const pos = clampCoverPosition(
+    anchorX - (anchorX - start.x) * ratio,
+    anchorY - (anchorY - start.y) * ratio,
+    width, height, canvasHeight, inset);
+  const geom = { x: pos.x, y: pos.y, width, height };
+  return { geom, visible: visibleImageRect(geom, canvasHeight, inset), ratio };
+}
+
 export function dragBoundPosition(pos, scale, width, height, canvasHeight) {
   const s = Number(scale) > 0 ? Number(scale) : 1;
-  const p = clampImageWithinFrame(pos.x / s, pos.y / s, width, height, 900, canvasHeight, PHOTO_INSET);
+  const p = clampCoverPosition(pos.x / s, pos.y / s, width, height, canvasHeight, PHOTO_INSET);
   return { x: p.x * s, y: p.y * s };
 }
 
-export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect) {
+export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect, expandCtx) {
   // 0.2.29, Hilal: «ايضا عند التحريك تدور الصوره بشده اجعلي الدوران
   // حسب تحريك المقابض فقط» — rotation only from the long top handle,
   // by exactly how much he drags it. This bound used to refit the box
   // axis-aligned while ignoring rotation, so every transform step
   // fought Konva's rotated box and the photo spun hard. A step that
   // changes rotation is the rotater: pass it through untouched.
-  if (oldBox && Math.abs((newBox.rotation || 0) - (oldBox.rotation || 0)) > 1e-9) return newBox;
+  if (oldBox && Math.abs((newBox.rotation || 0) - (oldBox.rotation || 0)) > 1e-9) {
+    if (expandCtx?.onRotate) expandCtx.onRotate(newBox.rotation || 0);
+    return newBox;
+  }
+  const s0 = Number(scale) > 0 ? Number(scale) : 1;
+  // 0.2.31 expansion: the transformer rides a proxy box equal to
+  // the photo's VISIBLE part, so its handles stay at the visible
+  // edges inside the frame. Konva reports the dragged anchor at
+  // the finger, even past the frame edge, so the requested box
+  // encodes how far he is expanding; expandImageGeometry turns
+  // it into the real rect (clipped visually at the frame), the
+  // callback redraws the photo live, and the box returned here
+  // is the new visible part — handles never leave the frame.
+  if (expandCtx?.startGeom) {
+    const requested = {
+      x: newBox.x / s0, y: newBox.y / s0,
+      width: Math.abs(newBox.width) / s0, height: Math.abs(newBox.height) / s0,
+    };
+    const { geom, visible } = expandImageGeometry(expandCtx.startGeom, requested, canvasHeight, PHOTO_INSET);
+    if (expandCtx.onExpand) expandCtx.onExpand(geom, visible);
+    return {
+      ...newBox,
+      x: visible.x * s0, y: visible.y * s0,
+      width: visible.width * s0, height: visible.height * s0,
+    };
+  }
   const s = Number(scale) > 0 ? Number(scale) : 1;
   let x = newBox.x / s, y = newBox.y / s;
   let width = Math.abs(newBox.width) / s, height = Math.abs(newBox.height) / s;
@@ -230,19 +375,40 @@ export function trimWhiteMargins(data, width, height) {
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
-// Export viewBox for an image with a stored content trim: the
-// trimmed content box in source pixels, drawn with meet at the
-// item's own geometry — the whole photo at its natural aspect, no
-// background-colour rectangle, no slice crop. Null without a trim
-// or usable source size.
-export function imageExportViewBox(item) {
+// Export viewBox for an image: the content box (white-margin
+// trimmed when a trim is stored, else the whole source) cut to
+// the part visible inside the frame (0.2.31 expansion), in source
+// pixels, drawn at the visible rect — export/print show exactly
+// the part the editor shows, clipped at the frame edges, at the
+// photo's natural aspect with no stretch and no background-colour
+// rectangle. Null without a usable source size; the caller then
+// falls back to a plain image at the visible rect.
+export function imageExportViewBox(item, canvasHeight = 300) {
   const sw = Number(item?.sourceWidth) || 0;
   const sh = Number(item?.sourceHeight) || 0;
+  if (sw < 2 || sh < 2) return null;
   const t = item?.contentTrim || item?.coverTrim;
-  if (!t || sw < 2 || sh < 2) return null;
-  const region = { x: t.x * sw, y: t.y * sh, width: t.width * sw, height: t.height * sh };
+  const region = t
+    ? { x: t.x * sw, y: t.y * sh, width: t.width * sw, height: t.height * sh }
+    : { x: 0, y: 0, width: sw, height: sh };
   if (!(region.width > 1 && region.height > 1)) return null;
-  return `${region.x} ${region.y} ${region.width} ${region.height}`;
+  const geom = clampImageItem(item, canvasHeight);
+  const v = visibleImageRect(geom, canvasHeight, PHOTO_INSET);
+  const x = region.x + v.fx0 * region.width;
+  const y = region.y + v.fy0 * region.height;
+  const width = (v.fx1 - v.fx0) * region.width;
+  const height = (v.fy1 - v.fy0) * region.height;
+  if (!(width > 1 && height > 1)) return null;
+  return `${x} ${y} ${width} ${height}`;
+}
+
+// The rect an image occupies visibly inside the frame, for
+// export/print placement (the stored geometry may pass the frame
+// after expansion; only this part ever shows).
+export function imageVisibleRect(item, canvasHeight = 300) {
+  const geom = clampImageItem(item, canvasHeight);
+  const v = visibleImageRect(geom, canvasHeight, PHOTO_INSET);
+  return { x: v.x, y: v.y, width: v.width, height: v.height };
 }
 
 // Texts ALWAYS above images (Hilal: «لان الصوره تظهر امام الكتابه»
@@ -267,10 +433,13 @@ export function orderFrameFillBehind(items, canvasHeight) {
 // already accounts for the fitted stage scale and any CSS shrink.
 export function touchDragPosition(startClient, client, orig, width, height, canvasHeight, displayScale, inset = PHOTO_INSET) {
   const s = Number(displayScale) > 0 ? Number(displayScale) : 1;
-  return clampImageWithinFrame(
+  // 0.2.31: sliding an expanded photo chooses the visible part —
+  // cover clamp, so it stops with no gap on any axis it fills,
+  // and a smaller photo still stays wholly inside as before.
+  return clampCoverPosition(
     (Number(orig.x) || 0) + ((Number(client.x) || 0) - (Number(startClient.x) || 0)) / s,
     (Number(orig.y) || 0) + ((Number(client.y) || 0) - (Number(startClient.y) || 0)) / s,
-    width, height, 900, canvasHeight, inset);
+    width, height, canvasHeight, inset);
 }
 
 export function clampImageItem(item, canvasHeight) {
@@ -329,18 +498,29 @@ export function clampImageItem(item, canvasHeight) {
     if (item.coverBg) return { ...item, coverBg: undefined };
     return item;
   }
-  // 0.2.28: an ordinary placed image is fitted wholly inside the
-  // frame on every commit/save/reopen path, aspect kept. A design
-  // saved by 0.2.27 with the photo expanded out of the frame
-  // therefore comes back inside on open, edges at the frame.
-  const f = fitImageWithinFrame(item.x, item.y, item.width, item.height, 900, canvasHeight, PHOTO_INSET);
-  return f.x === item.x && f.y === item.y && f.width === item.width && f.height === item.height
+  // 0.2.31: an ordinary placed image keeps its real geometry on
+  // every commit/save/reopen path — expansion past the frame is
+  // the point, and only the visible part is ever drawn/exported.
+  // Size is capped at cover (fills both axes, no further crop)
+  // and position cover-clamped with no gap, aspect kept, so a
+  // design saved expanded reopens showing the same visible part,
+  // and a design saved by 0.2.27 expanded past cover comes back
+  // filling the frame instead of spilling outside it.
+  const size = capExpansionSize(Math.max(1, item.width || 1), Math.max(1, item.height || 1), canvasHeight, PHOTO_INSET);
+  const pos = clampCoverPosition(item.x, item.y, size.width, size.height, canvasHeight, PHOTO_INSET);
+  return pos.x === item.x && pos.y === item.y && size.width === item.width && size.height === item.height
     ? item
-    : { ...item, x: f.x, y: f.y, width: f.width, height: f.height };
+    : { ...item, x: pos.x, y: pos.y, width: size.width, height: size.height };
 }
 export function rotateAnchorOffset(itemY,scale,canvasHeight){
  const topPx=Math.max(0,itemY)*scale;
  const cap=canvasHeight<=300?30:50;
+ // 0.2.31: a photo filling the frame has its visible top at the
+ // frame edge, so a stem above it would draw off the board and
+ // the flip handle could not be grabbed. It sits just inside
+ // the top edge instead (negative offset), still on its stem;
+ // with room above, the shortened stem of 0.2.29 is unchanged.
+ if(topPx<16) return -16;
  if(topPx<=26) return Math.max(10,topPx-6);
  return Math.max(16,Math.min(cap,topPx-10));
 }

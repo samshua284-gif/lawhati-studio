@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { deleteSelectedItem } from '../src/editor/deleteItem.js';
-import { clampImageItem, orderFrameFillBehind } from '../src/editor/canvasPan.js';
+import { clampImageItem, orderFrameFillBehind, visibleImageRect } from '../src/editor/canvasPan.js';
 
 const root = new URL('..', import.meta.url).pathname;
 const app = readFileSync(`${root}src/App.jsx`, 'utf8');
@@ -62,13 +62,14 @@ assert.match(
   let design = clampImages([brand, sub, photo]);
   assert.deepEqual(design.map(x => x.id), ['img1', 'brand', 'sub'],
     'frame-filling photo goes behind shop-name/activity texts');
-  // 0.2.28: expansion is inside the editor frame only (Hilal:
-  // «التوسيع يخرج الصوره من الاطار من كل الاتجاهات») — a photo
-  // saved expanded out of the frame returns wholly inside.
-  assert.ok(design[0].x >= 16 && design[0].y >= 16
-    && design[0].x + design[0].width <= 884 + 1e-9
-    && design[0].y + design[0].height <= 284 + 1e-9,
-    'expanded photo returns wholly inside frame (0.2.28)');
+  // 0.2.31: expansion fills the frame clipped at its edges — a
+  // photo saved expanded past the frame shows only its visible
+  // part inside, never outside.
+  const vis = visibleImageRect(design[0], 300);
+  assert.ok(vis.x >= 16 && vis.y >= 16
+    && vis.x + vis.width <= 884 + 1e-9
+    && vis.y + vis.height <= 284 + 1e-9,
+    'expanded photo visible part inside frame (0.2.31)');
   // Select + edit «اسم المحل» (the App update() map), then the
   // activity text: photo and the other text survive every edit.
   const edit = (list, id, p) => clampImages(list.map(x => x.id === id ? { ...x, ...p } : x));

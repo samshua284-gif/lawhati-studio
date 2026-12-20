@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Stage, Layer, Rect, Text, Image as KImage, Transformer, Ellipse, RegularPolygon, Star, Line, Arrow } from 'react-konva';
 import { fitCanvas } from './canvasFit.js';
-import { dragCanvasScroll, clampImageWithinFrame, fitImageWithinFrame, touchDragPosition, boundTransformBox, clampImageItem, containRectInFrame, imageContentAspect, trimWhiteMargins, orderFrameFillBehind, rotateAnchorOffset, FRAME_INSET, PHOTO_INSET } from './canvasPan.js';
+import { dragCanvasScroll, clampImageWithinFrame, touchDragPosition, boundTransformBox, clampImageItem, containRectInFrame, imageContentAspect, trimWhiteMargins, orderFrameFillBehind, rotateAnchorOffset, visibleImageRect, FRAME_INSET, PHOTO_INSET } from './canvasPan.js';
 
 // Near-white margin bands baked into the photo's own edges (a photo
 // of a printed photo on white paper) are not part of the photo
@@ -57,9 +57,17 @@ function Picture({item,selected,onPick,onPatch,canvasHeight=300,scale=1,canDrag}
   // العمودي واليسار او اليمين للأفقي لايعمل») — draw it at its
   // stored position clamped to the slack, not re-centred. Only a
   // migrating cover design starts centred.
-  const pos=contained&&region?(()=>{const r=containRectInFrame(region.width,region.height,900,canvasHeight,PHOTO_INSET);const migrating=!!(item.coverFrame||item.coverTrim||item.coverBg);if(migrating)return r;const p=clampImageWithinFrame(fitted.x,fitted.y,r.width,r.height,900,canvasHeight,PHOTO_INSET);return{x:p.x,y:p.y,width:r.width,height:r.height};})()
+  const geom=contained&&region?(()=>{const r=containRectInFrame(region.width,region.height,900,canvasHeight,PHOTO_INSET);const migrating=!!(item.coverFrame||item.coverTrim||item.coverBg);if(migrating)return r;const p=clampImageWithinFrame(fitted.x,fitted.y,r.width,r.height,900,canvasHeight,PHOTO_INSET);return{x:p.x,y:p.y,width:r.width,height:r.height};})()
     :{x:fitted.x,y:fitted.y,width:fitted.width,height:fitted.height};
-  const crop=region?{cropX:region.x,cropY:region.y,cropWidth:region.width,cropHeight:region.height}:null;
+  // 0.2.31 expansion: geom is the photo's real rect and may pass
+  // the frame; only its visible intersection is drawn, cropped
+  // from the content region by the same fractions, so nothing
+  // ever shows outside the gold frame and the photo is never
+  // stretched. An ordinary photo without a stored trim crops
+  // from its whole source.
+  const pos=visibleImageRect(geom,canvasHeight,PHOTO_INSET);
+  const fullRegion=region||(image?{x:0,y:0,width:image.naturalWidth,height:image.naturalHeight}:null);
+  const crop=fullRegion?{cropX:fullRegion.x+pos.fx0*fullRegion.width,cropY:fullRegion.y+pos.fy0*fullRegion.height,cropWidth:(pos.fx1-pos.fx0)*fullRegion.width,cropHeight:(pos.fy1-pos.fy0)*fullRegion.height}:null;
   // Record the migration silently (no undo step): trimmed content
   // box as fractions of the source, contain geometry, cover flags
   // dropped — so export/print show exactly this, and reopening the
@@ -91,16 +99,22 @@ function Picture({item,selected,onPick,onPatch,canvasHeight=300,scale=1,canDrag}
     const node=e.target,stage=node.getStage();
     const t0=e.evt?.touches?.[0];
     const start={x:t0?t0.clientX:e.evt.clientX,y:t0?t0.clientY:e.evt.clientY};
-    const orig={x:pos.x,y:pos.y};const origRotation=item.rotation||0;
+    const orig={x:geom.x,y:geom.y};const origRotation=item.rotation||0;
     const rect=stage?.container()?.getBoundingClientRect();
     const displayScale=rect&&rect.width>0?rect.width/900:scale;
     let moved=false,last=orig;
     const point=ev=>{const t=ev.touches?.[0]||ev.changedTouches?.[0];return t?{x:t.clientX,y:t.clientY}:{x:ev.clientX,y:ev.clientY};};
     const move=ev=>{
       if(ev.cancelable)ev.preventDefault();
-      last=touchDragPosition(start,point(ev),orig,pos.width,pos.height,canvasHeight,displayScale,PHOTO_INSET);
+      // 0.2.31: sliding moves the real rect (cover-clamped, no
+      // gap) and redraws only the visible part, so an expanded
+      // photo chooses which part shows inside the frame.
+      last=touchDragPosition(start,point(ev),orig,geom.width,geom.height,canvasHeight,displayScale,PHOTO_INSET);
       if(Math.abs(last.x-orig.x)+Math.abs(last.y-orig.y)>0.5)moved=true;
-      node.x(last.x);node.y(last.y);node.rotation(origRotation);node.getLayer()?.batchDraw();
+      const v=visibleImageRect({x:last.x,y:last.y,width:geom.width,height:geom.height},canvasHeight,PHOTO_INSET);
+      node.x(v.x);node.y(v.y);node.width(v.width);node.height(v.height);
+      if(fullRegion){node.cropX(fullRegion.x+v.fx0*fullRegion.width);node.cropY(fullRegion.y+v.fy0*fullRegion.height);node.cropWidth((v.fx1-v.fx0)*fullRegion.width);node.cropHeight((v.fy1-v.fy0)*fullRegion.height);}
+      node.rotation(origRotation);node.getLayer()?.batchDraw();
     };
     const end=ev=>{
       window.removeEventListener('touchmove',move);window.removeEventListener('touchend',end);
@@ -113,18 +127,16 @@ function Picture({item,selected,onPick,onPatch,canvasHeight=300,scale=1,canDrag}
     window.addEventListener('mousemove',move);window.addEventListener('mouseup',end);
     if(e.evt?.cancelable)e.evt.preventDefault();
   };
-  const handlers={onClick:onPick,onTap:onPick,onTouchStart:startTouchDrag,onMouseDown:startTouchDrag,
-    // 0.2.28, Hilal on 0.2.27: «الان التوسيع يخرج الصوره من
-    // الاطار من كل الاتجاهات» — expansion inside the editor
-    // frame only. boundTransformBox already stops the box at
-    // the frame edges on every drag step; fitting here too keeps
-    // the committed geometry inside whatever path produced it.
-    onTransformEnd:e=>{const n=e.target,w=Math.max(20,Math.abs(n.width()*n.scaleX())),h=Math.max(20,Math.abs(n.height()*n.scaleY())),f=fitImageWithinFrame(n.x(),n.y(),w,h,900,canvasHeight,PHOTO_INSET);onPatch({x:f.x,y:f.y,width:f.width,height:f.height,rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}};
+  // Resizing/rotation run through the transformer's proxy box
+  // (visible part) in DesignCanvas below, so the handles stay at
+  // the visible edges while the real rect expands past the frame
+  // clipped (0.2.31). The photo node itself never transforms.
+  const handlers={onClick:onPick,onTap:onPick,onTouchStart:startTouchDrag,onMouseDown:startTouchDrag};
   if(!image)return null;
   return <KImage id={item.id} image={image} x={pos.x} y={pos.y} width={pos.width} height={pos.height} cropX={crop?crop.cropX:undefined} cropY={crop?crop.cropY:undefined} cropWidth={crop?crop.cropWidth:undefined} cropHeight={crop?crop.cropHeight:undefined} opacity={item.opacity??1} stroke={item.stroke||undefined} strokeWidth={item.strokeWidth||0} shadowColor={item.shadowColor||'#000000'} shadowBlur={item.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((item.shadowBlur||0)/2)} shadowEnabled={(item.shadowBlur||0)>0} rotation={item.rotation||0} locked={!!item.locked} draggable={false} {...handlers}/>;
 }
 export default function DesignCanvas({items,onCommit,selected,setSelected,background='#171411',canvasHeight=300}) {
- const stageRef=useRef(null),trRef=useRef(null),wrapRef=useRef(null),panRef=useRef(null),[frame,setFrame]=useState({w:900,h:520}),[zoom,setZoom]=useState(1),[mode,setMode]=useState('move');
+ const stageRef=useRef(null),trRef=useRef(null),wrapRef=useRef(null),panRef=useRef(null),expandRef=useRef(null),[frame,setFrame]=useState({w:900,h:520}),[zoom,setZoom]=useState(1),[mode,setMode]=useState('move');
  useEffect(()=>{window.__lawhatiStage=stageRef.current;return()=>{if(window.__lawhatiStage===stageRef.current)delete window.__lawhatiStage};},[]);
  // Measure the wrap's real width (0.2.22): guessing innerWidth-78
  // made the horizontal stage wider than its container, so in RTL
@@ -156,7 +168,11 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  // element exactly where he put it. Zoom itself only scales the
  // stage; stored geometry changes only by his element drag.
  const panMode=zoom>1&&mode==='pan';
- useEffect(()=>{const stage=stageRef.current;if(!stage||!trRef.current)return;const node=panMode?null:stage.findOne('#'+selected);trRef.current.nodes(node&&!node.attrs.locked?[node]:[]);trRef.current.getLayer()?.batchDraw();},[selected,items,panMode]);
+ // 0.2.31: for a photo the transformer rides an invisible proxy
+ // box equal to the photo's VISIBLE part inside the frame, with
+ // the same Konva anchors as before (0.2.26) at the visible
+ // edges; expanding scales the real rect past the frame clipped.
+ useEffect(()=>{const stage=stageRef.current;if(!stage||!trRef.current)return;const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne('#'+selected+(sel?.type==='image'?'-proxy':''));trRef.current.nodes(node&&!node.attrs.locked?[node]:[]);trRef.current.getLayer()?.batchDraw();},[selected,items,panMode]);
  // Fit the whole board inside the preview frame in both directions
  // (0.2.11): a vertical board used to scale to screen width and stretch
  // far beyond the screen. Zoom enlarges from that fitted size.
@@ -176,10 +192,50 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  const endPan=()=>{const pan=panRef.current;panRef.current=null;if(pan&&!pan.moved&&pan.onStage)setSelected(null);};
  const selectedItem=items.find(it=>it.id===selected);
  const selectedAspect=selectedItem?.type==='image'?(()=>{const a=imageContentAspect(selectedItem);return a?a.width/a.height:(selectedItem.height?selectedItem.width/selectedItem.height:undefined);})():undefined;
+ const selectedGeom=selectedItem?.type==='image'?clampImageItem(selectedItem,canvasHeight):null;
+ const selectedVisible=selectedGeom?visibleImageRect(selectedGeom,canvasHeight,PHOTO_INSET):null;
  // 0.2.28: the long top (rotate/flip) handle stays inside the
  // frame too — its stem shortens only when the photo's top edge
  // is near the frame top, otherwise it keeps its long stem.
- const rotateOffset=selectedItem?.type==='image'?rotateAnchorOffset(clampImageItem(selectedItem,canvasHeight).y,scale,canvasHeight):50;
+ // 0.2.31: measured from the VISIBLE top edge, so an expanded
+ // photo filling the frame keeps the handle inside it.
+ const rotateOffset=selectedVisible?rotateAnchorOffset(selectedVisible.y,scale,canvasHeight):50;
+ const proxyHandlers={
+  onTransformStart:()=>{
+   if(!selectedGeom)return;
+   const node=stageRef.current?.findOne('#'+selectedItem.id);
+   const v=visibleImageRect(selectedGeom,canvasHeight,PHOTO_INSET);
+   let region=null;
+   if(node&&node.cropWidth()>0&&node.cropHeight()>0&&(v.fx1-v.fx0)>0&&(v.fy1-v.fy0)>0){
+    const rw=node.cropWidth()/(v.fx1-v.fx0),rh=node.cropHeight()/(v.fy1-v.fy0);
+    region={x:node.cropX()-v.fx0*rw,y:node.cropY()-v.fy0*rh,width:rw,height:rh};
+   }
+   expandRef.current={id:selectedItem.id,startGeom:{x:selectedGeom.x,y:selectedGeom.y,width:selectedGeom.width,height:selectedGeom.height},region,pending:null,rotation:selectedItem.rotation||0};
+  },
+  onTransformEnd:e=>{
+   const ctx=expandRef.current;expandRef.current=null;
+   e.target.scaleX(1);e.target.scaleY(1);
+   if(!ctx)return;
+   const g=ctx.pending||ctx.startGeom;
+   patch(ctx.id,{x:g.x,y:g.y,width:g.width,height:g.height,rotation:ctx.rotation});
+  },
+ };
+ const expandCtx=selectedItem?.type==='image'?{
+  get startGeom(){return expandRef.current?.startGeom||(selectedGeom?{x:selectedGeom.x,y:selectedGeom.y,width:selectedGeom.width,height:selectedGeom.height}:null);},
+  onExpand:(geom,visible)=>{
+   const ctx=expandRef.current;if(ctx)ctx.pending=geom;
+   const node=stageRef.current?.findOne('#'+selectedItem.id);if(!node)return;
+   node.x(visible.x);node.y(visible.y);node.width(visible.width);node.height(visible.height);
+   const region=ctx?.region;
+   if(region){node.cropX(region.x+visible.fx0*region.width);node.cropY(region.y+visible.fy0*region.height);node.cropWidth((visible.fx1-visible.fx0)*region.width);node.cropHeight((visible.fy1-visible.fy0)*region.height);}
+   node.getLayer()?.batchDraw();
+  },
+  onRotate:rotation=>{
+   const ctx=expandRef.current;if(ctx)ctx.rotation=rotation;
+   const node=stageRef.current?.findOne('#'+selectedItem.id);
+   if(node){node.rotation(rotation);node.getLayer()?.batchDraw();}
+  },
+ }:undefined;
  // touchAction:'none' at every zoom: with 'auto' the browser's
  // native scroll steals the touch drag on the photo itself
  // (vertical pull = page scroll, horizontal pull = wrap scroll),
@@ -207,6 +263,7 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  {orderFrameFillBehind(items,canvasHeight).filter(it=>!it.hidden).map(it=>it.type==='image'?<Picture key={it.id} item={it} selected={selected===it.id} canvasHeight={canvasHeight} scale={scale} canDrag={!panMode} onPick={()=>setSelected(it.id)} onPatch={(p,opts)=>patch(it.id,p,opts)}/>:it.type==='shape'?<VectorShape key={it.id} item={it} canvasHeight={canvasHeight} canDrag={!panMode} onPick={()=>setSelected(it.id)} onPatch={p=>patch(it.id,p)}/>:<Text key={it.id} id={it.id} x={it.x} y={it.y} width={it.width} text={it.text} fontSize={it.fontSize} fontFamily={it.fontFamily||'Tahoma'} fontStyle={it.bold?'bold':'normal'} lineHeight={it.lineHeight||1.2} letterSpacing={it.letterSpacing||0} fill={it.fill} opacity={it.opacity??1} stroke={it.stroke||undefined} strokeWidth={it.strokeWidth||0} shadowColor={it.shadowColor||'#000000'} shadowBlur={it.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((it.shadowBlur||0)/2)} shadowEnabled={(it.shadowBlur||0)>0} rotation={it.rotation||0} locked={!!it.locked} align={it.align||'center'} draggable={!panMode&&!it.locked} dragBoundFunc={pos=>({x:Math.max(0,Math.min(900-(it.width||0),pos.x)),y:Math.max(0,Math.min(canvasHeight-(it.fontSize||0),pos.y))})} onClick={()=>setSelected(it.id)} onTap={()=>setSelected(it.id)} onDragEnd={e=>patch(it.id,{x:e.target.x(),y:e.target.y()})} onTransformEnd={e=>{const n=e.target;patch(it.id,{x:n.x(),y:n.y(),width:Math.max(50,n.width()*n.scaleX()),fontSize:Math.max(12,n.fontSize()*n.scaleY()),rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}}/>)}
  </Layer>
  <Layer clipX={0} clipY={0} clipWidth={900} clipHeight={canvasHeight}><Rect x={FRAME_INSET} y={FRAME_INSET} width={900-2*FRAME_INSET} height={canvasHeight-2*FRAME_INSET} stroke="#e9b94f" strokeWidth={5} cornerRadius={15} listening={false}/>
- <Transformer ref={trRef} rotateEnabled rotateAnchorOffset={rotateOffset} keepRatio={selectedItem?.type==='image'} borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill="#171411" boundBoxFunc={(oldBox,newBox)=>boundTransformBox(oldBox,newBox,scale,canvasHeight,selectedAspect)}/>
+ {selectedVisible&&!panMode&&<Rect id={selectedItem.id+'-proxy'} x={selectedVisible.x} y={selectedVisible.y} width={selectedVisible.width} height={selectedVisible.height} rotation={selectedItem.rotation||0} fill="rgba(0,0,0,0)" listening={false} {...proxyHandlers}/>}
+ <Transformer ref={trRef} rotateEnabled rotateAnchorOffset={rotateOffset} keepRatio={selectedItem?.type==='image'} borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill="#171411" boundBoxFunc={(oldBox,newBox)=>boundTransformBox(oldBox,newBox,scale,canvasHeight,selectedAspect,expandCtx)}/>
  </Layer></Stage></div></div>;
 }

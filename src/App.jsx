@@ -14,7 +14,7 @@ import {upscaleRgbaWithRealEsrgan} from './editor/realEsrgan.js';
 import {gradeImageResolution,resolutionGuidance} from './editor/printResolution.js';
 import {deleteSelectedItem} from './editor/deleteItem.js';
 import {boardOrientation,setBoardOrientation} from './editor/boardOrientation.js';
-import {clampImageItem,imageExportViewBox,orderFrameFillBehind} from './editor/canvasPan.js';
+import {clampImageItem,imageExportViewBox,imageVisibleRect,orderFrameFillBehind} from './editor/canvasPan.js';
 import {isVerticalText,setTextOrientation,textVisualBox} from './editor/textOrientation.js';
 const CATS=[{id:'sign',label:'لافتات ولوحات',icon:Store,material:'Flex',w:300,h:100,finish:'Satin',dpi:300},{id:'banner',label:'بنرات وإعلانات',icon:FileImage,material:'Flex',w:300,h:100,finish:'Matte',dpi:150},{id:'fabric',label:'أقمشة وملابس',icon:Shirt,material:'Polyester',w:100,h:100,finish:'حسب الخامة',dpi:150},{id:'sticker',label:'استيكر وملصقات',icon:Sticker,material:'Vinyl',w:100,h:50,finish:'Glossy',dpi:300},{id:'paper',label:'مطبوعات ورقية',icon:Printer,material:'Paper',w:21,h:29.7,finish:'Matte',dpi:300}];
 const TEMPLATES=[
@@ -486,12 +486,17 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
     const tspans=lines.map((line,j)=>'<tspan x="'+tx+'" dy="'+(j===0?0:step)+'">'+esc(line)+'</tspan>').join('');
     return '<text x="'+tx+'" y="'+(x.y+(x.fontSize||24))+'" text-anchor="'+anchor+'" font-family="'+esc(x.fontFamily||'Tahoma,Arial,sans-serif')+'" font-size="'+(x.fontSize||24)+'" font-weight="'+(x.bold?'700':'400')+'" letter-spacing="'+(x.letterSpacing||0)+'" opacity="'+opacity+'" fill="'+esc(x.fill||'#000000')+'"'+(x.stroke&&x.strokeWidth?' stroke="'+esc(x.stroke)+'" stroke-width="'+x.strokeWidth+'" paint-order="stroke"':'')+filter+rotate+'>'+tspans+'</text>';
    }
-   // 0.2.20: the photo at its own size and shape in print too —
-   // whole trimmed content contained (meet) at its geometry, no
-   // background-colour rectangle, no slice crop eating it.
-   const vb=imageExportViewBox(x);
-   if(vb)return '<svg x="'+x.x+'" y="'+x.y+'" width="'+x.width+'" height="'+x.height+'" viewBox="'+vb+'" preserveAspectRatio="xMidYMid meet" opacity="'+opacity+'"'+filter+rotate+'><image href="'+esc(x.src)+'" x="0" y="0" width="'+x.sourceWidth+'" height="'+x.sourceHeight+'" preserveAspectRatio="none"/></svg>';
-   return '<image href="'+esc(x.src)+'" x="'+x.x+'" y="'+x.y+'" width="'+x.width+'" height="'+x.height+'" opacity="'+opacity+'"'+filter+rotate+' preserveAspectRatio="'+(x.coverFrame||x.frameContain?'xMidYMid meet':'none')+'"/>';
+   // 0.2.31: export/print show exactly the part visible inside
+   // the frame — the stored geometry may pass the frame after
+   // expansion, and only the visible intersection is placed,
+   // cropped from the content by the same fractions, at the
+   // photo's natural aspect with no stretch and no
+   // background-colour rectangle.
+   const vis=imageVisibleRect(x,canvasHeight);
+   const vrotate=x.rotation?' transform="rotate('+Number(x.rotation)+' '+(vis.x+vis.width/2)+' '+(vis.y+vis.height/2)+')"':'';
+   const vb=imageExportViewBox(x,canvasHeight);
+   if(vb)return '<svg x="'+vis.x+'" y="'+vis.y+'" width="'+vis.width+'" height="'+vis.height+'" viewBox="'+vb+'" preserveAspectRatio="xMidYMid meet" opacity="'+opacity+'"'+filter+vrotate+'><image href="'+esc(x.src)+'" x="0" y="0" width="'+x.sourceWidth+'" height="'+x.sourceHeight+'" preserveAspectRatio="none"/></svg>';
+   return '<image href="'+esc(x.src)+'" x="'+vis.x+'" y="'+vis.y+'" width="'+vis.width+'" height="'+vis.height+'" opacity="'+opacity+'"'+filter+vrotate+' preserveAspectRatio="'+(x.coverFrame||x.frameContain?'xMidYMid meet':'none')+'"/>';
   }).join('');
   const physical=physicalSize&&Number.isFinite(Number(print.width))&&Number(print.width)>0&&Number.isFinite(Number(print.height))&&Number(print.height)>0;
   const svgWidth=physical?esc(print.width)+'cm':'900',svgHeight=physical?esc(print.height)+'cm':String(canvasHeight);
@@ -511,11 +516,12 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
   const cropMarks=bleed>0?'<path d="M '+(bleedX-18)+' '+bleedY+' H '+(bleedX-4)+' M '+bleedX+' '+(bleedY-18)+' V '+(bleedY-4)+' M '+(bleedX+900+4)+' '+bleedY+' H '+(bleedX+900+18)+' M '+(bleedX+900)+' '+(bleedY-18)+' V '+(bleedY-4)+' M '+(bleedX-18)+' '+(bleedY+canvasHeight)+' H '+(bleedX-4)+' M '+bleedX+' '+(bleedY+canvasHeight+4)+' V '+(bleedY+canvasHeight+18)+' M '+(bleedX+900+4)+' '+(bleedY+canvasHeight)+' H '+(bleedX+900+18)+' M '+(bleedX+900)+' '+(bleedY+canvasHeight+4)+' V '+(bleedY+canvasHeight+18)+'" fill="none" stroke="#111" stroke-width=".7" vector-effect="non-scaling-stroke"/>':'';
   const escBleed=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
   const imageBleed=items.filter(item=>item.type==='image'&&item.src).map(item=>{
-   const x=Number(item.x)||0,y=Number(item.y)||0,w=Number(item.width)||0,h=Number(item.height)||0;
+   const vis=imageVisibleRect(item,canvasHeight);
+   const x=vis.x,y=vis.y,w=vis.width,h=vis.height;
    const reachesEdge=x<=0||y<=0||x+w>=900||y+h>=canvasHeight;
    if(!reachesEdge)return '';
    const cx=x+w/2,cy=y+h/2,rotate=item.rotation?' transform="rotate('+Number(item.rotation)+' '+cx+' '+cy+')"':'';
-   const vb=imageExportViewBox(item),op=Number.isFinite(item.opacity)?Math.max(0,Math.min(1,item.opacity)):1;
+   const vb=imageExportViewBox(item,canvasHeight),op=Number.isFinite(item.opacity)?Math.max(0,Math.min(1,item.opacity)):1;
    // 0.2.20: bleed extends the board background only; the photo
    // stays whole at its own shape (meet), never slice-cropped and
    // never spread as a background-colour rectangle.

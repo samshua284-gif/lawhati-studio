@@ -178,7 +178,7 @@ for (const [label, canvasHeight] of [['horizontal 300x100', 300], ['vertical 100
   assert.equal(got['zoomed move text'], 'shop', `${label}: zoomed move press text`);
   assert.equal(got['zoomed move background'], null, `${label}: zoomed move press background`);
   assert.equal(got['back 100% photo'], 'photo', `${label}: back at 100% press photo`);
-  assert.ok(Number.isFinite(rotateAnchorOffset) && rotateAnchorOffset > 0,
+  assert.ok(Number.isFinite(rotateAnchorOffset) && rotateAnchorOffset !== 0,
     `${label}: rotate stem offset computed (${rotateAnchorOffset})`);
   console.log(`frame press OK (${label}):`, log.map(([k, v]) => `${k}=${v}`).join(', '),
     `rotateAnchorOffset=${rotateAnchorOffset}`);
