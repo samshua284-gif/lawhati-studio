@@ -903,20 +903,32 @@ export function rotateAnchorOffsetForBody(body, proxy, scale, canvasHeight, rota
 // inside/covering with no gap, handles glued as before.
 export function autoAlignGeometry(item, canvasHeight) {
   if (!item || item.locked) return null;
+  // 0.2.40, Hilal: after tilting the photo with the top handle,
+  // «محاذاة تلقائيًا» must centre it at its current size inside
+  // the editor frame «بدون ميلان» — one press also straightens
+  // it to rotation 0 (a 180deg flip comes back upright too).
   if (item.type === 'image') {
     // 0.2.37: centre the BODY inside the frame and centre the
     // crop inside the photo; the body never leaves the frame.
+    // Current size is kept; only when the un-tilted body itself
+    // is wider/taller than the frame (a long body turned across
+    // it) does it shrink proportionally, never stretch, so the
+    // straightened body and its handles stay inside.
     const geom = clampImageItem(item, canvasHeight);
-    const body = fitRotatedBody({
-      x: 450 - geom.width / 2, y: canvasHeight / 2 - geom.height / 2,
-      width: geom.width, height: geom.height,
-    }, geom.rotation || 0, canvasHeight, PHOTO_INSET);
+    const k = Math.min(1,
+      (900 - 2 * PHOTO_INSET) / Math.max(1, geom.width),
+      (canvasHeight - 2 * PHOTO_INSET) / Math.max(1, geom.height));
+    const width = geom.width * k, height = geom.height * k;
+    const body = {
+      x: 450 - width / 2, y: canvasHeight / 2 - height / 2,
+      width, height,
+    };
     let cropOffset = geom.cropOffset;
     if (cropOffset) {
       const f = cropFractionsForBody(body, geom.cropAspect);
       cropOffset = { x: (1 - f.width) / 2, y: (1 - f.height) / 2 };
     }
-    return { ...body, cropOffset, cropAspect: geom.cropAspect };
+    return { ...body, rotation: 0, cropOffset, cropAspect: geom.cropAspect };
   }
   const width = Math.max(1, Number(item.width) || 1);
   const height = item.type === 'text'
@@ -927,5 +939,6 @@ export function autoAlignGeometry(item, canvasHeight) {
   return {
     x: clampAxis(450 - width / 2, width, 900),
     y: clampAxis(canvasHeight / 2 - height / 2, height, canvasHeight),
+    rotation: 0,
   };
 }

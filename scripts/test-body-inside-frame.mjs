@@ -158,7 +158,9 @@ for (const [label, boardH, baseScale] of [['horizontal', 300, 342 / 900], ['vert
         const item = { id: 'p', type: 'image', ...geom, x: PHOTO_INSET, y: PHOTO_INSET, rotation, cropOffset: { x: 0, y: 0 }, cropAspect: aspect, sourceWidth: 652, sourceHeight: 908 };
         const a = autoAlignGeometry(item, boardH);
         const aligned = clampImageItem({ ...item, ...a }, boardH);
-        assertBodyClean(aligned, rotation, boardH, scale, `${label} auto-align ${kind} zoom${zoom} ${rotation}deg`);
+        assert.equal(a.rotation, 0, `${label} auto-align ${kind}: tilt removed`);
+        assert.equal(aligned.rotation, 0, `${label} auto-align ${kind}: stored straight`);
+        assertBodyClean(aligned, 0, boardH, scale, `${label} auto-align ${kind} zoom${zoom} ${rotation}deg`);
       }
     }
     // Saved design with body outside (0.2.27-0.2.36) opens inside.

@@ -25,6 +25,7 @@ import { createRequire } from 'node:module';
 import {
   boundTransformBox, proxyBoxForVisible, rotateAnchorOffsetForBody,
   virtualFromBody, rotatedRectCorners, bodyInsideFrame,
+  autoAlignGeometry, clampImageItem,
   FRAME_INSET, PHOTO_INSET,
 } from '../src/editor/canvasPan.js';
 
@@ -241,6 +242,28 @@ for (const [label, canvasHeight, scale, small, expanded] of [
           && Math.abs(sc.photo.y() - (geom.y + geom.height / 2)) < 1,
           `${name}: flip keeps photo centre`);
       }
+      // 0.2.40, Hilal: tilted by the top handle, then one press of
+      // «محاذاة تلقائيًا» centres it at its current size inside
+      // the frame with NO tilt. Applied to the body the finger
+      // drag actually produced above.
+      const tilted = { id: 'photo', type: 'image', ...committed, rotation: target,
+        cropOffset: kind === 'expanded' ? { x: 0.2, y: 0.2 } : undefined,
+        cropAspect: kind === 'expanded' ? geom.width / geom.height : undefined,
+        sourceWidth: 652, sourceHeight: 908 };
+      const a = autoAlignGeometry(tilted, canvasHeight);
+      const aligned = clampImageItem({ ...tilted, ...a }, canvasHeight);
+      assert.equal(a.rotation, 0, `${name}: auto-align removes tilt`);
+      assert.equal(aligned.rotation, 0, `${name}: stored straight after align`);
+      assert.ok(Math.abs(aligned.x + aligned.width / 2 - 450) < 1e-6
+        && Math.abs(aligned.y + aligned.height / 2 - canvasHeight / 2) < 1e-6,
+        `${name}: auto-align centres in frame`);
+      const kFit = Math.min(1, (900 - 2 * PHOTO_INSET) / committed.width,
+        (canvasHeight - 2 * PHOTO_INSET) / committed.height);
+      assert.ok(Math.abs(aligned.width - committed.width * kFit) < 1e-6
+        && Math.abs(aligned.height - committed.height * kFit) < 1e-6,
+        `${name}: auto-align keeps current size (${aligned.width.toFixed(0)}x${aligned.height.toFixed(0)})`);
+      assert.ok(bodyInsideFrame(aligned, 0, canvasHeight, PHOTO_INSET),
+        `${name}: aligned body inside frame, handles on its edges`);
       sc.stage.destroy();
     }
     // Resize by touch on the bottom-right anchor AFTER a 180 flip:

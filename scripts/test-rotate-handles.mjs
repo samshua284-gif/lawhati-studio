@@ -297,6 +297,9 @@ for (const [label, boardH] of [['horizontal', 300], ['vertical', 2700]]) {
   const a = autoAlignGeometry(small, boardH);
   assert.ok(Math.abs(a.x + 120 - 450) < 1e-9 && Math.abs(a.y + 72.5 - boardH / 2) < 1e-9,
     `${label}: auto-align centres photo in frame`);
+  assert.equal(a.rotation, 0, `${label}: auto-align removes tilt`);
+  assert.equal(a.width, 240, `${label}: auto-align keeps current width`);
+  assert.equal(a.height, 145, `${label}: auto-align keeps current height`);
   assert.ok(a.x >= PHOTO_INSET && a.y >= PHOTO_INSET
     && a.x + 240 <= 900 - PHOTO_INSET && a.y + 145 <= boardH - PHOTO_INSET,
     `${label}: aligned photo inside frame, handles glued (centre kept)`);
@@ -312,6 +315,37 @@ for (const [label, boardH] of [['horizontal', 300], ['vertical', 2700]]) {
   assert.ok(Math.abs(aligned.x + aligned.width / 2 - 450) < 1e-6
     && Math.abs(aligned.y + aligned.height / 2 - boardH / 2) < 1e-6,
     `${label}: expanded photo centred, crop symmetric`);
+  // 0.2.40: tilted by the top handle (his screenshot: slight
+  // tilt, vertical, 150%) -> align centres at current size, no tilt.
+  for (const rotation of [-7, 45, -90, 180]) {
+    for (const base of [
+      { id: 'photo', type: 'image', x: 330, y: boardH / 2, width: 240, height: 145,
+        sourceWidth: 652, sourceHeight: 908 },
+      { id: 'photo', type: 'image', x: 16, y: 16, width: 868, height: boardH - 32,
+        cropOffset: { x: 0.2, y: 0.2 }, cropAspect: 652 / 908,
+        sourceWidth: 652, sourceHeight: 908 },
+    ]) {
+      const item = { ...base, rotation };
+      const before = clampImageItem(item, boardH);
+      const a2 = autoAlignGeometry(item, boardH);
+      const aligned2 = clampImageItem({ ...item, ...a2 }, boardH);
+      assert.equal(aligned2.rotation, 0, `${label} ${rotation}deg: align straightens`);
+      assert.ok(Math.abs(aligned2.x + aligned2.width / 2 - 450) < 1e-6
+        && Math.abs(aligned2.y + aligned2.height / 2 - boardH / 2) < 1e-6,
+        `${label} ${rotation}deg: align centres`);
+      const kFit = Math.min(1, (900 - 2 * PHOTO_INSET) / before.width,
+        (boardH - 2 * PHOTO_INSET) / before.height);
+      assert.ok(Math.abs(aligned2.width - before.width * kFit) < 1e-6
+        && Math.abs(aligned2.height - before.height * kFit) < 1e-6,
+        `${label} ${rotation}deg: align keeps current size`);
+      assert.ok(bodyInsideFrame(aligned2, 0, boardH),
+        `${label} ${rotation}deg: aligned inside frame`);
+      const proxy2 = proxyBoxForVisible(aligned2, boardH === 300 ? 342 / 900 : 147 / 900, boardH, 0);
+      assert.ok(Math.abs(proxy2.x + proxy2.width / 2 - 450) < 1e-6
+        && Math.abs(proxy2.y + proxy2.height / 2 - boardH / 2) < 1e-6,
+        `${label} ${rotation}deg: handles centred on aligned photo`);
+    }
+  }
   // Text and shape centre inside the frame too; locked untouched.
   const t = autoAlignGeometry({ type: 'text', x: 0, y: 0, width: 300, fontSize: 40, lineHeight: 1.2 }, boardH);
   assert.ok(Math.abs(t.x + 150 - 450) < 1e-9 && t.y >= FRAME_INSET, `${label}: text centred`);
@@ -330,7 +364,7 @@ for (const [label, boardH] of [['horizontal', 300], ['vertical', 2700]]) {
   assert.ok(Math.abs(placed.x + placed.width / 2 - 450) < 1e-6
     && Math.abs(placed.y + placed.height / 2 - boardH / 2) < 1e-6,
     `${label}: button press centres selected photo (${placed.x},${placed.y})`);
-  assert.equal(placed.rotation, 180, `${label}: flip kept after align, handles glued`);
+  assert.equal(placed.rotation, 0, `${label}: align straightens flip to no tilt, handles glued`);
   console.log(`auto-align OK (${label}): button centres selected element inside frame`);
 }
-console.log('test-rotate-handles: auto-align button proven both orientations');
+console.log('test-rotate-handles: auto-align centres straight, no tilt, both orientations');
