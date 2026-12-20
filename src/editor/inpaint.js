@@ -487,6 +487,135 @@ function* grainSteps(source, output, repair, width, height, bbox, mult = 0.55, n
   }
 }
 
+// Real-texture clone for small fills on strongly textured skin (0.2.32):
+// Hilal field-tested 0.2.29-0.2.31 — «ما زالت البقعه البيضاء ظاهره في
+// تفاصيل أقوى في 2x و 4x». The 0.2.29 synthetic grey grain is fine 2px
+// noise; strong-detail skin texture is coarser and coloured, so the fill
+// still read as a pale smooth spot at both scales. Instead copy the real
+// high-frequency residual (per channel, source minus its local blur) from
+// a clean donor patch of the same skin beside the repair, chosen among 8
+// directions for clean pixels, similar mean colour and similar texture
+// strength, and feather it in over the harmonic low-frequency fill. Also
+// pull the fill mean toward the surrounding ring mean per channel (capped)
+// so a bright harmonic average cannot stand white. Smooth surroundings
+// (natural look) have low residual sigma and are left untouched.
+function* cloneTextureSteps(source, output, repair, width, height, bbox) {
+  const { minX, minY, maxX, maxY } = bbox;
+  const bw = maxX - minX + 1, bh = maxY - minY + 1;
+  if (bw * bh > 250000 || bw < 12 || bh < 12) return false;
+  const blurR = Math.max(3, Math.min(7, Math.round(Math.min(bw, bh) / 10)));
+  // Local blur via integral image over the region we may sample: bbox
+  // expanded by one bbox in every direction (donor reach) plus blurR.
+  const ex0 = Math.max(0, minX - bw - blurR - 2), ey0 = Math.max(0, minY - bh - blurR - 2);
+  const ex1 = Math.min(width - 1, maxX + bw + blurR + 2), ey1 = Math.min(height - 1, maxY + bh + blurR + 2);
+  const ew = ex1 - ex0 + 1, eh = ey1 - ey0 + 1;
+  if (ew * eh > 1200000) return false;
+  const integral = [new Float64Array((ew + 1) * (eh + 1)), new Float64Array((ew + 1) * (eh + 1)), new Float64Array((ew + 1) * (eh + 1))];
+  for (let y = 0; y < eh; y++) {
+    let run = [0, 0, 0];
+    for (let x = 0; x < ew; x++) {
+      const k = ((ey0 + y) * width + ex0 + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        run[c] += source[k + c];
+        integral[c][(y + 1) * (ew + 1) + x + 1] = integral[c][y * (ew + 1) + x + 1] + run[c];
+      }
+    }
+    if ((y & 31) === 31) yield 0.93;
+  }
+  const blurAt = (x, y, c) => {
+    const x0 = Math.max(ex0, x - blurR) - ex0, x1 = Math.min(ex1, x + blurR) - ex0;
+    const y0 = Math.max(ey0, y - blurR) - ey0, y1 = Math.min(ey1, y + blurR) - ey0;
+    const I = integral[c], s = ew + 1;
+    return (I[(y1 + 1) * s + x1 + 1] - I[y0 * s + x1 + 1] - I[(y1 + 1) * s + x0] + I[y0 * s + x0]) /
+      ((x1 - x0 + 1) * (y1 - y0 + 1));
+  };
+  const lum = (x, y) => { const k = (y * width + x) * 4; return 0.299 * source[k] + 0.587 * source[k + 1] + 0.114 * source[k + 2]; };
+  // Ring statistics: clean pixels in a band around the repair.
+  const band = Math.max(8, Math.round(Math.min(bw, bh) * 0.6));
+  let ringN = 0; const ringMean = [0, 0, 0]; const ringResid = [];
+  for (let y = Math.max(0, minY - band); y <= Math.min(height - 1, maxY + band); y++) {
+    for (let x = Math.max(0, minX - band); x <= Math.min(width - 1, maxX + band); x++) {
+      const i = y * width + x;
+      if (repair[i]) continue;
+      const k = i * 4;
+      for (let c = 0; c < 3; c++) ringMean[c] += source[k + c];
+      ringN++;
+      if ((x + y) % 2 === 0) ringResid.push(lum(x, y) - (0.299 * blurAt(x, y, 0) + 0.587 * blurAt(x, y, 1) + 0.114 * blurAt(x, y, 2)));
+    }
+    if ((y & 15) === 15) yield 0.94;
+  }
+  if (ringN < 100 || ringResid.length < 40) return false;
+  for (let c = 0; c < 3; c++) ringMean[c] /= ringN;
+  ringResid.sort((a, b) => a - b);
+  const rMed = ringResid[ringResid.length >> 1];
+  const rDev = ringResid.map(v => Math.abs(v - rMed)).sort((a, b) => a - b);
+  const ringSigma = 1.4826 * rDev[rDev.length >> 1];
+  if (ringSigma < 3.2) return false; // natural/smooth: leave successful fill alone
+  // Donor search: shifted copies of the bbox in 8 directions (two reaches).
+  let best = null;
+  for (const reach of [1, 1.6]) {
+    for (let dir = 0; dir < 8; dir++) {
+      const ang = dir * Math.PI / 4;
+      const dx = Math.round(Math.cos(ang) * bw * reach), dy = Math.round(Math.sin(ang) * bh * reach);
+      if (!dx && !dy) continue;
+      const dx0 = minX + dx, dy0 = minY + dy, dx1 = maxX + dx, dy1 = maxY + dy;
+      if (dx0 < blurR || dy0 < blurR || dx1 > width - 1 - blurR || dy1 > height - 1 - blurR) continue;
+      let clean = true, n = 0; const mean = [0, 0, 0]; let resSq = 0, gradSq = 0;
+      for (let y = dy0; y <= dy1 && clean; y += 2) {
+        for (let x = dx0; x <= dx1; x += 2) {
+          const i = y * width + x;
+          if (repair[i]) { clean = false; break; }
+          const k = i * 4;
+          for (let c = 0; c < 3; c++) mean[c] += source[k + c];
+          const r = lum(x, y) - (0.299 * blurAt(x, y, 0) + 0.587 * blurAt(x, y, 1) + 0.114 * blurAt(x, y, 2));
+          resSq += r * r;
+          const gx = lum(Math.min(width - 1, x + 2), y) - lum(Math.max(0, x - 2), y);
+          const gy = lum(x, Math.min(height - 1, y + 2)) - lum(x, Math.max(0, y - 2));
+          gradSq += gx * gx + gy * gy;
+          n++;
+        }
+      }
+      if (!clean || n < 40) continue;
+      for (let c = 0; c < 3; c++) mean[c] /= n;
+      const donorSigma = Math.sqrt(resSq / n);
+      const meanDiff = Math.hypot(mean[0] - ringMean[0], mean[1] - ringMean[1], mean[2] - ringMean[2]);
+      const score = meanDiff + Math.abs(donorSigma - ringSigma) * 2 + Math.sqrt(gradSq / n) * 0.15;
+      if (!best || score < best.score) best = { dx, dy, score, donorSigma };
+    }
+    if (best) break;
+  }
+  if (!best) return false;
+  // Fill mean per channel, pulled toward ring mean (capped, feathered).
+  let fillN = 0; const fillMean = [0, 0, 0];
+  for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
+    const i = y * width + x;
+    if (!repair[i]) continue;
+    const k = i * 4;
+    for (let c = 0; c < 3; c++) fillMean[c] += output[k + c];
+    fillN++;
+  }
+  if (!fillN) return false;
+  const shift = [0, 1, 2].map(c => Math.max(-14, Math.min(14, (ringMean[c] - fillMean[c] / fillN) * 0.85)));
+  const fadeR = Math.max(4, Math.min(bw, bh) / 4);
+  const amp = Math.max(0.8, Math.min(1.25, ringSigma / Math.max(1, best.donorSigma)));
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      const i = y * width + x;
+      if (!repair[i]) continue;
+      const sx = x + best.dx, sy = y + best.dy, sk = (sy * width + sx) * 4, k = i * 4;
+      const edgeDist = Math.min(x - minX, maxX - x, y - minY, maxY - y);
+      const t = Math.min(1, Math.max(0, edgeDist) / fadeR);
+      const fade = t * t * (3 - 2 * t);
+      for (let c = 0; c < 3; c++) {
+        const resid = (source[sk + c] - blurAt(sx, sy, c)) * amp;
+        output[k + c] = Math.max(0, Math.min(255, output[k + c] + (resid + shift[c]) * fade));
+      }
+    }
+    if ((y & 15) === 15) yield 0.97;
+  }
+  return true;
+}
+
 // Poisson (gradient-domain) blend of a finished fill (0.2.9): keep the
 // fill's internal texture/gradients but force its boundary to equal the
 // untouched source, so no rectangle edge can show. Correction is harmonic
@@ -627,7 +756,7 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   // texture was cleanest. Other structured shapes keep patch fill, now
   // Poisson-blended so its edges cannot show either.
   const narrowLong = Math.max(bw, bh) / Math.max(1, Math.min(bw, bh)) >= 1.8;
-  if (Math.max(bw, bh) >= 48 && Math.min(bw, bh) >= 32 && selected <= 40000 && opts.patch !== false) {
+  if (((Math.max(bw, bh) >= 48 && Math.min(bw, bh) >= 32) || opts.forcePatch) && selected <= 40000 && opts.patch !== false) {
     let sum = 0, sumSq = 0, ringCount = 0;
     const ringPad = Math.max(10, Math.min(40, Math.round(Math.min(bw, bh) / 4)));
     const rx0 = Math.max(0, minX - ringPad), rx1 = Math.min(width - 1, maxX + ringPad);
@@ -641,9 +770,9 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
       sum += lum; sumSq += lum * lum; ringCount++;
     }
     const ringStd = ringCount ? Math.sqrt(Math.max(0, sumSq / ringCount - (sum / ringCount) ** 2)) : 0;
-    if (ringStd >= 24) {
+    if (ringStd >= 24 || opts.forcePatch) {
       structured = true;
-      if (!narrowLong) {
+      if (!narrowLong || opts.forcePatch) {
         const patched = yield* patchSteps(source, output, repair, width, height,
           { minX, minY, maxX, maxY }, selected, opts.patchRadius);
         if (patched) {
@@ -796,7 +925,12 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
     // add nothing, so the natural look and smooth faces are untouched).
     // Row tonal correction was measured and rejected here: it darkened the
     // fill by 13.6 on textured skin (row medians chase the texture).
-    yield* grainSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, opts.grain ?? 1.2, true);
+    // 0.2.32: real neighbour texture clone first (see cloneTextureSteps);
+    // synthetic grain only when no clean donor / smooth surroundings.
+    const cloned = opts.textureMode === 'grain' || opts.textureMode === 'none' ? false
+      : yield* cloneTextureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY });
+    if (!cloned && opts.textureMode !== 'none' && opts.textureMode !== 'clone')
+      yield* grainSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, opts.grain ?? 1.2, true);
   }
   if (structured) {
     // 0.2.10 final tuning, compared visually on Hilal's photo enlarged:
