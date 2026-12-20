@@ -47,6 +47,15 @@ export function dragCanvasScroll(start, dx, dy, bounds) {
 // contained height was the full 300 while the gold frame is 280
 // tall, so the photo protruded 10 above and 10 below it).
 export const FRAME_INSET = 10;
+// 0.2.42, Hilal's video (horizontal, zoom 200%): «عندما تريد
+// تمديد الصوره افقيا تخرج من الأعلى والاسفل». The handle
+// squares were bounded only to FRAME_INSET, the CENTRE of the
+// gold stroke (strokeWidth 5), so while stretching sideways
+// they sat across the gold line at the top and bottom and read
+// as outside the frame. Handles are now bounded to the stroke's
+// INNER edge, in both orientations; the body (PHOTO_INSET) and
+// the fill-by-crop expansion are unchanged.
+export const FRAME_INNER_INSET = FRAME_INSET + 2.5;
 // 0.2.24, Hilal: «حواف الافقي ظاهره قليلا كسابق» — with the photo
 // edge exactly at FRAME_INSET it sits on the CENTRE of the gold
 // stroke (strokeWidth 5 spans 7.5..12.5), so a sliver of photo
@@ -331,10 +340,10 @@ export const ANCHOR_SIZE = 10; // Konva Transformer default, previous design
 export function anchorInsetsForVisible(visible, scale, canvasHeight) {
   const s = Number(scale) > 0 ? Number(scale) : 1;
   const half = (ANCHOR_SIZE / 2 + 1) / s; // anchor half + stroke, logical units
-  const left = Math.max(0, FRAME_INSET + half - visible.x);
-  const top = Math.max(0, FRAME_INSET + half - visible.y);
-  const right = Math.max(0, visible.x + visible.width - (900 - FRAME_INSET - half));
-  const bottom = Math.max(0, visible.y + visible.height - (canvasHeight - FRAME_INSET - half));
+  const left = Math.max(0, FRAME_INNER_INSET + half - visible.x);
+  const top = Math.max(0, FRAME_INNER_INSET + half - visible.y);
+  const right = Math.max(0, visible.x + visible.width - (900 - FRAME_INNER_INSET - half));
+  const bottom = Math.max(0, visible.y + visible.height - (canvasHeight - FRAME_INNER_INSET - half));
   return { left, top, right, bottom };
 }
 export function proxyBoxForVisible(visible, scale, canvasHeight, rotation = 0) {
@@ -372,8 +381,8 @@ export function proxyBoxForVisible(visible, scale, canvasHeight, rotation = 0) {
     const cy = visible.y + visible.height / 2;
     const hx0 = ((visible.width - 2 * ix) / 2) * cos + ((visible.height - 2 * iy) / 2) * sin;
     const hy0 = ((visible.width - 2 * ix) / 2) * sin + ((visible.height - 2 * iy) / 2) * cos;
-    const limitX = Math.min(cx - FRAME_INSET, 900 - FRAME_INSET - cx) - half;
-    const limitY = Math.min(cy - FRAME_INSET, canvasHeight - FRAME_INSET - cy) - half;
+    const limitX = Math.min(cx - FRAME_INNER_INSET, 900 - FRAME_INNER_INSET - cx) - half;
+    const limitY = Math.min(cy - FRAME_INNER_INSET, canvasHeight - FRAME_INNER_INSET - cy) - half;
     const f = Math.min(1,
       hx0 > 0 ? limitX / hx0 : 1,
       hy0 > 0 ? limitY / hy0 : 1);
@@ -868,7 +877,7 @@ export function rotateAnchorOffset(itemY,scale,canvasHeight){
  if(topPx<16) offset=-16;
  else if(topPx<=26) offset=Math.max(10,topPx-6);
  else offset=Math.max(16,Math.min(cap,topPx-10));
- const maxOffset=topPx-FRAME_INSET*scale-(ANCHOR_SIZE/2+1);
+ const maxOffset=topPx-FRAME_INNER_INSET*scale-(ANCHOR_SIZE/2+1);
  return Math.min(offset,maxOffset);
 }
 
@@ -886,10 +895,10 @@ export function rotateAnchorOffsetForBody(body, proxy, scale, canvasHeight, rota
   const cx = body.x + body.width / 2, cy = body.y + body.height / 2;
   const half = ((ANCHOR_SIZE / 2) * (Math.abs(Math.cos(rad)) + Math.abs(Math.sin(rad))) + 1) / s;
   let maxDist = Infinity;
-  if (dx > 1e-9) maxDist = Math.min(maxDist, (900 - FRAME_INSET - half - cx) / dx);
-  if (dx < -1e-9) maxDist = Math.min(maxDist, (FRAME_INSET + half - cx) / dx);
-  if (dy > 1e-9) maxDist = Math.min(maxDist, (canvasHeight - FRAME_INSET - half - cy) / dy);
-  if (dy < -1e-9) maxDist = Math.min(maxDist, (FRAME_INSET + half - cy) / dy);
+  if (dx > 1e-9) maxDist = Math.min(maxDist, (900 - FRAME_INNER_INSET - half - cx) / dx);
+  if (dx < -1e-9) maxDist = Math.min(maxDist, (FRAME_INNER_INSET + half - cx) / dx);
+  if (dy > 1e-9) maxDist = Math.min(maxDist, (canvasHeight - FRAME_INNER_INSET - half - cy) / dy);
+  if (dy < -1e-9) maxDist = Math.min(maxDist, (FRAME_INNER_INSET + half - cy) / dy);
   const maxOffset = (maxDist - proxy.height / 2) * s;
   return Math.min(desired, maxOffset);
 }

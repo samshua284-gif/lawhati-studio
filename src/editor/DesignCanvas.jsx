@@ -238,6 +238,11 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
    const ctx=expandRef.current;if(ctx)ctx.pending={...body,cropOffset:converted.cropOffset,cropAspect:converted.cropAspect};
    const node=stageRef.current?.findOne('#'+selectedItem.id);if(!node)return;
    node.x(body.x+body.width/2);node.y(body.y+body.height/2);node.width(body.width);node.height(body.height);node.offsetX(body.width/2);node.offsetY(body.height/2);
+   // 0.2.42: while stretching vertically the body grows to the
+   // frame top, so the long top handle's stem must shorten live
+   // or its square exits above the frame mid-drag. Resize drags
+   // only — onRotate still never touches the stem (0.2.39).
+   if(trRef.current)trRef.current.rotateAnchorOffset(rotateAnchorOffsetForBody(body,proxyBoxForVisible(body,scale,canvasHeight,ctx?.rotation||selectedItem.rotation||0),scale,canvasHeight,ctx?.rotation||selectedItem.rotation||0));
    const region=ctx?.region;const f=converted.fractions;
    if(region){node.cropX(region.x+f.fx0*region.width);node.cropY(region.y+f.fy0*region.height);node.cropWidth((f.fx1-f.fx0)*region.width);node.cropHeight((f.fy1-f.fy0)*region.height);}
    node.getLayer()?.batchDraw();
