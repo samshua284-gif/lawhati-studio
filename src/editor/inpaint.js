@@ -1088,6 +1088,50 @@ function* lineFillSteps(source, output, repair, width, height, bbox, line) {
     }
     return out;
   };
+  // Stratum profile (0.2.72, Hilal: «الظل العلوي ينعكس على مكان
+  // الازاله» — with the box fitted exactly on the 14° unit the ghost
+  // remained): copying the colour found far along the line verbatim
+  // reflects the ceiling mural / trim from hundreds of pixels away
+  // into the removal place as a sharp-edged patch. Blend each
+  // along-line sample with the local mean colour of its own stratum
+  // (same signed distance from the line, known pixels around the
+  // box), the sample fading with distance, so the continuation is
+  // the stratum itself, not a reflection of what sits above/beside.
+  const sdOf = (x, y) => line.nx * x + line.ny * y - line.c;
+  let sdMin = Infinity, sdMax = -Infinity;
+  for (const [cx, cy] of [[minX, minY], [maxX, minY], [minX, maxY], [maxX, maxY]]) {
+    const sd = sdOf(cx, cy);
+    if (sd < sdMin) sdMin = sd;
+    if (sd > sdMax) sdMax = sd;
+  }
+  const binW = 2, nBins = Math.max(1, Math.ceil((sdMax - sdMin) / binW) + 1);
+  const profSum = new Float64Array(nBins * 4), profN = new Float64Array(nBins);
+  const ex0 = Math.max(0, minX - 160), ex1 = Math.min(width - 1, maxX + 160);
+  const ey0 = Math.max(0, minY - 160), ey1 = Math.min(height - 1, maxY + 160);
+  for (let y = ey0; y <= ey1; y += 2) {
+    for (let x = ex0; x <= ex1; x += 2) {
+      const i = y * width + x;
+      if (repair[i]) continue;
+      const b = Math.floor((sdOf(x, y) - sdMin) / binW);
+      if (b < 0 || b >= nBins) continue;
+      const k = i * 4;
+      for (let c = 0; c < 4; c++) profSum[b * 4 + c] += source[k + c];
+      profN[b]++;
+    }
+    if ((y & 31) === 31) yield 0.04;
+  }
+  // Fill empty bins from the nearest populated one.
+  const prof = new Float64Array(nBins * 4), profOk = new Uint8Array(nBins);
+  for (let b = 0; b < nBins; b++) if (profN[b] >= 4) {
+    profOk[b] = 1;
+    for (let c = 0; c < 4; c++) prof[b * 4 + c] = profSum[b * 4 + c] / profN[b];
+  }
+  for (let b = 0; b < nBins; b++) if (!profOk[b]) {
+    for (let d = 1; d < nBins; d++) {
+      const src = profOk[b - d] ? b - d : (profOk[b + d] ? b + d : -1);
+      if (src >= 0) { for (let c = 0; c < 4; c++) prof[b * 4 + c] = prof[src * 4 + c]; profOk[b] = 1; break; }
+    }
+  }
   let filled = 0, total = 0;
   for (let y = minY; y <= maxY; y++) {
     for (let x = minX; x <= maxX; x++) {
@@ -1095,6 +1139,12 @@ function* lineFillSteps(source, output, repair, width, height, bbox, line) {
       if (!repair[i]) continue;
       total++;
       let wSum = 0; const acc = [0, 0, 0, 0];
+      const b = Math.max(0, Math.min(nBins - 1, Math.floor((sdOf(x, y) - sdMin) / binW)));
+      if (profOk[b]) {
+        const wp = 1 / 25;
+        for (let c = 0; c < 4; c++) acc[c] += prof[b * 4 + c] * wp;
+        wSum += wp;
+      }
       for (const sign of [1, -1]) {
         let px = x, py = y, dist = 0, found = false;
         while (dist < 1600) {
@@ -1104,7 +1154,10 @@ function* lineFillSteps(source, output, repair, width, height, bbox, line) {
           if (!repair[iy * width + ix]) { found = true; break; }
         }
         if (!found) continue;
-        const col = sample(px + dirx * sign * 2, py + diry * sign * 2);
+        // Sample a little beyond the mask edge: the first known
+        // pixels are the element's own shadow/rim, and copying them
+        // along the line is the reflected ghost itself (0.2.72).
+        const col = sample(px + dirx * sign * 10, py + diry * sign * 10);
         const w = 1 / (dist + 24);
         for (let c = 0; c < 4; c++) acc[c] += col[c] * w;
         wSum += w;
@@ -1117,6 +1170,149 @@ function* lineFillSteps(source, output, repair, width, height, bbox, line) {
     if ((y & 7) === 7) yield 0.05 + 0.8 * ((y - minY) / Math.max(1, maxY - minY));
   }
   return total > 0 && filled / total > 0.98;
+}
+
+// Coarse boundary correction after a line fill (0.2.72): the stratum
+// continuation can sit a few units pale/dark against the untouched
+// picture, and its straight mask edges then stand as a wedge ghost
+// (Hilal's exact-fit box). Solve the boundary delta (source - fill
+// on the mask ring) harmonically on a coarse grid and add it back:
+// boundary matches exactly, interior keeps the stratum structure,
+// and the correction is smooth so no reflected edge can show.
+function* coarseBoundarySteps(source, output, repair, width, height, bbox) {
+  const { minX, minY, maxX, maxY } = bbox;
+  const bw = maxX - minX + 1, bh = maxY - minY + 1, S = 8;
+  const gw = Math.ceil(bw / S) + 2, gh = Math.ceil(bh / S) + 2;
+  const corr = new Float32Array(gw * gh * 3);
+  const fixed = new Uint8Array(gw * gh);
+  const sum = new Float64Array(gw * gh * 3), cnt = new Float64Array(gw * gh);
+  for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
+    const i = y * width + x;
+    if (!repair[i]) continue;
+    const boundary = x === minX || x === maxX || y === minY || y === maxY ||
+      !repair[i - 1] || !repair[i + 1] || !repair[i - width] || !repair[i + width];
+    if (!boundary) continue;
+    // Delta against the nearest untouched neighbour, not the masked
+    // source pixel itself (which still holds the element).
+    let nx = x, ny = y;
+    if (x > 0 && !repair[i - 1]) nx = x - 1;
+    else if (x < width - 1 && !repair[i + 1]) nx = x + 1;
+    else if (y > 0 && !repair[i - width]) ny = y - 1;
+    else if (y < height - 1 && !repair[i + width]) ny = y + 1;
+    else continue;
+    const gx = Math.floor((x - minX) / S) + 1, gy = Math.floor((y - minY) / S) + 1;
+    const gi = gy * gw + gx, k = i * 4, nk = (ny * width + nx) * 4;
+    for (let c = 0; c < 3; c++) sum[gi * 3 + c] += source[nk + c] - output[k + c];
+    cnt[gi]++;
+  }
+  for (let gi = 0; gi < gw * gh; gi++) if (cnt[gi]) {
+    fixed[gi] = 1;
+    for (let c = 0; c < 3; c++) corr[gi * 3 + c] = sum[gi * 3 + c] / cnt[gi];
+  }
+  yield 0.9;
+  for (let iter = 0; iter < 3000; iter++) {
+    let maxDelta = 0;
+    for (let gy = 1; gy < gh - 1; gy++) for (let gx = 1; gx < gw - 1; gx++) {
+      const gi = gy * gw + gx;
+      if (fixed[gi]) continue;
+      for (let c = 0; c < 3; c++) {
+        const avg = (corr[(gi - 1) * 3 + c] + corr[(gi + 1) * 3 + c] +
+          corr[(gi - gw) * 3 + c] + corr[(gi + gw) * 3 + c]) / 4;
+        const next = corr[gi * 3 + c] + 1.7 * (avg - corr[gi * 3 + c]);
+        const d = Math.abs(next - corr[gi * 3 + c]);
+        if (d > maxDelta) maxDelta = d;
+        corr[gi * 3 + c] = next;
+      }
+    }
+    if ((iter & 255) === 255) yield 0.9 + 0.04 * (iter / 3000);
+    if (maxDelta < 0.02) break;
+  }
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      const i = y * width + x;
+      if (!repair[i]) continue;
+      const fx = (x - minX) / S + 0.5, fy = (y - minY) / S + 0.5;
+      const gx = Math.max(0, Math.min(gw - 2, Math.floor(fx))), gy = Math.max(0, Math.min(gh - 2, Math.floor(fy)));
+      const tx = Math.max(0, Math.min(1, fx - gx)), ty = Math.max(0, Math.min(1, fy - gy));
+      const k = i * 4;
+      for (let c = 0; c < 3; c++) {
+        const top = corr[(gy * gw + gx) * 3 + c] * (1 - tx) + corr[(gy * gw + gx + 1) * 3 + c] * tx;
+        const bot = corr[((gy + 1) * gw + gx) * 3 + c] * (1 - tx) + corr[((gy + 1) * gw + gx + 1) * 3 + c] * tx;
+        output[k + c] = Math.max(0, Math.min(255, output[k + c] + top * (1 - ty) + bot * ty));
+      }
+    }
+    if ((y & 15) === 15) yield 0.95;
+  }
+}
+
+// Vertical mirror texture after a line fill (0.2.72): the stratum
+// continuation is smooth, and on a blotchy wall the smooth wedge
+// itself reads as the ghost even when its colour is right. Mirror
+// the high-frequency residual from the same wall below the mask
+// (and the same ceiling above it) across the mask boundary, same
+// side of the ceiling line only, so texture continues and no trim
+// grain is reflected into the wall.
+function* mirrorTextureSteps(source, output, repair, width, height, bbox, line) {
+  const { minX, minY, maxX, maxY } = bbox;
+  const bw = maxX - minX + 1, bh = maxY - minY + 1;
+  const ex0 = Math.max(0, minX - 6), ex1 = Math.min(width - 1, maxX + 6);
+  const ey0 = Math.max(0, minY - bh - 6), ey1 = Math.min(height - 1, maxY + bh + 6);
+  const ew = ex1 - ex0 + 1, eh = ey1 - ey0 + 1;
+  if (ew * eh > 2500000) return;
+  const integral = [new Float64Array((ew + 1) * (eh + 1)), new Float64Array((ew + 1) * (eh + 1)), new Float64Array((ew + 1) * (eh + 1))];
+  for (let y = 0; y < eh; y++) {
+    let r0 = 0, r1 = 0, r2 = 0;
+    for (let x = 0; x < ew; x++) {
+      const k = ((ey0 + y) * width + ex0 + x) * 4;
+      r0 += source[k]; r1 += source[k + 1]; r2 += source[k + 2];
+      integral[0][(y + 1) * (ew + 1) + x + 1] = integral[0][y * (ew + 1) + x + 1] + r0;
+      integral[1][(y + 1) * (ew + 1) + x + 1] = integral[1][y * (ew + 1) + x + 1] + r1;
+      integral[2][(y + 1) * (ew + 1) + x + 1] = integral[2][y * (ew + 1) + x + 1] + r2;
+    }
+    if ((y & 31) === 31) yield 0.96;
+  }
+  const blurAt = (x, y, c) => {
+    const x0 = Math.max(ex0, x - 4) - ex0, x1 = Math.min(ex1, x + 4) - ex0;
+    const y0 = Math.max(ey0, y - 4) - ey0, y1 = Math.min(ey1, y + 4) - ey0;
+    const I = integral[c], st = ew + 1;
+    return (I[(y1 + 1) * st + x1 + 1] - I[y0 * st + x1 + 1] - I[(y1 + 1) * st + x0] + I[y0 * st + x0]) /
+      ((x1 - x0 + 1) * (y1 - y0 + 1));
+  };
+  const sideOf = (x, y) => Math.sign(line.nx * x + line.ny * y - line.c);
+  // Per-column mask segment bounds.
+  const top = new Int32Array(bw).fill(-1), bot = new Int32Array(bw).fill(-1);
+  for (let x = minX; x <= maxX; x++) for (let y = minY; y <= maxY; y++) {
+    if (!repair[y * width + x]) continue;
+    if (top[x - minX] < 0) top[x - minX] = y;
+    bot[x - minX] = y;
+  }
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      const i = y * width + x;
+      if (!repair[i]) continue;
+      const t = top[x - minX], b = bot[x - minX];
+      if (t < 0) continue;
+      const side = sideOf(x, y);
+      let donorY = -1;
+      // Prefer the nearer boundary's mirror, same stratum only.
+      const cand = (y - t < b - y) ? [2 * t - y - 1, 2 * b - y + 1] : [2 * b - y + 1, 2 * t - y - 1];
+      for (const dy of cand) {
+        if (dy < ey0 + 5 || dy > ey1 - 5 || dy < 0 || dy >= height) continue;
+        if (repair[dy * width + x]) continue;
+        if (sideOf(x, dy) !== side) continue;
+        donorY = dy; break;
+      }
+      if (donorY < 0) continue;
+      const edgeDist = Math.min(y - t, b - y);
+      const fade = Math.min(1, edgeDist / 24);
+      const k = i * 4, dk = (donorY * width + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        const resid = source[dk + c] - blurAt(x, donorY, c);
+        output[k + c] = Math.max(0, Math.min(255, output[k + c] + resid * 0.85 * fade));
+      }
+    }
+    if ((y & 15) === 15) yield 0.97;
+  }
 }
 
 // Edge support of a candidate ceiling line in the ring around the
@@ -1391,7 +1587,9 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
       // Light texture only after a line fill (0.2.71): full-strength
       // texture printed trim grain into the wall (brown excess 2.05%
       // -> 1.68%, RMSE down on every ceiling-line case measured).
-      yield* mapSteps(textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.35, true, edgeLine), 0.88, 0.96, 0.97, 0.97);
+      yield* mapSteps(coarseBoundarySteps(source, output, repair, width, height, { minX, minY, maxX, maxY }), 0.86, 0.93, 0.9, 0.95);
+      yield* mapSteps(mirrorTextureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, edgeLine), 0.93, 0.97, 0.96, 0.97);
+      yield* mapSteps(textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.35, true, edgeLine), 0.97, 0.985, 0.97, 0.97);
       yield* mapSteps(grainSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.55), 0.96, 0.998, 0.975, 0.985);
       yield 1;
       return makeImageData(output, width, height);
@@ -1454,7 +1652,7 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
         if ((y & 15) === 15) yield 0.86 + 0.04 * ((y - minY) / Math.max(1, maxY - minY));
       }
       yield* mapSteps(tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 1, 6, true, edgeLine), 0.90, 0.95, 0.93, 0.96);
-      yield* mapSteps(textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.9, true, edgeLine), 0.95, 0.98, 0.97, 0.97);
+      yield* mapSteps(textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.35, true, edgeLine), 0.95, 0.98, 0.97, 0.97);
       yield* mapSteps(grainSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.55), 0.98, 0.998, 0.975, 0.985);
       yield 1;
       return makeImageData(output, width, height);
@@ -1671,7 +1869,7 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   // the line: RMSE inside the box 27.6 -> 17.7, no white patch.
   if (opts.element && !structured && bw >= 96 && bh >= 64) {
     yield* mapSteps(tonalCorrectSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 1, 6, true, edgeLine), 0.96, 0.98, 0.93, 0.96);
-    yield* mapSteps(textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.9, true, edgeLine), 0.98, 0.99, 0.97, 0.97);
+    yield* mapSteps(textureSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.35, true, edgeLine), 0.98, 0.99, 0.97, 0.97);
     yield* mapSteps(grainSteps(source, output, repair, width, height, { minX, minY, maxX, maxY }, 0.55), 0.99, 0.998, 0.975, 0.985);
   }
   if (structured) {
