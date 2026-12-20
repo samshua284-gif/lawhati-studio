@@ -5,15 +5,19 @@ import {tr} from '../i18n.js';
 // transparent logo was refused as «مساحة التحديد كبيرة» although
 // the box was exactly the element's size). The old ceiling was a
 // flat 40,000 pixels (a 200x200 box) however large the image.
-// The ceiling now scales with the image: 15% of its pixels for
-// blemish removal, 30% for whole-element removal («إزالة عنصر»),
-// bounded so a weak phone still finishes: the solve is async,
-// chunked, and pyramid-reduced on huge boxes.
+// The ceiling now scales with the image: 90% of its pixels for
+// whole-element removal («إزالة عنصر» — 0.2.66, Hilal: star removal
+// succeeded but a box around the whole crescent, ~70% of his
+// 2000x2000 logo, was still refused at the old 30% element ceiling)
+// and likewise for blemish removal by brush or box (Hilal: «وفي
+// ازالة العيب تظهر الرساله باللون الأحمر عندما يكون حجم الفرشاه او
+// المربع كبير»). Memory stays bounded: the solve is async, chunked
+// with progress/cancellation, pyramid-reduced, its bounding box is
+// scale-reduced on huge selections, and a selection on a transparent
+// background clears without any solve at all.
 export function maxSelectionFor(width, height, element = false) {
   const pixels = Math.max(1, width * height);
-  return element
-    ? Math.max(12000, Math.min(1200000, Math.floor(pixels * 0.30)))
-    : Math.max(12000, Math.min(600000, Math.floor(pixels * 0.15)));
+  return Math.max(12000, Math.floor(pixels * 0.90));
 }
 
 // Blemish removal by harmonic (Laplace) inpainting.
@@ -810,7 +814,7 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   // (measured centre alpha 139). When most of the ring around the
   // box is transparent, the cleared place is transparency itself.
   let elementTransparent = false;
-  if (opts.element) {
+  {
     let ringTotal = 0, ringClear = 0;
     const band = 8;
     for (let y = Math.max(0, minY - band); y <= Math.min(height - 1, maxY + band); y++)
@@ -820,6 +824,26 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
         if (source[(y * width + x) * 4 + 3] < 10) ringClear++;
       }
     elementTransparent = ringTotal > 0 && ringClear / ringTotal > 0.5;
+  }
+
+  // Transparent-background element (crescent or star in a transparent
+  // logo): the cleared place is transparency itself, so there is
+  // nothing to solve — clear the repair mask in chunked rows with
+  // progress. This is what makes a ~70%-of-image element box safe
+  // on a weak phone: no pyramid, no float buffers, cancellable
+  // between slices like every other path.
+  if (elementTransparent) {
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        const gi = y * width + x;
+        if (!repair[gi]) continue;
+        const gk = gi * 4;
+        output[gk] = output[gk + 1] = output[gk + 2] = output[gk + 3] = 0;
+      }
+      if ((y & 31) === 31) yield 0.05 + 0.9 * ((y - minY) / Math.max(1, maxY - minY));
+    }
+    yield 1;
+    return makeImageData(output, width, height);
   }
 
   // Structured large selection (shadow bands / texture crossing the mask):
@@ -832,7 +856,7 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   // texture was cleanest. Other structured shapes keep patch fill, now
   // Poisson-blended so its edges cannot show either.
   const narrowLong = Math.max(bw, bh) / Math.max(1, Math.min(bw, bh)) >= 1.8;
-  if (!opts.element && ((Math.max(bw, bh) >= 48 && Math.min(bw, bh) >= 32) || opts.forcePatch) && selected <= 40000 && opts.patch !== false) {
+  if (((Math.max(bw, bh) >= 48 && Math.min(bw, bh) >= 32) || opts.forcePatch) && selected <= 40000 && opts.patch !== false) {
     let sum = 0, sumSq = 0, ringCount = 0;
     const ringPad = Math.max(10, Math.min(40, Math.round(Math.min(bw, bh) / 4)));
     const rx0 = Math.max(0, minX - ringPad), rx1 = Math.min(width - 1, maxX + ringPad);
@@ -866,7 +890,7 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   // at a reduced scale (the fill is smooth; writeback samples it bilinearly
   // inside the repair mask only). Ordinary blemishes keep scale 1 and the
   // exact measured behaviour.
-  const scale = Math.max(1, Math.ceil(Math.sqrt((bw * bh) / 6000000)));
+  const scale = Math.max(1, Math.ceil(Math.sqrt((bw * bh) / (selected > 600000 ? 2500000 : 6000000))));
   const lw = Math.ceil(bw / scale), lh = Math.ceil(bh / scale);
   const finest = makeLevel(lw, lh);
   let fixedSum = [0, 0, 0, 0], fixedCount = 0;
@@ -997,7 +1021,7 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
       output[gk] = output[gk + 1] = output[gk + 2] = output[gk + 3] = 0;
     }
   }
-  if (!structured && !opts.element) {
+  if (!structured) {
     // Strong-detail enhancement (0.2.29, Hilal: «عند ازالة العيب في تحسين
     // تفاصيل أقوى يترك بقعه بيضاء في مكان الازاله ، واقعي متوازن ناجح»):
     // the strong look keeps full model texture + tone/sharpen, so the smooth

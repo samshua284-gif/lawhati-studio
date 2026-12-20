@@ -117,7 +117,8 @@ assert.ok(alphaZero / (W * H) > 0.7, `file on disk transparent ratio ${(alphaZer
 
 // --- 2. selection ceiling scales with the image ---
 assert.ok(maxSelectionFor(2000, 2000) >= 500 * 500, 'star-size box passes on 2000x2000 (blemish)');
-assert.ok(maxSelectionFor(2000, 2000, true) >= 700 * 700, 'element box passes on 2000x2000');
+assert.ok(maxSelectionFor(2000, 2000, true) >= 1400 * 1400, 'crescent-size element box (~70% of image) passes on 2000x2000');
+assert.ok(maxSelectionFor(2000, 2000) >= 1400 * 1400, 'large brush/box blemish selection passes on 2000x2000');
 assert.ok(maxSelectionFor(4000, 3000) > maxSelectionFor(800, 800), 'ceiling grows with image size');
 
 // --- 3. element removal: star gone, its place transparent, crescent intact ---
@@ -141,6 +142,47 @@ assert.equal(tealLeft, 0, 'no trace of the star colour remains');
 const cp = (logo.crescentPoint.y * W + logo.crescentPoint.x) * 4;
 assert.deepEqual([...result.data.subarray(cp, cp + 4)], [212, 165, 32, 255], 'crescent untouched');
 
+// --- 3b. whole-crescent element removal (Hilal: star succeeded,
+// crescent box ~70% of the image was refused as too large) ---
+const crescentMask = new Uint8Array(W * H);
+const cx0 = 80, cy0 = 280, cw = 1400, ch = 1440; // 50.4% of all pixels
+for (let y = cy0; y < cy0 + ch; y++) for (let x = cx0; x < cx0 + cw; x++) crescentMask[y * W + x] = 1;
+assert.ok(cw * ch > 1200000, 'crescent box exceeds the old 30% element ceiling');
+let progressSeen = [];
+const t1 = Date.now();
+const crescentResult = await inpaintAsync(
+  { data: new Uint8ClampedArray(logo.data), width: W, height: H },
+  crescentMask, W, H, { element: true, onProgress: p => progressSeen.push(p) });
+const crescentMs = Date.now() - t1;
+let goldLeft = 0, crescentBoxClear = 0;
+for (let i = 0; i < crescentResult.data.length; i += 4)
+  if (crescentResult.data[i + 3] > 200 && crescentResult.data[i] > 180 && crescentResult.data[i + 1] > 120) goldLeft++;
+for (let y = cy0; y < cy0 + ch; y++) for (let x = cx0; x < cx0 + cw; x++)
+  if (crescentResult.data[(y * W + x) * 4 + 3] < 10) crescentBoxClear++;
+assert.equal(goldLeft, 0, 'crescent completely gone');
+assert.ok(crescentBoxClear / (cw * ch) > 0.99,
+  `crescent place transparent ${(crescentBoxClear / (cw * ch) * 100).toFixed(1)}%`);
+assert.ok(progressSeen.length > 1 && progressSeen[progressSeen.length - 1] === 1,
+  'large element removal reports progress to completion');
+// cancellation still honoured on the large-element path
+const abort = new AbortController(); abort.abort();
+await assert.rejects(
+  inpaintAsync({ data: new Uint8ClampedArray(logo.data), width: W, height: H },
+    crescentMask, W, H, { element: true, signal: abort.signal }),
+  /أُلغيت/, 'large element removal cancellable');
+
+// --- 3c. same large box in blemish mode (brush/box): no red refusal ---
+let blemishProgress = [];
+const blemishResult = await inpaintAsync(
+  { data: new Uint8ClampedArray(logo.data), width: W, height: H },
+  crescentMask, W, H, { onProgress: p => blemishProgress.push(p) });
+let blemishGoldLeft = 0;
+for (let i = 0; i < blemishResult.data.length; i += 4)
+  if (blemishResult.data[i + 3] > 200 && blemishResult.data[i] > 180 && blemishResult.data[i + 1] > 120) blemishGoldLeft++;
+assert.equal(blemishGoldLeft, 0, 'large blemish box removes crescent without refusal');
+assert.ok(blemishProgress.length > 1 && blemishProgress[blemishProgress.length - 1] === 1,
+  'large blemish removal reports progress to completion');
+
 // --- wiring: preview/editor checkerboard, element mode, i18n ---
 const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const retouch = readFileSync(new URL('../src/editor/RetouchEditor.jsx', import.meta.url), 'utf8');
@@ -156,4 +198,5 @@ assert.ok(css.includes('.retouch-stage{background:repeating-conic-gradient'), 'r
 assert.ok(retouch.includes("mode==='element'") && retouch.includes('إزالة عنصر'), 'element removal mode button');
 assert.ok(i18n.includes('"إزالة عنصر": "Remove Element"'), 'element mode English text');
 
+console.log(`crescent element ${cw}x${ch} on 2000x2000 removed in ${crescentMs}ms, place transparent ${(crescentBoxClear / (cw * ch) * 100).toFixed(1)}%`);
 console.log(`transparent-enhance ok: PNG alpha file ratio ${(alphaZero / (W * H) * 100).toFixed(1)}%, star box ${bw}x${bh} on 2000x2000 removed in ${ms}ms, box transparent ${(boxClear / (bw * bh) * 100).toFixed(1)}%, crescent intact`);
