@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import './style.css';
+import { clearSavedDesign } from './editor/designStorage.js';
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {})); }
 
@@ -18,7 +19,7 @@ class ErrorBoundary extends React.Component {
         <h1 style={{ fontSize: 22, margin: 0 }}>حدث خطأ غير متوقع</h1>
         <p style={{ margin: 0, lineHeight: 1.8 }}>أعد فتح التطبيق، وإن تكرر الخطأ فابدأ بتصميم جديد (سيُحذف التصميم المحفوظ الحالي فقط).</p>
         <button onClick={() => location.reload()} style={{ padding: '12px 28px', borderRadius: 10, border: 0, background: '#e9b94f', color: '#171411', fontSize: 16, fontWeight: 700 }}>إعادة فتح التطبيق</button>
-        <button onClick={() => { try { localStorage.removeItem('lawhati-design'); } catch {} location.reload(); }} style={{ padding: '12px 28px', borderRadius: 10, border: '1px solid #e9b94f', background: 'transparent', color: '#fff1d1', fontSize: 16 }}>بدء تصميم جديد</button>
+        <button onClick={async () => { try { await clearSavedDesign(); } catch { try { localStorage.removeItem('lawhati-design'); } catch {} } location.reload(); }} style={{ padding: '12px 28px', borderRadius: 10, border: '1px solid #e9b94f', background: 'transparent', color: '#fff1d1', fontSize: 16 }}>بدء تصميم جديد</button>
       </div>
     );
   }

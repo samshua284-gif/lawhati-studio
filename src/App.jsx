@@ -16,6 +16,7 @@ import {deleteSelectedItem} from './editor/deleteItem.js';
 import {boardOrientation,switchBoardOrientation} from './editor/boardOrientation.js';
 import {clampImageItem,imageExportViewBox,imageVisibleRect,orderFrameFillBehind} from './editor/canvasPan.js';
 import {isVerticalText,setTextOrientation,textVisualBox} from './editor/textOrientation.js';
+import {storeEnhancedAsset,getEnhancedAsset,persistDesignHonest,loadInitialDesign,DESIGN_SAVE_WARNING} from './editor/designStorage.js';
 const CATS=[{id:'sign',label:'لافتات ولوحات',icon:Store,material:'Flex',w:300,h:100,finish:'Satin',dpi:300},{id:'banner',label:'بنرات وإعلانات',icon:FileImage,material:'Flex',w:300,h:100,finish:'Matte',dpi:150},{id:'fabric',label:'أقمشة وملابس',icon:Shirt,material:'Polyester',w:100,h:100,finish:'حسب الخامة',dpi:150},{id:'sticker',label:'استيكر وملصقات',icon:Sticker,material:'Vinyl',w:100,h:50,finish:'Glossy',dpi:300},{id:'paper',label:'مطبوعات ورقية',icon:Printer,material:'Paper',w:21,h:29.7,finish:'Matte',dpi:300}];
 const TEMPLATES=[
  {id:'fashion',name:'ملابس وأزياء',tag:'أناقة وبساطة',bg:'#171b24',gold:'#e7c66d',title:'عالم الأناقة',sub:'أحدث صيحات الموضة • جودة تليق بك',offer:'تشكيلات جديدة'},
@@ -99,48 +100,6 @@ const base64ToBytes=encoded=>{const binary=atob(encoded),bytes=new Uint8ClampedA
 // sharing them avoids duplicating multi-MB strings on every edit (OOM/black screen).
 const snapshot=items=>items.map(x=>({...x}));
 const safeSet=(k,v)=>{try{localStorage.setItem(k,v);return true;}catch{return false;}};
-const openEnhancedStore=()=>new Promise((resolve,reject)=>{
- if(!('indexedDB'in window)){reject(new Error('Persistent image storage is unavailable'));return;}
- const request=indexedDB.open('lawhati-enhanced-assets',1);
- request.onupgradeneeded=()=>{const db=request.result;if(!db.objectStoreNames.contains('images'))db.createObjectStore('images');};
- request.onsuccess=()=>resolve(request.result);
- request.onerror=()=>reject(request.error||new Error('Could not open image storage'));
-});
-const storeEnhancedAsset=async(id,data)=>{
- const db=await openEnhancedStore();
- try{await new Promise((resolve,reject)=>{const tx=db.transaction('images','readwrite');tx.objectStore('images').put(data,id);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('Image storage aborted'));});}
- finally{db.close();}
-};
-const getEnhancedAsset=async id=>{
- const db=await openEnhancedStore();
- try{return await new Promise((resolve,reject)=>{const tx=db.transaction('images','readonly'),request=tx.objectStore('images').get(id);request.onsuccess=()=>resolve(request.result||null);request.onerror=()=>reject(request.error);});}
- finally{db.close();}
-};
-const restoreEnhancedAssets=async()=>{
- const db=await openEnhancedStore();
- try{return await new Promise((resolve,reject)=>{const tx=db.transaction('images','readonly'),request=tx.objectStore('images').getAllKeys(),values=tx.objectStore('images').getAll();tx.oncomplete=()=>resolve(request.result.map((key,i)=>[key,values.result[i]]));tx.onerror=()=>reject(tx.error);});}
- finally{db.close();}
-};
-
-// Persist the design without huge image payloads: localStorage quota is ~5MB,
-// and a quota throw inside an effect used to unmount the whole app (black screen).
-const persistDesign=items=>{
- const slim=items.map(x=>{
-  if(x.type!=='image')return x;
-  const y={...x};
-  if(y.upscaled&&typeof y.src==='string'&&y.src.length>300000){y.src='';y.srcDropped=true;}
-   if(y.upscaled&&typeof y.enhancedOriginalSrc==='string'&&y.enhancedOriginalSrc.length>300000){y.enhancedOriginalSrc='';y.enhancedOriginalSrcDropped=true;}
-  if(typeof y.originalSrc==='string'&&y.originalSrc.length>300000)delete y.originalSrc;
-  if(typeof y.src==='string'&&y.src.length>1500000&&typeof y.originalSrc==='string')y.src=y.originalSrc;
-  return y;
- });
- let json=JSON.stringify(slim);
- if(json.length>3500000){
-  const slimmer=slim.map(x=>x.type==='image'&&typeof x.src==='string'&&x.src.length>600000?{...x,src:'',srcDropped:true}:x);
-  json=JSON.stringify(slimmer);
- }
- safeSet('lawhati-design',json);
-};
 // Encode off the synchronous path; JPEG for opaque photos (a 4MP PNG data-URL
 // is many MB and blew both memory and localStorage), PNG only if transparent.
 const encodeCanvas=canvas=>new Promise((resolve,reject)=>{
@@ -222,26 +181,29 @@ export default function App(){
  },[]);
  useEffect(()=>{const up=()=>setOnline(true),down=()=>setOnline(false);window.addEventListener('online',up);window.addEventListener('offline',down);return()=>{window.removeEventListener('online',up);window.removeEventListener('offline',down)}},[]);
  useEffect(()=>{safeSet('lawhati-quality',quality);},[quality]);
- useEffect(()=>{persistDesign(items);},[items]);
+ // 0.2.50 honest saving: the full design (large/enhanced images
+ // included) lives in IndexedDB; localStorage is only a slim backup.
+ // Nothing is written until the saved design has been loaded, so the
+ // slim first paint can never overwrite the complete saved design.
+ const designReadyRef=useRef(false),designEditedBeforeReadyRef=useRef(false),designLoadStartedRef=useRef(false),initialItemsRef=useRef(items),saveTimerRef=useRef(null),saveWarningRef=useRef(false);
+ const saveDesignNow=next=>{
+  persistDesignHonest(next).then(result=>{
+   if(!result.ok){saveWarningRef.current=true;setNotice(result.warning||DESIGN_SAVE_WARNING,0);}
+   else if(saveWarningRef.current){saveWarningRef.current=false;setNotice('حُفظ التصميم كاملًا داخل التطبيق.',3000);}
+  }).catch(()=>{saveWarningRef.current=true;setNotice(DESIGN_SAVE_WARNING,0);});
+ };
  useEffect(()=>{
-  let cancelled=false;
-  restoreEnhancedAssets().then(entries=>{
-   if(cancelled||!entries.length)return;
-   setItems(current=>{
-    const saved=new Map(entries);
-    let changed=false;
-    const restored=current.map(item=>{
-     const data=saved.get(item.id),original=saved.get(item.id+'-original'),preRetouch=saved.get(item.id+'-pre-retouch');
-     let restored=item;
-     if(item.type==='image'&&item.upscaled&&data&&(!item.src||item.srcDropped)){restored={...restored,src:data,srcDropped:false};changed=true;}
-     if(item.type==='image'&&item.upscaled&&original&&(!item.enhancedOriginalSrc||item.enhancedOriginalSrcDropped)){restored={...restored,enhancedOriginalSrc:original,enhancedOriginalSrcDropped:false};changed=true;}
-     if(item.type==='image'&&item.upscaled&&preRetouch&&preRetouch!==restored.src&&!restored.preRetouchAvailable){restored={...restored,preRetouchAvailable:true};changed=true;}
-     return restored;
-    });
-    return changed?clampImages(restored):current;
-   });
-  }).catch(error=>console.warn('Enhanced image restore skipped',error));
-  return()=>{cancelled=true;};
+  if(!designReadyRef.current){if(items!==initialItemsRef.current)designEditedBeforeReadyRef.current=true;return;}
+  if(saveTimerRef.current)clearTimeout(saveTimerRef.current);
+  saveTimerRef.current=setTimeout(()=>{saveTimerRef.current=null;saveDesignNow(itemsRef.current);},500);
+  return()=>{if(saveTimerRef.current){clearTimeout(saveTimerRef.current);saveTimerRef.current=null;}};
+ },[items]);
+ useEffect(()=>{
+  const flush=()=>{if(designReadyRef.current)saveDesignNow(itemsRef.current);};
+  const onVisibility=()=>{if(document.visibilityState==='hidden')flush();};
+  window.addEventListener('pagehide',flush);
+  document.addEventListener('visibilitychange',onVisibility);
+  return()=>{window.removeEventListener('pagehide',flush);document.removeEventListener('visibilitychange',onVisibility);};
  },[]);
  useEffect(()=>{safeSet('lawhati-print',JSON.stringify(print));},[print]);
  useEffect(()=>{safeSet('lawhati-background',bg);},[bg]);
@@ -267,6 +229,16 @@ export default function App(){
  const imageResolutionChecks=useMemo(()=>items.filter(x=>!x.hidden&&x.type==='image').map(x=>{const pxW=Number(x.sourceWidth||0),pxH=Number(x.sourceHeight||0),cmW=(Number(x.width)||0)/canvasWidth*effectiveWidthCm,cmH=(Number(x.height)||0)/canvasHeight*effectiveHeightCm;const effectiveDpi=pxW>0&&pxH>0&&cmW>0&&cmH>0?Math.min(pxW/(cmW/2.54),pxH/(cmH/2.54)):null;return {id:x.id,dpi:effectiveDpi,...gradeImageResolution(effectiveDpi,resolutionGuide)};}),[items,print,resolutionGuide]);
  const safeAreaChecks=useMemo(()=>{const marginX=27,marginY=canvasHeight*.03;return items.filter(x=>!x.hidden).filter(x=>{const right=(Number(x.x)||0)+(Number(x.width)||0),fontSize=Number(x.fontSize)||24,textHeight=x.type==='text'?String(x.text||'').split(/\\r?\\n/).length*fontSize*(Number(x.lineHeight)||1.2):0,bottom=(Number(x.y)||0)+(x.type==='text'?textHeight:(Number(x.height)||0));return (Number(x.x)||0)<marginX||(Number(x.y)||0)<marginY||right>canvasWidth-marginX||bottom>canvasHeight-marginY;}).map(x=>({id:x.id,label:x.type==='text'?'نص':x.type==='shape'?'شكل':'صورة أو شعار'}));},[items,canvasHeight]);
  const clampImages=(next,h=canvasHeight,w=canvasWidth)=>orderFrameFillBehind(next.map(it=>clampImageItem(it,it.frameContain&&h===canvasHeight?(it.containFrameHeight||baseCanvasHeight):h,it.frameContain&&h===canvasHeight?900:w)),h);
+ useEffect(()=>{
+  if(designLoadStartedRef.current)return;
+  designLoadStartedRef.current=true;
+  loadInitialDesign(initialItemsRef.current).then(result=>{
+   designReadyRef.current=true;
+   if(designEditedBeforeReadyRef.current){saveDesignNow(itemsRef.current);}
+   else setItems(clampImages(result.items));
+   if(result.warning){saveWarningRef.current=result.warning===DESIGN_SAVE_WARNING;setNotice(result.warning,0);}
+  }).catch(()=>{designReadyRef.current=true;saveWarningRef.current=true;setNotice(DESIGN_SAVE_WARNING,0);});
+ },[]);
  const onFrameGrow=(next,nextW)=>{const g=Math.min(4,Math.max(1,Math.round(Number(next)*100)/100));
   if(g>frameGrow&&itemsRef.current.some(it=>it.type==='image'&&it.frameContain))
    setItems(cur=>cur.map(it=>{if(!(it.type==='image'&&it.frameContain))return it;const g=clampImageItem(it,it.containFrameHeight||baseCanvasHeight);return{...it,x:g.x,y:g.y,width:g.width,height:g.height,frameContain:undefined,containFrameHeight:undefined};}));
@@ -369,7 +341,7 @@ export default function App(){
  // stays in that UI: updating src reloads the retouch canvas with
  // the enhanced pre-removal image and he keeps editing; nothing
  // closes. From the enhanced preview it still returns to the editor.
- const restorePreRetouchImage=async(stayInRetouch=false)=>{if(!active||active.type!=='image'||!active.upscaled)return false;if(!active.preRetouchAvailable&&!preRetouchSrcRef.current[active.id]&&!(await getEnhancedAsset(active.id+'-pre-retouch').catch(()=>null))){setSelected(active.id);setNotice('الصورة المحسّنة كما هي؛ لم تُعتمد إزالة عيب بعد، فلا شيء لاستعادته.');return false;}try{const previous=preRetouchSrcRef.current[active.id]||await getEnhancedAsset(active.id+'-pre-retouch');if(!previous){setNotice('تعذر العثور على الصورة المحسّنة المحفوظة قبل إزالة العيب.');return false;}delete preRetouchSrcRef.current[active.id];update(active.id,{src:previous,srcDropped:false,preRetouchAvailable:false});setSelected(active.id);if(!stayInRetouch){setRetouchOpen(false);setEnhancedPreviewOpen(false);}setNotice(stayInRetouch?'تمت استعادة الصورة المحسّنة قبل إزالة العيب، ويمكنك متابعة التعديل.':'تمت استعادة الصورة المحسّنة قبل إزالة العيب في المحرر.',3000);try{await storeEnhancedAsset(active.id,previous);}catch(storageError){console.warn('Could not persist restored enhanced image',storageError);}return true;}catch(error){console.error('Could not restore pre-retouch image',error);setNotice('تعذر استعادة الصورة المحسّنة السابقة.');return false;}};
+ const restorePreRetouchImage=async(stayInRetouch=false)=>{if(!active||active.type!=='image'||!active.upscaled)return false;if(!active.preRetouchAvailable&&!preRetouchSrcRef.current[active.id]&&!(await getEnhancedAsset(active.id+'-pre-retouch').catch(()=>null))){setSelected(active.id);setNotice('الصورة المحسّنة كما هي؛ لم تُعتمد إزالة عيب بعد، فلا شيء لاستعادته.');return false;}try{const previous=preRetouchSrcRef.current[active.id]||await getEnhancedAsset(active.id+'-pre-retouch');if(!previous){setNotice('تعذر العثور على الصورة المحسّنة المحفوظة قبل إزالة العيب.');return false;}delete preRetouchSrcRef.current[active.id];update(active.id,{src:previous,srcDropped:false,preRetouchAvailable:false});setSelected(active.id);if(!stayInRetouch){setRetouchOpen(false);setEnhancedPreviewOpen(false);}setNotice(stayInRetouch?'تمت استعادة الصورة المحسّنة قبل إزالة العيب، ويمكنك متابعة التعديل.':'تمت استعادة الصورة المحسّنة قبل إزالة العيب في المحرر.',3000);try{await storeEnhancedAsset(active.id,previous);}catch(storageError){console.warn('Could not persist restored enhanced image',storageError);setNotice('استُعيدت الصورة المحسّنة، لكن تعذر حفظها الدائم داخل التطبيق. صدّر التصميم أو احفظها في الاستوديو قبل إغلاق التطبيق.',8000);}return true;}catch(error){console.error('Could not restore pre-retouch image',error);setNotice('تعذر استعادة الصورة المحسّنة السابقة.');return false;}};
 const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!data.startsWith('data:image/'))throw new Error('بيانات الصورة الناتجة غير صالحة.');if(typeof imageId!=='string'||!imageId)throw new Error('تعذر تحديد الصورة المطلوب تطبيق النتيجة عليها.');const current=itemsRef.current;const target=current.find(item=>item.id===imageId&&item.type==='image');if(!target)throw new Error('الصورة الأصلية لم تعد موجودة في مساحة العمل.');const previousSrc=target.src,originalSrc=target.enhancedOriginalSrc||target.src;if(!target.preRetouchAvailable)preRetouchSrcRef.current[imageId]=previousSrc;const next=current.map(item=>item.id===imageId?{...item,src:data,enhancedOriginalSrc:originalSrc,srcDropped:false,preRetouchAvailable:true}:item);const clampedNext=clampImages(next);itemsRef.current=clampedNext;setItems(clampedNext);setSelected(imageId);setHistory([]);setFuture([]);setRetouchOpen(false);setPreviewZoom(1);setPreviewSave({status:'idle',message:''});setEnhancedPreviewOpen(true);setNotice('تم تطبيق النتيجة على الصورة. الحفظ والمشاركة اختياريان.');void (async()=>{let resultSaved=true,previousSaved=true;if(!target.preRetouchAvailable){try{await storeEnhancedAsset(imageId+'-pre-retouch',previousSrc);}catch(error){previousSaved=false;console.warn('Could not persist pre-retouch image',error);}}try{await storeEnhancedAsset(imageId,data);}catch(error){resultSaved=false;console.warn('Could not persist retouch result',error);}if(!resultSaved)setNotice('تم تطبيق النتيجة على الصورة، لكن تعذر حفظها الدائم داخل التطبيق. احفظها في الاستوديو أو صدّر التصميم قبل إغلاق التطبيق حتى لا تضيع.',8000);else if(!previousSaved)setNotice('تم تطبيق النتيجة وحفظها، لكن تعذر حفظ النسخة قبل إزالة العيب لاستعادتها لاحقًا.',8000);})();return true;}catch(error){console.error('Retouch approval failed',error);setNotice(error?.message||'تعذر تطبيق النتيجة.');return false;}};
 
  const enhanceOnDevice=async(auto=false)=>{
@@ -465,9 +437,10 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
    if(!outputCtx)throw new Error('Output canvas is unavailable');
    outputCtx.putImageData(new ImageData(result,width,height),0,0);
    const {data}=await encodeCanvas(outputCanvas);
-   // Image persistence is best-effort only; it must never block the enhancement result.
+   // Asset persistence must never block the enhancement result, but a
+   // failure is reported, never silent (the design itself saves whole).
    const enhancedImageId=active.id,sourceForBackup=active.src;delete preRetouchSrcRef.current[enhancedImageId];
-   Promise.resolve().then(async()=>{try{await storeEnhancedAsset(enhancedImageId+'-original',sourceForBackup);await storeEnhancedAsset(enhancedImageId,data);await storeEnhancedAsset(enhancedImageId+'-pre-retouch',data);}catch(storageError){console.warn('Optional enhanced-image persistence unavailable; result remains in the current session',storageError);}});
+   Promise.resolve().then(async()=>{try{await storeEnhancedAsset(enhancedImageId+'-original',sourceForBackup);await storeEnhancedAsset(enhancedImageId,data);await storeEnhancedAsset(enhancedImageId+'-pre-retouch',data);}catch(storageError){console.warn('Enhanced-image persistence unavailable; result remains in the current session',storageError);setNotice('اكتمل التحسين، لكن تعذر حفظ نسخة الاستعادة الدائمة داخل التطبيق. التصميم نفسه يُحفظ كاملًا، واحفظ الصورة في الاستوديو احتياطًا.',8000);}});
    update(active.id,{
     src:data,enhancedOriginalSrc:active.src,sourceWidth:width,sourceHeight:height,upscaled:true,
     localEnhanced:true,autoEnhanced:auto,preRetouchAvailable:false,enhancementMethod:auto?(usedNativeEngine?'real-esrgan-x4-android-auto':'real-esrgan-x4-wasm-auto'):(usedNativeEngine?'real-esrgan-x4-android':'real-esrgan-x4-wasm')
