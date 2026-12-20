@@ -90,10 +90,13 @@ for (const [label, boardH, scale] of [['horizontal', 300, 342 / 900], ['vertical
       };
       for (let step = 1; step <= 12; step++) {
         const angle = target * step / 12;
-        const proposed = boxForRotatedRect(proxy, angle, scale);
+        // Konva's Transformer box rotation is RADIANS (0.2.39:
+        // feeding degrees here hid the field failure where the
+        // photo turned ~2.6deg on a 180deg flip drag).
+        const proposed = { ...boxForRotatedRect(proxy, angle, scale), rotation: angle * Math.PI / 180 };
         box = boundTransformBox(box, proposed, scale, boardH, geom.width / geom.height, ctx);
-        assert.equal(liveRotation, angle, `${label} ${kind} step ${step}: photo rotates by the drag`);
-        assert.equal(box.rotation, angle, `${label} ${kind} step ${step}: handles box same angle`);
+        assert.ok(Math.abs(liveRotation - angle) < 1e-9, `${label} ${kind} step ${step}: photo rotates by the drag`);
+        assert.ok(Math.abs(box.rotation - angle * Math.PI / 180) < 1e-12, `${label} ${kind} step ${step}: handles box same angle (radians to Konva)`);
         assertGlued(geom, boardH, scale, angle, `${label} ${kind} rotater ${angle}deg`);
       }
       // Released at the target angle: still glued; centre kept
@@ -119,11 +122,11 @@ for (const [label, boardH, scale] of [['horizontal', 300, 342 / 900], ['vertical
         x: centre(proxy).x - 2000, y: centre(proxy).y - 2000, width: 4000, height: 4000,
       };
       const out = boundTransformBox(
-        boxForRotatedRect(proxy, rotation, scale),
-        boxForRotatedRect(bigProxy, rotation, scale),
+        { ...boxForRotatedRect(proxy, rotation, scale), rotation: rotation * Math.PI / 180 },
+        { ...boxForRotatedRect(bigProxy, rotation, scale), rotation: rotation * Math.PI / 180 },
         scale, boardH, cropAspect, ctx);
-      assert.equal(out.rotation, rotation, `${label} ${kind} resize ${rotation}deg: angle kept`);
-      const outRect = rectForRotatedBox(out, scale);
+      assert.ok(Math.abs(out.rotation - rotation * Math.PI / 180) < 1e-12, `${label} ${kind} resize ${rotation}deg: angle kept`);
+      const outRect = rectForRotatedBox({ ...out, rotation }, scale);
       const visible = liveGeom;
       assert.ok(bodyInsideFrame(visible, rotation, boardH),
         `${label} ${kind} expanded after ${rotation}deg flip: body inside frame`);

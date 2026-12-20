@@ -143,8 +143,9 @@ for (const [label, boardH, baseScale] of [['horizontal', 300, 342 / 900], ['vert
           onExpand: () => { throw new Error('rotater must not expand'); } };
         for (let step = 1; step <= 12; step++) {
           const angle = target * step / 12;
-          box = boundTransformBox(box, { ...box, rotation: angle }, scale, boardH, aspect, ctx);
-          assert.equal(box.rotation, angle, `${label} flip ${kind}: angle by drag`);
+          // Konva box rotation is radians; onRotate gets degrees.
+          box = boundTransformBox(box, { ...box, rotation: angle * Math.PI / 180 }, scale, boardH, aspect, ctx);
+          assert.ok(Math.abs(box.rotation - angle * Math.PI / 180) < 1e-12, `${label} flip ${kind}: angle by drag`);
         }
       }
       // Rotation slider path (clamp on commit) at hard angles.

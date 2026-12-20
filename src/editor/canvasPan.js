@@ -355,6 +355,14 @@ export function proxyBoxForVisible(visible, scale, canvasHeight, rotation = 0) {
   // enough that every rotated anchor (10px centred on its
   // corners/edges) also lies wholly inside the gold frame.
   // Centre stays the body's centre, so handles stay glued.
+  // 0.2.39: shrink UNIFORMLY (one factor both axes). The old
+  // two-constraint solve divided by cos^2-sin^2, which explodes
+  // near 45deg: for a tall expanded body the proxy width
+  // collapsed to ~0, Konva's min-size guard then swallowed the
+  // last rotation steps (41.3deg on a 45deg drag) and the
+  // handles sat far inside the photo's corners. A uniform
+  // factor keeps the proxy's aspect, the anchors inside the
+  // frame, and the handles on the photo's edges.
   const rad = (Number(rotation) || 0) * Math.PI / 180;
   const cos = Math.abs(Math.cos(rad)), sin = Math.abs(Math.sin(rad));
   if (sin > 1e-9) {
@@ -364,20 +372,15 @@ export function proxyBoxForVisible(visible, scale, canvasHeight, rotation = 0) {
     const cy = visible.y + visible.height / 2;
     const hx0 = ((visible.width - 2 * ix) / 2) * cos + ((visible.height - 2 * iy) / 2) * sin;
     const hy0 = ((visible.width - 2 * ix) / 2) * sin + ((visible.height - 2 * iy) / 2) * cos;
-    const ex = Math.max(0, hx0 + half - Math.min(cx - FRAME_INSET, 900 - FRAME_INSET - cx));
-    const ey = Math.max(0, hy0 + half - Math.min(cy - FRAME_INSET, canvasHeight - FRAME_INSET - cy));
-    if (ex > 0 || ey > 0) {
-      // Need dx*cos+dy*sin>=ex and dx*sin+dy*cos>=ey (dx,dy>=0).
-      let dx, dy;
-      const det = cos * cos - sin * sin;
-      if (Math.abs(det) < 1e-6) { dx = dy = Math.max(ex, ey) / (cos + sin); }
-      else {
-        dx = Math.max(0, (ex * cos - ey * sin) / det);
-        dy = Math.max(0, (ey * cos - ex * sin) / det);
-        if (dx * cos + dy * sin < ex) dx = (ex - dy * sin) / cos;
-        if (dx * sin + dy * cos < ey) dy = (ey - dx * sin) / cos;
-      }
-      ix += dx; iy += dy;
+    const limitX = Math.min(cx - FRAME_INSET, 900 - FRAME_INSET - cx) - half;
+    const limitY = Math.min(cy - FRAME_INSET, canvasHeight - FRAME_INSET - cy) - half;
+    const f = Math.min(1,
+      hx0 > 0 ? limitX / hx0 : 1,
+      hy0 > 0 ? limitY / hy0 : 1);
+    if (f < 1) {
+      const k = Math.max(0.05, f);
+      ix += (1 - k) * (visible.width - 2 * ix) / 2;
+      iy += (1 - k) * (visible.height - 2 * iy) / 2;
     }
   }
   ix = Math.min(ix, Math.max(0, (visible.width - 1) / 2));
@@ -433,6 +436,17 @@ export function dragBoundPosition(pos, scale, width, height, canvasHeight) {
 }
 
 export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect, expandCtx) {
+  // 0.2.39, Hilal: «المقبض العلوي لايعمل عند تحريكه يخرج من إطار
+  // الصوره». Konva's Transformer box carries rotation in RADIANS
+  // (its _getNodeRect: rotation = getAngle(this.rotation())), while
+  // every geometry helper here and the stored item.rotation are in
+  // DEGREES. Feeding the radian value to fitRotatedBody/onRotate
+  // rotated the photo by ~2.6deg on a full 180deg flip drag, and
+  // returning boxForRotatedRect's degree value as the box rotation
+  // made Konva rotate the handles box away from the photo — proven
+  // with the real Konva Transformer under a touch arc on the
+  // rotater itself (scripts/test-rotater-touch.mjs). Convert at
+  // this boundary only: degrees inside, radians back to Konva.
   // 0.2.29, Hilal: «ايضا عند التحريك تدور الصوره بشده اجعلي الدوران
   // حسب تحريك المقابض فقط» — rotation only from the long top handle,
   // by exactly how much he drags it. This bound used to refit the box
@@ -446,7 +460,7 @@ export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect, e
     // that its rotated corners stay inside, and the handles box
     // returned is that body's proxy at the new angle, glued to
     // it. At 180deg the exact start size returns.
-    const rotation = newBox.rotation || 0;
+    const rotation = (newBox.rotation || 0) * 180 / Math.PI;
     if (expandCtx?.startBody || expandCtx?.startGeom) {
       const s1 = Number(scale) > 0 ? Number(scale) : 1;
       const startBody = expandCtx.startBody
@@ -455,7 +469,7 @@ export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect, e
       if (expandCtx.onRotate) expandCtx.onRotate(rotation, body);
       const proxy = proxyBoxForVisible(body, s1, canvasHeight, rotation);
       expandCtx.proxyInsets = proxy.insets;
-      return { ...newBox, ...boxForRotatedRect(proxy, rotation, s1) };
+      return { ...newBox, ...boxForRotatedRect(proxy, rotation, s1), rotation: newBox.rotation };
     }
     if (expandCtx?.onRotate) expandCtx.onRotate(rotation);
     return newBox;
@@ -483,10 +497,10 @@ export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect, e
     // box from the photo by its full size. Convert through the
     // centre both ways; resizing a rotated photo expands about
     // its centre at its aspect, handles glued to its edges.
-    const rotation = Number(newBox.rotation) || 0;
+    const rotation = (Number(newBox.rotation) || 0) * 180 / Math.PI;
     const rotated = Math.abs(((rotation % 360) + 360) % 360) > 1e-9;
     const proxyReq = rotated
-      ? rectForRotatedBox(newBox, s0)
+      ? rectForRotatedBox({ ...newBox, rotation }, s0)
       : { x: newBox.x / s0, y: newBox.y / s0, width: Math.abs(newBox.width) / s0, height: Math.abs(newBox.height) / s0 };
     const requested = {
       x: proxyReq.x - i.left, y: proxyReq.y - i.top,
@@ -503,7 +517,7 @@ export function boundTransformBox(oldBox, newBox, scale, canvasHeight, aspect, e
     if (expandCtx.onExpand) expandCtx.onExpand(body, converted);
     const proxy = proxyBoxForVisible(body, s0, canvasHeight, rotation);
     expandCtx.proxyInsets = proxy.insets;
-    if (rotated) return { ...newBox, ...boxForRotatedRect(proxy, rotation, s0) };
+    if (rotated) return { ...newBox, ...boxForRotatedRect(proxy, rotation, s0), rotation: newBox.rotation };
     return {
       ...newBox,
       x: proxy.x * s0, y: proxy.y * s0,

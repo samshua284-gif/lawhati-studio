@@ -689,14 +689,14 @@ for (const boardH of [300, 2700]) {
   assert.match(canvas, /node\.rotation\(origRotation\);/, 'body drag locks angle every step');
   for (const zoom of [1, 1.75, 2.5]) {
     const scale = fitCanvas(342, 456, 300).scale * zoom;
-    const oldBox = { x: 300 * scale, y: 60 * scale, width: 200 * scale, height: 180 * scale, rotation: 15 };
-    const rotated = boundTransformBox(oldBox, { ...oldBox, rotation: 15 + 30 }, scale, 300, 200 / 180);
-    assert.equal(rotated.rotation, 45, `zoom ${zoom}: rotater drag rotates by exactly its drag`);
+    const oldBox = { x: 300 * scale, y: 60 * scale, width: 200 * scale, height: 180 * scale, rotation: 15 * Math.PI / 180 }; // Konva box rotation: radians
+    const rotated = boundTransformBox(oldBox, { ...oldBox, rotation: 45 * Math.PI / 180 }, scale, 300, 200 / 180);
+    assert.equal(rotated.rotation, 45 * Math.PI / 180, `zoom ${zoom}: rotater drag rotates by exactly its drag`);
     assert.deepEqual({ x: rotated.x, y: rotated.y, width: rotated.width, height: rotated.height },
       { x: oldBox.x, y: oldBox.y, width: oldBox.width, height: oldBox.height },
       `zoom ${zoom}: rotater step box untouched, no spin fight`);
     const resized = boundTransformBox(oldBox, { ...oldBox, width: 260 * scale }, scale, 300, 200 / 180);
-    assert.equal(resized.rotation, 15, `zoom ${zoom}: resize handle keeps angle exactly`);
+    assert.equal(resized.rotation, 15 * Math.PI / 180, `zoom ${zoom}: resize handle keeps angle exactly`);
   }
 }
 

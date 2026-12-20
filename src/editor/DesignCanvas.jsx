@@ -243,11 +243,16 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
    node.getLayer()?.batchDraw();
   },
   onRotate:(rotation,body)=>{
+   // 0.2.39: do NOT change rotateAnchorOffset mid-drag. Changing
+   // the stem length makes the anchor jump away from the finger
+   // and Konva computes the next step from the jumped anchor, so
+   // rotation lags the drag (41.2deg on a 45deg drag, expanded).
+   // The stem is capped inside the frame at render/commit time
+   // (rotateOffset prop) for the committed angle.
    const ctx=expandRef.current;if(ctx){ctx.rotation=rotation;if(body)ctx.pending={...body,cropOffset:ctx.cropOffset,cropAspect:ctx.cropAspect};}
    const node=stageRef.current?.findOne('#'+selectedItem.id);
    if(node){if(body){node.x(body.x+body.width/2);node.y(body.y+body.height/2);node.width(body.width);node.height(body.height);node.offsetX(body.width/2);node.offsetY(body.height/2);
-    const proxy=proxyBoxForVisible(body,scale,canvasHeight,rotation);
-    trRef.current?.rotateAnchorOffset?.(rotateAnchorOffsetForBody(body,proxy,scale,canvasHeight,rotation));}
+}
     node.rotation(rotation);node.getLayer()?.batchDraw();}
   },
  }:undefined;

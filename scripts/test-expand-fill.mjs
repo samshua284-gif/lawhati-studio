@@ -187,14 +187,14 @@ function dragHandle(startGeom, boardH, scale, propose, label, shrinking = false,
   const scale = 342 / 900;
   const oldBox = { x: 16 * scale, y: 16 * scale, width: 868 * scale, height: 268 * scale, rotation: 0 };
   let rotatedBody = null;
-  const out = boundTransformBox(oldBox, { ...oldBox, rotation: 180 }, scale, 300, aspect, {
+  const out = boundTransformBox(oldBox, { ...oldBox, rotation: Math.PI }, scale, 300, aspect, { // Konva box rotation is radians
     startBody: { x: 16, y: 16, width: 868, height: 268 },
     startGeom: { x: 16, y: -470, width: 868, height: 1208 },
     onRotate: (r, body) => { rotated = r; rotatedBody = body; },
     onExpand: () => { throw new Error('rotater must not expand'); },
   });
   assert.equal(rotated, 180, 'long top handle flips expanded photo by its drag');
-  assert.equal(out.rotation, 180, 'rotater step angle exact');
+  assert.equal(out.rotation, Math.PI, 'rotater step angle exact (radians back to Konva)');
   assert.ok(rotatedBody && insideFrame(rotatedBody, 300)
     && Math.abs(rotatedBody.width - 868) < 1e-6 && Math.abs(rotatedBody.height - 268) < 1e-6,
     'flip 180: body inside frame at exact size');
