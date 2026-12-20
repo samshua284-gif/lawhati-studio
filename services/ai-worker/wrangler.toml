@@ -1,7 +1,0 @@
-name = "lawhati-ai"
-main = "worker.js"
-compatibility_date = "2026-12-18"
-
-[[kv_namespaces]]
-binding = "USAGE"
-id = "f61bae67c0c6489ea79a5e2f7e3ffd8a"
