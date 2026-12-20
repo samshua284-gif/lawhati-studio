@@ -79,7 +79,7 @@ check('clone beats automatic', cloneRmse < autoRmse * 0.75,
 // Outside the expanded blend zone (dest box + featherOut ~9% of the
 // short side, 0.2.75): byte-identical.
 let outsideDiff = 0;
-const featherOut1 = Math.max(24, Math.min(110, Math.round(Math.min(dest.w, dest.h) * 0.38)));
+const featherOut1 = Math.max(32, Math.min(140, Math.round(Math.min(dest.w, dest.h) * 0.55))); // 0.2.79 left feather widest
 for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
   const l = toBoxLocal(dest, { x: x + 0.5, y: y + 0.5 });
   if (Math.min(l.x, l.y, dest.w - l.x, dest.h - l.y) >= -featherOut1) continue;
@@ -245,7 +245,7 @@ check('outside expanded zone unchanged', outsideDiff === 0, `differing channel v
   check('texture preserved', ma.hf > mt.hf * 0.8,
     `high-frequency energy after=${ma.hf.toFixed(2)} truth=${mt.hf.toFixed(2)}`);
   let gOutside = 0;
-  const gFeatherOut = Math.max(24, Math.min(110, Math.round(Math.min(gdest.w, gdest.h) * 0.38)));
+  const gFeatherOut = Math.max(32, Math.min(140, Math.round(Math.min(gdest.w, gdest.h) * 0.55)));
   for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
     const l = toBoxLocal(gdest, { x: x + 0.5, y: y + 0.5 });
     if (Math.min(l.x, l.y, gdest.w - l.x, gdest.h - l.y) >= -gFeatherOut) continue;
@@ -443,7 +443,7 @@ check('outside expanded zone unchanged', outsideDiff === 0, `differing channel v
     `jump median L/R/B plane=${rb.left.med}/${rb.right.med}/${rb.bottom.med} boundary=${ra.left.med}/${ra.right.med}/${ra.bottom.med}`);
   check('boundary texture preserved', ra.hf > rt.hf * 0.75,
     `hf boundary=${ra.hf.toFixed(2)} truth=${rt.hf.toFixed(2)}`);
-  const rFeatherOut = Math.max(24, Math.min(110, Math.round(Math.min(rdest.w, rdest.h) * 0.38)));
+  const rFeatherOut = Math.max(24, Math.min(140, Math.round(Math.min(rdest.w, rdest.h) * 0.55))); // 0.2.79 left feather is widest
   let rOutside = 0;
   for (let y = 0; y < RH; y++) for (let x = 0; x < RW; x++) {
     const l = toBoxLocal(rdest, { x: x + 0.5, y: y + 0.5 });
@@ -528,11 +528,91 @@ check('outside expanded zone unchanged', outsideDiff === 0, `differing channel v
   check('0.2.78 frame not painted, upper shadow kept erased, sides kept',
     Math.abs(m78.frameChange) <= Math.abs(m77.frameChange) &&
     m78.upperDip < m77.upperDip + 3 && m78.upperDip < 14 &&
-    Math.abs(m78.leftDip - m77.leftDip) < 0.6 &&
+    m78.leftDip <= m77.leftDip + 0.6 && // 0.2.79 left tip fix improves it
     Math.abs(m78.bottomDip - m77.bottomDip) < 0.6,
     `frameChange ${m77.frameChange.toFixed(1)}->${m78.frameChange.toFixed(1)} upperDip ${m77.upperDip.toFixed(1)}->${m78.upperDip.toFixed(1)} leftDip ${m77.leftDip.toFixed(1)}->${m78.leftDip.toFixed(1)} bottomDip ${m77.bottomDip.toFixed(1)}->${m78.bottomDip.toFixed(1)}`);
 }
 
+
+// 0.2.79 field failure (Hilal on 0.2.78: «جميل جدا بقي الطرف
+// الايسر»): small grey/beige tip left of the patch near the frame
+// (x0.66-0.71, y0.39-0.44 of 1536x2048; tip lum med 148 vs wall
+// left 180, blemish-box same zone 180; tip chroma 0.399/0.349/0.252
+// = wall/patch material, frame 0.524/0.314/0.162 — so not the
+// foreign guard). Scene: wide shadow tip outside the top-left
+// corner (55px, wider than the 40px boundary ray), frame above.
+{
+  const TW = 1000, TH = 1300; let tseed = 11;
+  const trand = () => { tseed = (tseed * 1103515245 + 12345) & 0x7fffffff; return tseed / 0x7fffffff; };
+  const ttruth = new Uint8ClampedArray(TW * TH * 4);
+  for (let y = 0; y < TH; y++) for (let x = 0; x < TW; x++) {
+    const p = (y * TW + x) * 4, lineY = 395 - x * 0.05;
+    const mottle = Math.sin(x * 0.019 + Math.sin(y * 0.015) * 2) * 8
+      + Math.sin((x + y) * 0.007) * 6 + (trand() - 0.5) * 7;
+    let r, g, b;
+    if (y < lineY - 30) { r = 70; g = 135; b = 190; }
+    else if (y < lineY) { r = 155; g = 102; b = 58; }
+    else {
+      const tt = Math.min(1, Math.max(0, (x - 500) / 450) * 0.62 + Math.max(0, (y - 250) / 500) * 0.55);
+      const lum = Math.min(254, 105 + 155 * Math.pow(tt, 1.55)) + mottle;
+      const k = Math.max(0, (254 - lum) / 140);
+      r = lum * (1 + 0.075 * k); g = lum * (1 - 0.01 * k); b = lum * (1 - 0.17 * k);
+    }
+    ttruth[p] = r; ttruth[p + 1] = g; ttruth[p + 2] = b; ttruth[p + 3] = 255;
+  }
+  const tscene = new Uint8ClampedArray(ttruth);
+  const tdest = { x: 660, y: 430, w: 300, h: 175, angle: -8 };
+  for (let y = 0; y < TH; y++) for (let x = 0; x < TW; x++) {
+    const l = toBoxLocal(tdest, { x: x + 0.5, y: y + 0.5 }), p = (y * TW + x) * 4;
+    // Wide shadow tip top-left outside box + normal left/bottom shadow.
+    const tip = l.x >= -55 && l.x < 0 && l.y >= -6 && l.y < 60;
+    const shadow = tip
+      || (l.x >= -26 && l.x < 0 && l.y >= 60 && l.y < tdest.h)
+      || (l.y >= tdest.h && l.y < tdest.h + 24 && l.x >= 0 && l.x < tdest.w);
+    if (shadow) for (let ch = 0; ch < 3; ch++) tscene[p + ch] *= 0.80;
+    if (l.x >= 0 && l.x < tdest.w && l.y >= 0 && l.y < tdest.h) {
+      tscene[p] = 238; tscene[p + 1] = 240; tscene[p + 2] = 242;
+    }
+  }
+  const tsource = { x: 600, y: 830, w: 300, h: 175, angle: -8 };
+  const tLum = v => 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2];
+  const tSample = (data, lx, ly) => {
+    const pt = fromBoxLocal(tdest, { x: lx, y: ly });
+    const p = (Math.round(pt.y) * TW + Math.round(pt.x)) * 4;
+    return [data[p], data[p + 1], data[p + 2]];
+  };
+  const tMetrics = data => {
+    const dip = (x0, x1, y0, y1) => { let s = 0, c = 0, area = 0;
+      for (let lx = x0; lx < x1; lx += 3) for (let ly = y0; ly < y1; ly += 4) {
+        const d = tLum(tSample(ttruth, lx, ly)) - tLum(tSample(data, lx, ly));
+        s += d; c++; if (d > 12) area++;
+      } return { dip: s / c, area: area / c }; };
+    let frameChange = 0, fc = 0;
+    for (let lx = 15; lx < tdest.w - 15; lx += 4)
+      for (let ly = -70; ly < -45; ly += 3) {
+        frameChange += tLum(tSample(data, lx, ly)) - tLum(tSample(tscene, lx, ly)); fc++;
+      }
+    return {
+      tip: dip(-52, -3, 2, 58),
+      leftDip: dip(-22, -3, 70, tdest.h - 15).dip,
+      bottomDip: dip(15, tdest.w - 15, tdest.h + 3, tdest.h + 22).dip,
+      frameChange: frameChange / fc,
+    };
+  };
+  const t78 = await clonePatchAsync({ data: tscene, width: TW, height: TH },
+    tdest, tsource, TW, TH, { harmonize: 'expandGuardAsym' }); // 0.2.78
+  const t79 = await clonePatchAsync({ data: tscene, width: TW, height: TH },
+    tdest, tsource, TW, TH, {});                               // 0.2.79 default
+  const tm78 = tMetrics(t78.data), tm79 = tMetrics(t79.data);
+  console.log(`left-tip 0.2.78: tipDip=${tm78.tip.dip.toFixed(1)} tipArea=${tm78.tip.area.toFixed(2)} leftDip=${tm78.leftDip.toFixed(1)} frameChange=${tm78.frameChange.toFixed(1)}`);
+  console.log(`left-tip 0.2.79: tipDip=${tm79.tip.dip.toFixed(1)} tipArea=${tm79.tip.area.toFixed(2)} leftDip=${tm79.leftDip.toFixed(1)} frameChange=${tm79.frameChange.toFixed(1)}`);
+  check('0.2.79 left tip erased, frame unpainted, sides kept',
+    tm79.tip.dip < tm78.tip.dip * 0.65 && tm79.tip.area < tm78.tip.area * 0.7 &&
+    Math.abs(tm79.frameChange) < 1 &&
+    tm79.leftDip <= tm78.leftDip + 0.6 &&
+    Math.abs(tm79.bottomDip - tm78.bottomDip) < 0.6,
+    `tipDip ${tm78.tip.dip.toFixed(1)}->${tm79.tip.dip.toFixed(1)} tipArea ${tm78.tip.area.toFixed(2)}->${tm79.tip.area.toFixed(2)} frameChange=${tm79.frameChange.toFixed(1)} leftDip ${tm78.leftDip.toFixed(1)}->${tm79.leftDip.toFixed(1)} bottomDip ${tm78.bottomDip.toFixed(1)}->${tm79.bottomDip.toFixed(1)}`);
+}
 
 console.log(failed ? `\n${failed} FAILURES` : '\nALL PASS');
 process.exit(failed ? 1 : 0);

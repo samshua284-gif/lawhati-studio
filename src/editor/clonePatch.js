@@ -1,3 +1,16 @@
+// 0.2.79 field fix: Hilal on 0.2.78 «جميل جدا بقي الطرف الايسر» —
+// small grey/beige tip left of the patch near the frame (tip lum
+// med 148 vs wall left 180, blemish-box same zone 180; tip chroma
+// 0.399/0.349/0.252 = wall material, frame 0.524/0.314/0.162, so
+// not the foreign guard). The shadow tip is wider (~77px on his
+// 1536px-wide result) than the 40px boundary ray, so every left
+// ray sample sat inside the tip, the correction baked its darkness
+// in, and the outward paint had no brighter wall value to lift to.
+// Now left rays reach 64/96px, a brighter same-chroma far sample
+// stands in for true wall extrapolated back to the edge along the
+// gradient, and left-dominant outward dissolve widens to 55% of
+// the short side. 'expandGuardAsym' remains 0.2.78 for measurement.
+//
 // 0.2.78 field fix: Hilal on 0.2.77 «الان الظل ارتفع للاعلى» —
 // the symmetric shadow expansion painted the edge-clamped patch
 // value upward over the wood ceiling frame itself (upper strip lum
@@ -247,7 +260,7 @@ export function harmonisationPlanes(src, dest, source, width, height) {
 // value) around the perimeter, repair contaminated segments, diffuse
 // across the box. Returns {grid, nx, ny, featherOut, outward} or null
 // when harmonisation must not run (transparent either side).
-export function boundaryCorrection(src, dest, source, width, height, improved = true, wantWall = false) {
+export function boundaryCorrection(src, dest, source, width, height, improved = true, wantWall = false, tipFix = false) {
   const px = [0, 0, 0, 0];
   const shortSide = Math.min(dest.w, dest.h);
   const step = Math.max(2, Math.round(shortSide / 70));
@@ -285,9 +298,14 @@ export function boundaryCorrection(src, dest, source, width, height, improved = 
     // shadow remnant — use the farther true wall instead of baking
     // the shadow into the correction. (Legit gradient over this ray
     // is far smaller than a shadow step; measured on Hilal's photo.)
-    const ray = (improved ? [3, 10, 22, 40] : [7, 18, 32, 48])
-      .map(off => avgAt(q.lx + q.nx * off, q.ly + q.ny * off, -q.ny, q.nx))
-      .filter(Boolean);
+    const rayOffsAll = (improved
+      ? (tipFix && q.nx === -1 ? [3, 10, 22, 40, 64, 96] : [3, 10, 22, 40])
+      : [7, 18, 32, 48]);
+    const rayPairs = rayOffsAll
+      .map(off => [off, avgAt(q.lx + q.nx * off, q.ly + q.ny * off, -q.ny, q.nx)])
+      .filter(([, v]) => v);
+    const ray = rayPairs.map(([, v]) => v);
+    const rayOffs = rayPairs.map(([off]) => off);
     q.outside = ray[0] || null;
     if (q.outside) {
       const lum = a => 0.299 * a[0] + 0.587 * a[1] + 0.114 * a[2];
@@ -295,7 +313,24 @@ export function boundaryCorrection(src, dest, source, width, height, improved = 
         return [a[0] / t, a[1] / t, a[2] / t]; };
       const baseChroma = chroma(q.outside);
       let skippedShadow = false;
-      for (const far of ray.slice(1)) {
+      // 0.2.79 left tip: shadow wider than the old 40px ray. Far
+      // samples at 64/96px are true wall; extrapolate their gradient
+      // back to the edge (2*s64 - s96) instead of baking the tip's
+      // darkness into the correction. Leftward wall normally darkens
+      // along the light gradient, so a brighter far sample with wall
+      // chroma is shadow evidence, not gradient.
+      if (tipFix && q.nx === -1 && ray.length >= 6) {
+        const s64 = ray[4], s96 = ray[5];
+        const fc = chroma(s64);
+        const cd = Math.abs(fc[0] - baseChroma[0]) + Math.abs(fc[1] - baseChroma[1])
+          + Math.abs(fc[2] - baseChroma[2]);
+        if (lum(s64) - lum(q.outside) > 8 && cd < 0.10) {
+          q.outside = s64.map((v, ch) => ch < 3
+            ? clampNum(2 * v - s96[ch], 0, 255) : v);
+          skippedShadow = true;
+        }
+      }
+      for (const far of skippedShadow ? [] : ray.slice(1)) {
         const fc = chroma(far);
         const cd = Math.abs(fc[0] - baseChroma[0]) + Math.abs(fc[1] - baseChroma[1])
           + Math.abs(fc[2] - baseChroma[2]);
@@ -308,7 +343,7 @@ export function boundaryCorrection(src, dest, source, width, height, improved = 
       // wall beyond it is itself darker (gradient), so the total
       // rise was smaller. Detect the step shape instead.
       if (improved && !skippedShadow && ray.length >= 3 && q.nx !== 0) { // side rays only: top/bottom gradient steps false-trigger
-        const offs = [3, 10, 22, 40].slice(0, ray.length);
+        const offs = rayOffs;
         for (let i = 2; i < ray.length; i++) {
           const jump = lum(ray[i]) - lum(ray[i - 1]);
           const prevPerPx = Math.max(0,
@@ -614,13 +649,14 @@ export async function clonePatchAsync(imageData, dest, source, width, height, op
     opts.feather ?? Math.round(Math.min(dest.w, dest.h) * 0.05), 6, 40);
   const src = imageData.data;
   const out = new Uint8ClampedArray(src); // the one full copy
-  const mode = opts.harmonize ?? 'expandGuardAsym'; // 0.2.78 default; 'expand' = 0.2.77, 'v76' = 0.2.76 for measurement
+  const mode = opts.harmonize ?? 'expandGuardAsymTip'; // 0.2.79 default; 'expandGuardAsym' = 0.2.78, 'expand' = 0.2.77, 'v76' = 0.2.76 for measurement
   const isExpand = typeof mode === 'string' && mode.startsWith('expand');
-  const asymTop = mode === 'expandAsym' || mode === 'expandAsymHybrid' || mode === 'expandGuardAsym';
+  const asymTop = typeof mode === 'string' && (mode.startsWith('expandAsym') || mode.startsWith('expandGuardAsym'));
+  const tipFix = typeof mode === 'string' && mode.includes('Tip');
   const pixelGuard = typeof mode === 'string' && mode.includes('Guard');
   const corr = (mode === false || mode === 'plane')
     ? null : boundaryCorrection(src, dest, source, width, height,
-      mode !== 'boundary', mode === 'hybrid' || mode === 'hybrid50' || mode === 'expandHybrid' || mode === 'expandAsymHybrid');
+      mode !== 'boundary', mode === 'hybrid' || mode === 'hybrid50' || mode === 'expandHybrid' || mode === 'expandAsymHybrid', tipFix);
   if (corr && isExpand)
     corr.featherOut = clampNum(Math.round(Math.min(dest.w, dest.h) * 0.38), 24, 110);
   const hybridT = mode === 'hybrid' ? 1 : (mode === 'hybrid50' || mode === 'expandHybrid' || mode === 'expandAsymHybrid') ? 0.5 : 0;
@@ -628,7 +664,9 @@ export async function clonePatchAsync(imageData, dest, source, width, height, op
   const harm = corr ? null
     : (opts.harmonize === false ? null
       : harmonisationPlanes(src, dest, source, width, height));
-  const expand = corr ? corr.featherOut : 0;
+  const leftFeather = tipFix
+    ? clampNum(Math.round(Math.min(dest.w, dest.h) * 0.55), 32, 140) : 0;
+  const expand = corr ? Math.max(corr.featherOut, leftFeather) : 0;
   const corners = [[-expand, -expand], [dest.w + expand, -expand],
     [dest.w + expand, dest.h + expand], [-expand, dest.h + expand]]
     .map(([x, y]) => fromBoxLocal(dest, { x, y }));
@@ -649,7 +687,7 @@ export async function clonePatchAsync(imageData, dest, source, width, height, op
     for (let x = minX; x <= maxX; x++) {
       const local = toBoxLocal(dest, { x: x + 0.5, y: y + 0.5 });
       const edge = Math.min(local.x, local.y, dest.w - local.x, dest.h - local.y);
-      if (corr ? edge < -corr.featherOut
+      if (corr ? edge < -expand
         : (local.x < 0 || local.x >= dest.w || local.y < 0 || local.y >= dest.h)) continue;
       const clampLocal = corr && isExpand;
       const sLocal = { x: (clampLocal ? clampNum(local.x, 0, dest.w) : local.x) / dest.w * source.w,
@@ -682,9 +720,11 @@ export async function clonePatchAsync(imageData, dest, source, width, height, op
         const outLeft = -local.x, outRight = local.x - dest.w;
         const topDominant = asymTop && outTop > 0 &&
           outTop >= outBottom && outTop >= outLeft && outTop >= outRight;
+        const leftDominant = tipFix && outLeft > 0 &&
+          outLeft >= outTop && outLeft >= outBottom && outLeft >= outRight;
         const featherSide = topDominant
-          ? clampNum(Math.round(Math.min(dest.w, dest.h) * (mode === 'expandGuardAsym' ? 0.20 : 0.10)), 8, 40)
-          : corr.featherOut;
+          ? clampNum(Math.round(Math.min(dest.w, dest.h) * (mode.startsWith('expandGuardAsym') ? 0.20 : 0.10)), 8, 40)
+          : leftDominant ? leftFeather : corr.featherOut;
         if (edge < -featherSide) continue;
         let w = edge >= 0 ? 1
           : Math.pow(smooth(1 + edge / featherSide), corr.improved ? 0.45 : 1)
