@@ -123,4 +123,28 @@ assert.ok(i18n.includes('"تم الحفظ بنجاح في معرض الصور ب
 assert.ok(java.includes('sniffImageMime(bytes)'), 'native plugin trusts signature, not declared type');
 assert.ok(java.includes('output.write(bytes)'), 'native plugin writes bytes verbatim');
 
+// --- 0.2.67: the button calls the NEW plugin, not the shadowed old one ---
+// The shipped APK is repackaged over an older APK whose classes.dex
+// carries the old PublicMediaPlugin; a same-name class in a later dex
+// would be shadowed. The fixed saver therefore ships as
+// PublicMediaAlpha in its own dex, and the save button path
+// (saveFromPreview -> saveEnhancedImage) must call it, pass the
+// measured transparency, and name the saved file in the notice so
+// Hilal can tell the new file from older white saves.
+const alphaJava = readFileSync(new URL('../native/android/PublicMediaAlphaPlugin.java', import.meta.url), 'utf8');
+assert.ok(app.includes("registerPlugin('PublicMediaAlpha')"), 'new plugin registered in JS');
+assert.ok(app.includes('PublicMediaAlpha.saveImage({base64,mimeType:mime,fileName,transparent})'),
+  'save button path calls PublicMediaAlpha with measured transparency');
+assert.ok(!app.includes('PublicMedia.saveImage'), 'old shadowed plugin no longer called');
+assert.ok(app.includes('tr(" اسم الملف: ")+savedName'), 'success notice names the full saved file');
+assert.ok(i18n.includes('" اسم الملف: ": " File name: "'), 'file-name notice translated');
+assert.ok(alphaJava.includes('@CapacitorPlugin(name = "PublicMediaAlpha")'), 'native plugin name matches JS');
+assert.ok(alphaJava.includes('transparent && !pngHasAlphaChannel(bytes)'),
+  'native plugin refuses a flattened file for a transparent image');
+assert.ok(alphaJava.includes('output.write(bytes)'), 'native plugin writes PNG bytes verbatim');
+assert.ok(alphaJava.includes('result.put("fileName", safeName)'), 'native plugin returns the saved file name');
+const installSh = readFileSync(new URL('./install-public-media-plugin.sh', import.meta.url), 'utf8');
+assert.ok(installSh.includes('PublicMediaAlphaPlugin.java'), 'CI install copies the new plugin');
+assert.ok(installSh.includes('registerPlugin(PublicMediaAlphaPlugin.class)'), 'CI MainActivity registers the new plugin');
+
 console.log(`gallery-save ok: saved PNG alpha ratio ${(ratio * 100).toFixed(1)}%, unique transparent name, flattened file refused`);

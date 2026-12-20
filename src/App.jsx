@@ -7,6 +7,10 @@ import {Printer,ImagePlus,Type,Shapes,Layers,Download,Undo2,Redo2,Sparkles,Ruler
 import DesignCanvas from './editor/DesignCanvas.jsx';
 import RetouchEditor from './editor/RetouchEditor.jsx';
 const PublicMedia=registerPlugin('PublicMedia');
+// 0.2.67: the fixed gallery saver under a new plugin name, because the
+// repackaged APK's classes.dex still carries the old PublicMedia class
+// and would shadow a same-name replacement in a later dex.
+const PublicMediaAlpha=registerPlugin('PublicMediaAlpha');
 const PublicDownload=registerPlugin('PublicDownload');
 const EnhancementWakeLock=registerPlugin('EnhancementWakeLock');
 const NativeImageEnhancement=registerPlugin('NativeImageEnhancement');
@@ -318,9 +322,10 @@ export default function App(){
    if(Capacitor.isNativePlatform()){
     // Save to Android's shared MediaStore Pictures collection, not the
     // app-specific externalMediaDirs folder (which Android removes on uninstall).
-    const saved=await PublicMedia.saveImage({base64,mimeType:mime,fileName});
+    const saved=await PublicMediaAlpha.saveImage({base64,mimeType:mime,fileName,transparent});
     if(!saved?.uri)throw new Error(tr("لم يُرجع نظام الصور مساراً صالحاً للصورة المحفوظة."));
-    const message=transparent?tr("تم الحفظ بنجاح في معرض الصور بصيغة PNG مع الشفافية."):tr("تم الحفظ بنجاح في معرض الصور.");
+    const savedName=saved.fileName||fileName;
+    const message=(transparent?tr("تم الحفظ بنجاح في معرض الصور بصيغة PNG مع الشفافية."):tr("تم الحفظ بنجاح في معرض الصور."))+tr(" اسم الملف: ")+savedName;
     showSaveNotice(message);
     return {ok:true,message};
    }
@@ -330,8 +335,9 @@ export default function App(){
    const url=URL.createObjectURL(blob),a=document.createElement('a');
    a.href=url;a.download=fileName;a.style.display='none';document.body.appendChild(a);a.click();a.remove();
    setTimeout(()=>URL.revokeObjectURL(url),60000);
-   showSaveNotice(tr("بدأ تنزيل الصورة المحسّنة إلى جهازك."));
-   return {ok:true,message:tr("بدأ تنزيل الصورة المحسّنة إلى جهازك.")};
+   const message=tr("بدأ تنزيل الصورة المحسّنة إلى جهازك.")+tr(" اسم الملف: ")+fileName;
+   showSaveNotice(message);
+   return {ok:true,message};
   }catch(error){
    console.error('Enhanced image save failed',error);
    const detail=tr(String(error?.message||error?.code||error||'Unknown error'));

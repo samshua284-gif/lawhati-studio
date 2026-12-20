@@ -246,6 +246,7 @@ export const STRINGS={
  " هذا تكبير فقط دون ضبط إضاءة أو حدّة؛ لم تُستعد تفاصيل غير موجودة في الأصل. يمكنك الآن حفظ النسخة الناتجة على جهازك.": " This is enlargement only, with no lighting or sharpness adjustment; details not in the original were not restored. You can now save the resulting copy to your device.",
  "تم الحفظ بنجاح في معرض الصور.": "Saved successfully to the photo gallery.",
  "تم الحفظ بنجاح في معرض الصور بصيغة PNG مع الشفافية.": "Saved successfully to the photo gallery as a PNG with transparency.",
+ " اسم الملف: ": " File name: ",
  "تعذر التحقق من صيغة الصورة قبل الحفظ.": "Could not verify the image format before saving.",
  "الصورة شفافة لكن ملف الحفظ بلا قناة شفافة؛ لم يُحفظ ملف مسطّح.": "The image is transparent but the save file has no alpha channel; no flattened file was saved.",
  "جارٍ حفظ الصورة في الاستوديو…": "Saving image to gallery…",

@@ -5,6 +5,7 @@ APP_JAVA_DIR="android/app/src/main/java/com/lawhati/studio"
 PLUGIN_DIR="$APP_JAVA_DIR/plugins"
 mkdir -p "$PLUGIN_DIR"
 cp native/android/PublicMediaPlugin.java "$PLUGIN_DIR/PublicMediaPlugin.java"
+cp native/android/PublicMediaAlphaPlugin.java "$PLUGIN_DIR/PublicMediaAlphaPlugin.java"
 cp native/android/PublicDownloadPlugin.java "$PLUGIN_DIR/PublicDownloadPlugin.java"
 cp native/android/EnhancementWakeLockPlugin.java "$PLUGIN_DIR/EnhancementWakeLockPlugin.java"
 cp native/android/NativeImageEnhancementPlugin.java "$PLUGIN_DIR/NativeImageEnhancementPlugin.java"
@@ -29,6 +30,7 @@ package com.lawhati.studio;
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
 import com.lawhati.studio.plugins.PublicMediaPlugin;
+import com.lawhati.studio.plugins.PublicMediaAlphaPlugin;
 import com.lawhati.studio.plugins.PublicDownloadPlugin;
 import com.lawhati.studio.plugins.EnhancementWakeLockPlugin;
 import com.lawhati.studio.plugins.NativeImageEnhancementPlugin;
@@ -38,6 +40,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(PublicMediaPlugin.class);
+        registerPlugin(PublicMediaAlphaPlugin.class);
         registerPlugin(PublicDownloadPlugin.class);
         registerPlugin(EnhancementWakeLockPlugin.class);
         registerPlugin(NativeImageEnhancementPlugin.class);
@@ -48,6 +51,7 @@ public class MainActivity extends BridgeActivity {
 JAVA
 
 test -s "$PLUGIN_DIR/PublicMediaPlugin.java"
+test -s "$PLUGIN_DIR/PublicMediaAlphaPlugin.java"
 test -s "$PLUGIN_DIR/PublicDownloadPlugin.java"
 test -s "$PLUGIN_DIR/EnhancementWakeLockPlugin.java"
 test -s "$PLUGIN_DIR/NativeImageEnhancementPlugin.java"
