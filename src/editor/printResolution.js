@@ -14,6 +14,21 @@ import {tr} from '../i18n.js';
 // This never changes the user-selected DPI or the effective-DPI
 // calculation; it only grades and explains.
 
+// 0.2.62, Hilal's order: the print dialog recommends the DPI
+// automatically from the print size, so the user need not know
+// which of 150/200/300 fits. Declared limits by longest side:
+//   <= 50 cm  -> 300 DPI (card/paper, read up close)
+//   <= 150 cm -> 200 DPI (medium poster/board)
+//   >  150 cm -> 150 DPI (large sign, viewed from afar; lighter file)
+// The user can still change it manually; the dialog then keeps
+// the manual choice for the rest of the session.
+export function recommendedDpi({ widthCm, heightCm }) {
+  const longest = Math.max(Number(widthCm) || 0, Number(heightCm) || 0);
+  if (longest <= 50) return { dpi: 300, tier: 'small', longestCm: longest };
+  if (longest <= 150) return { dpi: 200, tier: 'medium', longestCm: longest };
+  return { dpi: 150, tier: 'large', longestCm: longest };
+}
+
 export function resolutionGuidance({ widthCm, heightCm, selectedDpi }) {
   const longest = Math.max(Number(widthCm) || 0, Number(heightCm) || 0);
   const selected = Number(selectedDpi) > 0 ? Number(selectedDpi) : 300;

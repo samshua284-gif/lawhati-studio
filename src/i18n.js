@@ -601,6 +601,12 @@ export const STRINGS={
  "تعذر إنشاء ملف PDF عند مرحلة ": "Could not create the PDF at the stage: ",
  "). تصميمك ما زال محفوظاً داخل التطبيق.": "). Your design is still saved inside the app.",
  "جارٍ تجهيز ملف PDF للطباعة بالمقاس الفعلي… ": "Preparing the print PDF at actual size… ",
+ "الموصى بها لهذا المقاس: ": "Recommended for this size: ",
+ "لافتة كبيرة تُرى من بعيد، فتكفيها دقة أقل ويكون الملف أخف وأسرع.": "A large sign is viewed from afar, so a lower resolution suffices and the file is lighter and faster.",
+ "مقاس متوسط يُرى من مسافة متوسطة، فالدقة المتوسطة توازن الوضوح وحجم الملف.": "A medium size is viewed from a medium distance, so medium resolution balances clarity and file size.",
+ "مقاس صغير يُقرأ من قرب كالبطاقة والورقة، فيحتاج أعلى دقة.": "A small size is read up close, like a card or sheet, so it needs the highest resolution.",
+ " اختيارك اليدوي يبقى كما هو.": " Your manual choice stays as it is.",
+ " اختيرت تلقائيًا، ويمكنك تغييرها يدويًا.": " Chosen automatically; you can change it manually.",
 };
 const REVERSE={};
 for(const [ar,en] of Object.entries(STRINGS)) if(!(en in REVERSE)) REVERSE[en]=ar;
