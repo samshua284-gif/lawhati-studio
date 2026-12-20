@@ -5,6 +5,20 @@
 // Automatic fill left a ghost on the tilted air-conditioner photo
 // through 0.2.72; real wall pixels cannot reflect a ceiling mural.
 //
+// 0.2.76 field fix: Hilal on 0.2.75 «يبدو احسن قليلا» — faint
+// top trace under the frame + left shadow dip remained; his
+// blemish-box fill on the same photo was cleaner (smooth boundary
+// gradient, column 152->206, no dip) but «لايبدو كتدرج الجدار
+// الحقيقي». Measured clone improvements: edge-extrapolated
+// boundary sampling, shadow-STEP detection on side rays (flat
+// dark then jump, vs gradual gradient), short-foreign-run top
+// boundary fixed to repaired profile, wider/stronger outward
+// dissolve + shadow lift. Synthetic real-gradient: RMSE
+// 6.12->5.68, topErr 9.6->8.9, shadowDip 25.5->13.4, left jump
+// 13->9, gradient rise X 38.6->26.0 (truth 31.1); Y rise
+// overshoots (21.9 vs truth 15.8) — honest remaining limit.
+// opts.harmonize === 'boundary' is 0.2.75 for measurement.
+//
 // 0.2.75 field fix: Hilal's 0.2.74 paste was a flat beige rectangle.
 // Pixel analysis of his result: wall left of the patch lum ~128,
 // wall below ~240, patch flat ~150, bottom edge jump ~66. The plane
@@ -206,7 +220,7 @@ export function harmonisationPlanes(src, dest, source, width, height) {
 // value) around the perimeter, repair contaminated segments, diffuse
 // across the box. Returns {grid, nx, ny, featherOut, outward} or null
 // when harmonisation must not run (transparent either side).
-export function boundaryCorrection(src, dest, source, width, height) {
+export function boundaryCorrection(src, dest, source, width, height, improved = true) {
   const px = [0, 0, 0, 0];
   const shortSide = Math.min(dest.w, dest.h);
   const step = Math.max(2, Math.round(shortSide / 70));
@@ -244,7 +258,7 @@ export function boundaryCorrection(src, dest, source, width, height) {
     // shadow remnant — use the farther true wall instead of baking
     // the shadow into the correction. (Legit gradient over this ray
     // is far smaller than a shadow step; measured on Hilal's photo.)
-    const ray = [7, 18, 32, 48]
+    const ray = (improved ? [3, 10, 22, 40] : [7, 18, 32, 48])
       .map(off => avgAt(q.lx + q.nx * off, q.ly + q.ny * off, -q.ny, q.nx))
       .filter(Boolean);
     q.outside = ray[0] || null;
@@ -253,14 +267,55 @@ export function boundaryCorrection(src, dest, source, width, height) {
       const chroma = a => { const t = Math.max(1, a[0] + a[1] + a[2]);
         return [a[0] / t, a[1] / t, a[2] / t]; };
       const baseChroma = chroma(q.outside);
+      let skippedShadow = false;
       for (const far of ray.slice(1)) {
         const fc = chroma(far);
         const cd = Math.abs(fc[0] - baseChroma[0]) + Math.abs(fc[1] - baseChroma[1])
           + Math.abs(fc[2] - baseChroma[2]);
-        if (lum(far) - lum(q.outside) > 22 && cd < 0.08) { q.outside = far; break; }
+        if (lum(far) - lum(q.outside) > 22 && cd < 0.08) { q.outside = far; skippedShadow = true; break; }
+      }
+      // 0.2.76 shadow-step detection: a shadow remnant is a STEP
+      // (flat dark near samples, then a jump to true wall), while a
+      // legit light gradient rises gradually per pixel. The old
+      // >22 total threshold missed Hilal's left shadow because the
+      // wall beyond it is itself darker (gradient), so the total
+      // rise was smaller. Detect the step shape instead.
+      if (improved && !skippedShadow && ray.length >= 3 && q.nx !== 0) { // side rays only: top/bottom gradient steps false-trigger
+        const offs = [3, 10, 22, 40].slice(0, ray.length);
+        for (let i = 2; i < ray.length; i++) {
+          const jump = lum(ray[i]) - lum(ray[i - 1]);
+          const prevPerPx = Math.max(0,
+            (lum(ray[i - 1]) - lum(ray[0])) / (offs[i - 1] - offs[0]));
+          const jumpPerPx = jump / (offs[i] - offs[i - 1]);
+          const fc = chroma(ray[i]);
+          const cd = Math.abs(fc[0] - baseChroma[0]) + Math.abs(fc[1] - baseChroma[1])
+            + Math.abs(fc[2] - baseChroma[2]);
+          if (jump > 13 && prevPerPx < 0.35 && jumpPerPx > prevPerPx * 2.2 + 0.25 && cd < 0.08) {
+            q.outside = ray[i]; skippedShadow = true; break;
+          }
+        }
+      }
+      // 0.2.76: extrapolate the outside value to the edge itself
+      // (offset 0) from the two near samples, so a steep light
+      // gradient across the old 7px+7px sampling gap no longer
+      // leaves a bottom-edge jump (Hilal's 0.2.75 patch bottom
+      // ~181 vs wall below ~220). Skipped when the near ring was
+      // shadow (far sample already stands in for true wall).
+      if (improved && !skippedShadow && ray[1]) {
+        const fc = chroma(ray[1]);
+        const cd = Math.abs(fc[0] - baseChroma[0]) + Math.abs(fc[1] - baseChroma[1])
+          + Math.abs(fc[2] - baseChroma[2]);
+        if (cd < 0.08)
+          q.outside = q.outside.map((v, ch) => ch < 3
+            ? clampNum(v + (v - ray[1][ch]) * (3 / 7), 0, 255) : v);
       }
     }
-    q.patch = patchAt(q.lx - q.nx * 7, q.ly - q.ny * 7);
+    if (improved) {
+      const p3 = patchAt(q.lx - q.nx * 3, q.ly - q.ny * 3);
+      const p10 = patchAt(q.lx - q.nx * 10, q.ly - q.ny * 10);
+      q.patch = p3.map((v, ch) => ch < 3
+        ? clampNum(v + (v - p10[ch]) * (3 / 7), 0, 255) : v);
+    } else q.patch = patchAt(q.lx - q.nx * 7, q.ly - q.ny * 7);
     if (q.outside) alphaSum += q.outside[3];
     patchAlphaSum += q.patch[3];
   }
@@ -368,12 +423,26 @@ export function boundaryCorrection(src, dest, source, width, height) {
   // cannot restore the ceiling, and fixing them would drag the
   // ceiling mismatch down into the wall part of the box. Free
   // boundary cells relax from their neighbours instead.
+  // Foreign run length per perimeter point (0.2.76 gate below).
+  for (let i = 0; i < N; i++) {
+    if (!pts[i].foreign) { pts[i].foreignRun = 0; continue; }
+    let a = i, b = i;
+    while (pts[(a + N) % N].foreign && i - a < N) a--;
+    while (pts[b % N].foreign && b - i < N) b++;
+    pts[i].foreignRun = b - a - 1;
+  }
   const foreignAt = (filter, key, size) => {
     const seg = pts.filter(filter).sort((a, b) => a[key] - b[key]);
     return t => {
       if (!seg.length) return true;
       let best = seg[0], bd = Infinity;
       for (const q of seg) { const d = Math.abs(q[key] / size - t); if (d < bd) { bd = d; best = q; } }
+      // Short foreign run (frame strip near the box, Hilal's top
+      // edge): fix to the repaired profile so the top row does not
+      // relax darker. Long foreign run (box crossing the ceiling):
+      // leave free, as 0.2.75 — fixing it dragged RMSE 6.5 -> 22.9
+      // on the ceiling-crossing scene.
+      if (improved && best.foreign && best.foreignRun <= N * 0.18) return false;
       return best.foreign;
     };
   };
@@ -384,6 +453,11 @@ export function boundaryCorrection(src, dest, source, width, height) {
   const fixed = new Uint8Array(nx * ny);
   for (let gx = 0; gx < nx; gx++) {
     const u = gx / (nx - 1);
+    // 0.2.76: foreign (frame-side) boundary cells are fixed to the
+    // REPAIRED profile value, not left free. The repaired value
+    // comes from wall neighbours, not the ceiling, and leaving the
+    // top row free let it relax toward the darker interior, which
+    // showed as a faint trace under the frame in Hilal's 0.2.75.
     if (!fTop(u)) fixed[gx] = 1;
     if (!fBottom(u)) fixed[(ny - 1) * nx + gx] = 1;
   }
@@ -405,24 +479,32 @@ export function boundaryCorrection(src, dest, source, width, height) {
         grid[i] = sum / n;
       }
     }
-  const featherOut = clampNum(Math.round(shortSide * 0.09), 8, 48);
-  return { grid, nx, ny, featherOut, pts };
+  // 0.2.76: wider outward dissolve (20% vs 9%) so the shadow
+  // remnant beside the box (Hilal's left dip ~149 vs wall ~174)
+  // is lifted over a broader zone instead of ending in a step.
+  const featherOut = improved
+    ? clampNum(Math.round(shortSide * 0.20), 16, 80)
+    : clampNum(Math.round(shortSide * 0.09), 8, 48);
+  return { grid, nx, ny, featherOut, pts, improved };
 }
 
-function evalCorrection(corr, u, v, out) {
-  const gx = clampNum(u, 0, 1) * (corr.nx - 1);
-  const gy = clampNum(v, 0, 1) * (corr.ny - 1);
+function evalGrid(grid, nx, ny, u, v, out, lo, hi) {
+  const gx = clampNum(u, 0, 1) * (nx - 1);
+  const gy = clampNum(v, 0, 1) * (ny - 1);
   const x0 = Math.floor(gx), y0 = Math.floor(gy);
-  const x1 = Math.min(corr.nx - 1, x0 + 1), y1 = Math.min(corr.ny - 1, y0 + 1);
+  const x1 = Math.min(nx - 1, x0 + 1), y1 = Math.min(ny - 1, y0 + 1);
   const fx = gx - x0, fy = gy - y0;
   for (let ch = 0; ch < 3; ch++) {
-    const a = corr.grid[(y0 * corr.nx + x0) * 3 + ch];
-    const b = corr.grid[(y0 * corr.nx + x1) * 3 + ch];
-    const c = corr.grid[(y1 * corr.nx + x0) * 3 + ch];
-    const d = corr.grid[(y1 * corr.nx + x1) * 3 + ch];
+    const a = grid[(y0 * nx + x0) * 3 + ch];
+    const b = grid[(y0 * nx + x1) * 3 + ch];
+    const c = grid[(y1 * nx + x0) * 3 + ch];
+    const d = grid[(y1 * nx + x1) * 3 + ch];
     out[ch] = clampNum((a * (1 - fx) + b * fx) * (1 - fy)
-      + (c * (1 - fx) + d * fx) * fy, -120, 120);
+      + (c * (1 - fx) + d * fx) * fy, lo, hi);
   }
+}
+function evalCorrection(corr, u, v, out) {
+  evalGrid(corr.grid, corr.nx, corr.ny, u, v, out, -120, 120);
 }
 
 // Outward-paint factor for a pixel outside the box: 0 over foreign
@@ -452,7 +534,8 @@ export async function clonePatchAsync(imageData, dest, source, width, height, op
   const src = imageData.data;
   const out = new Uint8ClampedArray(src); // the one full copy
   const corr = (opts.harmonize === false || opts.harmonize === 'plane')
-    ? null : boundaryCorrection(src, dest, source, width, height);
+    ? null : boundaryCorrection(src, dest, source, width, height,
+      opts.harmonize !== 'boundary'); // 'boundary' = 0.2.75, for measurement
   const harm = corr ? null
     : (opts.harmonize === false ? null
       : harmonisationPlanes(src, dest, source, width, height));
@@ -466,6 +549,7 @@ export async function clonePatchAsync(imageData, dest, source, width, height, op
   const maxY = Math.min(height - 1, Math.ceil(Math.max(...corners.map(c => c.y))));
   const rows = Math.max(1, maxY - minY + 1);
   const px = [0, 0, 0, 0], destRgb = [0, 0, 0], sourceRgb = [0, 0, 0], corrRgb = [0, 0, 0];
+  const wallRgb = [0, 0, 0], lowRgb = [0, 0, 0], fixedRgb = [0, 0, 0];
   const chunkRows = Math.max(4, Math.floor(40000 / Math.max(1, maxX - minX + 1)));
   for (let y = minY; y <= maxY; y++) {
     if ((y - minY) % chunkRows === 0) {
@@ -484,15 +568,27 @@ export async function clonePatchAsync(imageData, dest, source, width, height, op
       const p = (y * width + x) * 4;
       if (corr) {
         evalCorrection(corr, local.x / dest.w, local.y / dest.h, corrRgb);
+        for (let ch = 0; ch < 3; ch++) fixedRgb[ch] = px[ch] + corrRgb[ch];
         // Inside: full corrected patch (boundary correction makes the
         // edge meet the wall; no element rim). Outside: dissolve over
         // the surrounding wall across the expanded blend zone.
-        const w = edge >= 0 ? 1
-          : smooth(1 + edge / corr.featherOut)
+        let w = edge >= 0 ? 1
+          : Math.pow(smooth(1 + edge / corr.featherOut), corr.improved ? 0.45 : 1)
             * outwardFactor(corr, dest, local.x, local.y);
+        // 0.2.76 shadow lift: outward pixels much darker than the
+        // corrected patch value are the element's shadow remnant on
+        // the same wall (foreign frame already zeroed by
+        // outwardFactor) — blend those strongly toward the wall
+        // value instead of leaving Hilal's left dip (~149 vs ~174).
+        if (corr.improved && edge < 0 && w > 0) {
+          const lumSrc = 0.299 * src[p] + 0.587 * src[p + 1] + 0.114 * src[p + 2];
+          const lumCorr = 0.299 * fixedRgb[0] + 0.587 * fixedRgb[1] + 0.114 * fixedRgb[2];
+          if (lumCorr - lumSrc > 12)
+            w = Math.max(w, 0.92 * Math.pow(smooth(1 + edge / corr.featherOut), 0.35));
+        }
         if (w <= 0) continue;
         for (let ch = 0; ch < 3; ch++)
-          out[p + ch] = Math.round(src[p + ch] * (1 - w) + (px[ch] + corrRgb[ch]) * w);
+          out[p + ch] = Math.round(src[p + ch] * (1 - w) + fixedRgb[ch] * w);
         out[p + 3] = Math.round(src[p + 3] * (1 - w) + px[3] * w);
       } else if (harm) {
         const u = local.x / dest.w, v = local.y / dest.h;
