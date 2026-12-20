@@ -531,8 +531,21 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,canvasHeight,select
   assert.match(canvas, /onTouchStart=\{startHandleDrag\(name\)\}/, 'handle touchstart starts custom resize');
   assert.match(canvas, /handleTouchResizePosition\(start,point\(ev\),orig,handle,aspect,canvasHeight,displayScale/,
     'handle drag through real touch path');
-  assert.match(canvas, /const hitSize=Math\.min\(160,Math\.max\(70,36\/scale\)\)/,
-    'handle hit area ~36 screen px, finger-sized');
+  assert.match(canvas, /const hitSize=Math\.max\(90,48\/scale\)/,
+    'handle invisible hit area 48 screen px in both orientations (0.2.25)');
+  // 0.2.25, Hilal: «الصوره تخرج من إطار المقابض وترجع اليه» —
+  // traced on the rendered surface: a grab landing on the photo
+  // beside a handle slid the node imperatively while the handle
+  // frame stayed at the stored geometry (divergence growing each
+  // intermediate touchmove, frame jumping back on touchend). The
+  // slide now publishes the same live geometry the frame/handles
+  // draw from, in every intermediate step, and commits before
+  // clearing it — photo bounds = frame bounds throughout.
+  assert.match(canvas, /onLiveGeom&&onLiveGeom\(\{x:last\.x,y:last\.y,width:shown\.width,height:shown\.height\}\)/,
+    'photo slide publishes live geometry so handle frame follows every step');
+  assert.match(canvas, /onLiveGeom=\{setLiveGeom\}/, 'live geometry wired from Picture to canvas');
+  assert.ok(canvas.indexOf('if(moved)patch(selectedItem.id') < canvas.indexOf('setLiveGeom(null);', canvas.indexOf('if(moved)patch(selectedItem.id')),
+    'handle resize commits before clearing live geometry (no rebound)');
   assert.match(canvas, /x=\{FRAME_INSET\} y=\{FRAME_INSET\} width=\{900-2\*FRAME_INSET\}/,
     'gold frame stroke centred at FRAME_INSET');
   // 0.2.24: visible handle square back to pre-0.2.23 size at

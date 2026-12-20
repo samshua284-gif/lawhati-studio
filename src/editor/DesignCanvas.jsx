@@ -36,7 +36,7 @@ function useImage(src) {
   return loaded.src===src?loaded.image:null;
 }
 function VectorShape({item,onPick,onPatch,canDrag}) {const common={id:item.id,x:item.x,y:item.y,width:item.width,height:item.height,fill:item.fill||'#e9b94f',fillLinearGradientColorStops:item.gradientStops||undefined,fillLinearGradientStartPoint:item.gradientStops?(item.gradientStart||[0,0]):undefined,fillLinearGradientEndPoint:item.gradientStops?(item.gradientEnd||[item.width,item.height]):undefined,stroke:item.stroke||undefined,strokeWidth:item.strokeWidth||0,shadowColor:item.shadowColor||'#000000',shadowBlur:item.shadowBlur||0,shadowOffsetX:0,shadowOffsetY:Math.round((item.shadowBlur||0)/2),shadowEnabled:(item.shadowBlur||0)>0,opacity:item.opacity??1,rotation:item.rotation||0,locked:!!item.locked,draggable:canDrag&&!item.locked,onClick:onPick,onTap:onPick,onDragEnd:e=>onPatch({x:e.target.x(),y:e.target.y()}),onTransformEnd:e=>{const n=e.target;onPatch({x:n.x(),y:n.y(),width:Math.max(8,n.width()*n.scaleX()),height:Math.max(8,n.height()*n.scaleY()),rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}};if(item.shapeKind==='ellipse')return <Ellipse {...common} radiusX={item.width/2} radiusY={item.height/2}/>;if(item.shapeKind==='triangle')return <RegularPolygon {...common} sides={3} radius={Math.min(item.width,item.height)/1.45}/>;if(item.shapeKind==='star')return <Star {...common} numPoints={5} innerRadius={Math.min(item.width,item.height)*.22} outerRadius={Math.min(item.width,item.height)*.48}/>;if(item.shapeKind==='line')return <Line {...common} points={[0,0,item.width,item.height]} fill="none"/>;if(item.shapeKind==='arrow')return <Arrow {...common} points={[0,0,item.width,item.height]} fill={item.fill||'#e9b94f'} pointerLength={14} pointerWidth={14}/>;return <Rect {...common} cornerRadius={item.radius||0}/>;}
-function Picture({item,selected,onPick,onPatch,canvasHeight=300,scale=1,canDrag,geom=null}) {
+function Picture({item,selected,onPick,onPatch,canvasHeight=300,scale=1,canDrag,geom=null,onLiveGeom=null}) {
   const image=useImage(item.src);
   // Display position is clamped into the board frame, so even a design
   // saved by an older version with the image outside the frame shows it
@@ -98,12 +98,25 @@ function Picture({item,selected,onPick,onPatch,canvasHeight=300,scale=1,canDrag,
       last=touchDragPosition(start,point(ev),orig,shown.width,shown.height,canvasHeight,displayScale,PHOTO_INSET);
       if(Math.abs(last.x-orig.x)+Math.abs(last.y-orig.y)>0.5)moved=true;
       node.x(last.x);node.y(last.y);node.getLayer()?.batchDraw();
+      // 0.2.25, Hilal: «الصوره تخرج من إطار المقابض وترجع اليه».
+      // Proven on the rendered surface, tracing every intermediate
+      // touchmove: a grab that lands on the photo beside a handle
+      // (the visible square is ~4px/2px on his phone, the invisible
+      // hit area only ±18px/±13px around it) starts this slide —
+      // the node moved imperatively while the handle frame stayed
+      // at the stored geometry, so the photo exited the frame step
+      // by step and the frame jumped back to it on touchend. The
+      // frame and handles now follow the same live geometry in
+      // every intermediate step, so photo bounds = frame bounds
+      // throughout, wherever the finger lands.
+      onLiveGeom&&onLiveGeom({x:last.x,y:last.y,width:shown.width,height:shown.height});
     };
     const end=ev=>{
       window.removeEventListener('touchmove',move);window.removeEventListener('touchend',end);
       window.removeEventListener('touchcancel',end);window.removeEventListener('mousemove',move);
       window.removeEventListener('mouseup',end);
       if(moved)onPatch({x:last.x,y:last.y});
+      onLiveGeom&&onLiveGeom(null);
     };
     window.addEventListener('touchmove',move,{passive:false});
     window.addEventListener('touchend',end);window.addEventListener('touchcancel',end);
@@ -211,8 +224,10 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
      window.removeEventListener('touchmove',move);window.removeEventListener('touchend',end);
      window.removeEventListener('touchcancel',end);window.removeEventListener('mousemove',move);
      window.removeEventListener('mouseup',end);
-     setLiveGeom(null);
+     // Commit first, then clear the live geometry, so no frame is
+     // ever drawn back at the pre-drag geometry (no rebound).
      if(moved)patch(selectedItem.id,{x:last.x,y:last.y,width:last.width,height:last.height});
+     setLiveGeom(null);
    };
    window.addEventListener('touchmove',move,{passive:false});
    window.addEventListener('touchend',end);window.addEventListener('touchcancel',end);
@@ -225,7 +240,12 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
    ['top-center',selectedGeom.x+selectedGeom.width/2,selectedGeom.y],['bottom-center',selectedGeom.x+selectedGeom.width/2,selectedGeom.y+selectedGeom.height],
    ['middle-left',selectedGeom.x,selectedGeom.y+selectedGeom.height/2],['middle-right',selectedGeom.x+selectedGeom.width,selectedGeom.y+selectedGeom.height/2],
  ]:[];
- const hitSize=Math.min(160,Math.max(70,36/scale));
+ // Invisible hit area only (visible square stays the previous size
+ // Hilal ordered back): 48 screen px, uncapped by orientation, so a
+ // finger aiming at the tiny visible square lands on the handle —
+ // at 36px capped to 160 logical the vertical half-area was ~13px
+ // and his grabs fell on the photo beside the handle (0.2.25).
+ const hitSize=Math.max(90,48/scale);
  const anchorVisual=10; // Hilal 0.2.24: «ارجاع المقابض الى الحجم السابق» — visible square back to the pre-0.2.23 size (Transformer default anchorSize 10); only the invisible hit area stays finger-sized.
  const modeBtn=(value,label,disabled)=><button type="button" className="secondary" aria-pressed={mode===value} disabled={disabled} onClick={()=>setMode(value)} style={{minWidth:44,fontSize:12,lineHeight:1.4,padding:'6px 10px',...(mode===value?{background:'#e9b94f',color:'#171411',fontWeight:'bold'}:{})}}>{label}</button>;
  return <div><div style={{display:'flex',justifyContent:'center',alignItems:'center',gap:12,marginBottom:8,flexWrap:'wrap'}}><button type="button" className="secondary" aria-label="تصغير اللوحة" disabled={zoom<=1} onClick={()=>setZoom(z=>Math.max(1,Math.round((z-.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>−</button><b style={{minWidth:52,textAlign:'center',fontSize:12}}>{Math.round(zoom*100)}٪</b><button type="button" className="secondary" aria-label="تكبير اللوحة" disabled={zoom>=4} onClick={()=>setZoom(z=>Math.min(4,Math.round((z+.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>+</button>{modeBtn('pan','تحريك العرض',zoom<=1)}{modeBtn('move','تحريك العنصر',zoom>1)}</div><div ref={wrapRef} className="konva-wrap" onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} style={{overflow:'auto',justifyContent:zoom>1?'flex-start':'center',maxHeight:frame.h+16,touchAction:'none',cursor:panMode?'grab':'default'}}><Stage ref={stageRef} width={Math.round(900*scale)} height={Math.round(canvasHeight*scale)} scaleX={scale} scaleY={scale} onMouseDown={startPan} onTouchStart={startPan}>
@@ -234,7 +254,7 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
      above the items, so a moving image can never cover/hide it
      (Hilal: «الصوره تتحرك والاطار يختفي»). */}
  <Layer clipX={0} clipY={0} clipWidth={900} clipHeight={canvasHeight}><Rect width={900} height={canvasHeight} fill={background} listening={false}/>
- {orderFrameFillBehind(items,canvasHeight).filter(it=>!it.hidden).map(it=>it.type==='image'?<Picture key={it.id} item={it} selected={selected===it.id} canvasHeight={canvasHeight} scale={scale} canDrag={!panMode} geom={selected===it.id?liveGeom:null} onPick={()=>setSelected(it.id)} onPatch={(p,opts)=>patch(it.id,p,opts)}/>:it.type==='shape'?<VectorShape key={it.id} item={it} canDrag={!panMode} onPick={()=>setSelected(it.id)} onPatch={p=>patch(it.id,p)}/>:<Text key={it.id} id={it.id} x={it.x} y={it.y} width={it.width} text={it.text} fontSize={it.fontSize} fontFamily={it.fontFamily||'Tahoma'} fontStyle={it.bold?'bold':'normal'} lineHeight={it.lineHeight||1.2} letterSpacing={it.letterSpacing||0} fill={it.fill} opacity={it.opacity??1} stroke={it.stroke||undefined} strokeWidth={it.strokeWidth||0} shadowColor={it.shadowColor||'#000000'} shadowBlur={it.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((it.shadowBlur||0)/2)} shadowEnabled={(it.shadowBlur||0)>0} rotation={it.rotation||0} locked={!!it.locked} align={it.align||'center'} draggable={!panMode&&!it.locked} onClick={()=>setSelected(it.id)} onTap={()=>setSelected(it.id)} onDragEnd={e=>patch(it.id,{x:e.target.x(),y:e.target.y()})} onTransformEnd={e=>{const n=e.target;patch(it.id,{x:n.x(),y:n.y(),width:Math.max(50,n.width()*n.scaleX()),fontSize:Math.max(12,n.fontSize()*n.scaleY()),rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}}/>)}
+ {orderFrameFillBehind(items,canvasHeight).filter(it=>!it.hidden).map(it=>it.type==='image'?<Picture key={it.id} item={it} selected={selected===it.id} canvasHeight={canvasHeight} scale={scale} canDrag={!panMode} geom={selected===it.id?liveGeom:null} onLiveGeom={setLiveGeom} onPick={()=>setSelected(it.id)} onPatch={(p,opts)=>patch(it.id,p,opts)}/>:it.type==='shape'?<VectorShape key={it.id} item={it} canDrag={!panMode} onPick={()=>setSelected(it.id)} onPatch={p=>patch(it.id,p)}/>:<Text key={it.id} id={it.id} x={it.x} y={it.y} width={it.width} text={it.text} fontSize={it.fontSize} fontFamily={it.fontFamily||'Tahoma'} fontStyle={it.bold?'bold':'normal'} lineHeight={it.lineHeight||1.2} letterSpacing={it.letterSpacing||0} fill={it.fill} opacity={it.opacity??1} stroke={it.stroke||undefined} strokeWidth={it.strokeWidth||0} shadowColor={it.shadowColor||'#000000'} shadowBlur={it.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((it.shadowBlur||0)/2)} shadowEnabled={(it.shadowBlur||0)>0} rotation={it.rotation||0} locked={!!it.locked} align={it.align||'center'} draggable={!panMode&&!it.locked} onClick={()=>setSelected(it.id)} onTap={()=>setSelected(it.id)} onDragEnd={e=>patch(it.id,{x:e.target.x(),y:e.target.y()})} onTransformEnd={e=>{const n=e.target;patch(it.id,{x:n.x(),y:n.y(),width:Math.max(50,n.width()*n.scaleX()),fontSize:Math.max(12,n.fontSize()*n.scaleY()),rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}}/>)}
  </Layer>
  <Layer><Rect x={FRAME_INSET} y={FRAME_INSET} width={900-2*FRAME_INSET} height={canvasHeight-2*FRAME_INSET} stroke="#e9b94f" strokeWidth={5} cornerRadius={15} listening={false}/>
  <Transformer ref={trRef} rotateEnabled={selectedItem?.type!=='image'} enabledAnchors={selectedItem?.type==='image'?[]:undefined} anchorSize={10} keepRatio={selectedItem?.type==='image'} borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill="#171411" boundBoxFunc={(oldBox,newBox)=>boundTransformBox(oldBox,newBox,scale,canvasHeight,selectedAspect)}/>
