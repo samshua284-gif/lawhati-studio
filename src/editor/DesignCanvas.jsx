@@ -178,14 +178,16 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  const zoom=onFrameGrow?Math.min(4,Math.max(1,Number(frameGrow)||1)):localGrow;
  const baseH=baseCanvasHeight||canvasHeight;
  const effH=onFrameGrow?canvasHeight:grownCanvasHeight(baseH,zoom);
- // 0.2.47: the frame also extends horizontally (see
- // grownCanvasWidth) — side area inside the gold frame is real
- // workspace, first photo's screen size unchanged.
+ // 0.2.48: the frame extends horizontally and vertically in
+ // BOTH orientations, as the vertical does now (Hilal: «اجعلي
+ // تمدد إطار المحرر في الافقي أفقي وعمودي كالعمودي الان»),
+ // while each orientation keeps its own saved image geometry
+ // and grown frame, so editing one never applies to the other.
  const effW=onFrameGrow?Math.min(3600,Math.max(900,Number(canvasWidth)||900)):localGrowW;
  const fit=fitCanvas(frame.w,frame.h,baseH);
  const scale=fit.scale;
  const setZoom=fn=>{const next=Math.min(4,Math.max(1,Math.round(fn(zoom)*100)/100));
-  const nextW=grownCanvasWidth(frame.w,scale,next);
+  const nextW=grownCanvasWidth(frame.w,scale,next,baseH);
   if(next>zoom&&items.some(it=>it.type==='image'&&it.frameContain))
    onCommit(items.map(it=>{if(!(it.type==='image'&&it.frameContain))return it;const g=clampImageItem(it,it.containFrameHeight||baseH);return{...it,x:g.x,y:g.y,width:g.width,height:g.height,frameContain:undefined,containFrameHeight:undefined};}),undefined,{silent:true});
   if(onFrameGrow)onFrameGrow(next,nextW);else{setLocalGrow(next);setLocalGrowW(nextW);}};
@@ -233,6 +235,25 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
  // photo filling the frame keeps the handle inside it.
  const selectedProxy=selectedVisible?proxyBoxForVisible(selectedVisible,scale,effH,selectedItem.rotation||0,effW):null;
  const rotateOffset=selectedProxy?rotateAnchorOffsetForBody(selectedVisible,selectedProxy,scale,effH,selectedItem.rotation||0,effW):50;
+ // 0.2.48: the grown frame extends past the screen width in
+ // both orientations; entering element-move (or selecting /
+ // changing the percentage) auto-pans the view so the selected
+ // photo and its handles are brought on screen, instead of the
+ // photo reading as outside the frame (Hilal's 200% screenshot).
+ const autoPanRef=useRef('');
+ useEffect(()=>{
+  if(panMode||!selectedProxy||!wrapRef.current)return;
+  const key=mode+'|'+selected+'|'+zoom+'|'+effW+'x'+effH+'|'+frame.w+'|'+scale;
+  if(autoPanRef.current===key)return;
+  autoPanRef.current=key;
+  const maxScroll=Math.max(0,effW*scale-frame.w);
+  if(!maxScroll)return;
+  const left=selectedProxy.x*scale,right=(selectedProxy.x+selectedProxy.width)*scale;
+  const desired=right-left+12<=frame.w
+    ? Math.min(Math.max(0,right+6-frame.w),Math.max(0,left-6))
+    : (left+right)/2-frame.w/2;
+  wrapRef.current.scrollLeft=Math.max(0,Math.min(maxScroll,desired));
+ },[panMode,mode,selected,zoom,effW,effH,scale,frame.w,selectedProxy?.x,selectedProxy?.width]);
  const proxyHandlers={
   onTransformStart:()=>{
    if(!selectedGeom)return;

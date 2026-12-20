@@ -49,11 +49,27 @@ export function grownCanvasHeight(baseCanvasHeight, frameGrow) {
 // the screen edges leaving only a small empty margin (12px) on
 // each side, reached at 150%; the extra side area inside it is
 // real workspace for more images, like the extra height of
-// 0.2.46. Where the frame already fills the screen width
-// (horizontal board) it extends past the edges by the percentage
-// and view-pan reveals the side area. The stage scale never
-// changes, so the first photo's screen size is unchanged.
-export function grownCanvasWidth(containerWidth, scale, frameGrow) {
+// 0.2.46. The stage scale never changes, so the first photo's
+// screen size is unchanged.
+//
+// 0.2.48, Hilal on 0.2.47: «الوضع العمودي ناجح نجاح كلي وارجو
+// فصل تعديل الصور فيه عن الافقي، والافقي لايزال يخرج الصوره
+// خارج الاطار», then «عندما تعمل حجم او وضع لصوره في العمودي
+// ينطبق على الافقي ارجو الفصل بينهم», then «اجعلي تمدد إطار
+// المحرر في الافقي أفقي وعمودي كالعمودي الان». So: each
+// orientation keeps its own saved image size/position and grown
+// frame (boardOrientation.js), AND the horizontal editor frame
+// extends horizontally and vertically exactly as the vertical
+// one does now — width by the percentage (past the screen edges
+// where it already fills them, view-pan reveals the side area),
+// height by the percentage. The photo and its handles are
+// clamped inside the grown frame in both orientations, and
+// element-move auto-pans the view so the selected photo is
+// brought on screen instead of reading as outside the frame.
+export function isVerticalBoard(baseCanvasHeight) {
+  return Number(baseCanvasHeight) > 900;
+}
+export function grownCanvasWidth(containerWidth, scale, frameGrow, baseCanvasHeight) {
   const g = Math.min(4, Math.max(1, Number(frameGrow) || 1));
   if (g <= 1) return 900;
   const s = Number(scale) > 0 ? Number(scale) : 1;
