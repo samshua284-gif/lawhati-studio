@@ -499,15 +499,27 @@ function* grainSteps(source, output, repair, width, height, bbox, mult = 0.55, n
 // pull the fill mean toward the surrounding ring mean per channel (capped)
 // so a bright harmonic average cannot stand white. Smooth surroundings
 // (natural look) have low residual sigma and are left untouched.
+//
+// Edge guard (0.2.34): Hilal — «كانت بقعه سوداء صغيره فوق الجفن الايسر
+// بعد ازالته ظهر تشويه فقط في تفاصيل اقوى». A tiny spot above the eyelid
+// sits beside the brow: the ring then mixes skin with dark brow hair, so
+// ring mean/sigma described neither, and a donor carrying brow strokes
+// could win on texture strength and print hair-like distortion into the
+// fill. Ring statistics now come from the skin majority alone (pixels far
+// darker than the ring median excluded when they are the minority),
+// donors are penalised for dark/edge pixels beyond the ring's own share,
+// all donor reaches compete, and cloned residuals are soft-clipped at
+// 2*ringSigma so a hair stroke can never print through.
 function* cloneTextureSteps(source, output, repair, width, height, bbox) {
   const { minX, minY, maxX, maxY } = bbox;
   const bw = maxX - minX + 1, bh = maxY - minY + 1;
   if (bw * bh > 250000 || bw < 12 || bh < 12) return false;
   const blurR = Math.max(3, Math.min(7, Math.round(Math.min(bw, bh) / 10)));
   // Local blur via integral image over the region we may sample: bbox
-  // expanded by one bbox in every direction (donor reach) plus blurR.
-  const ex0 = Math.max(0, minX - bw - blurR - 2), ey0 = Math.max(0, minY - bh - blurR - 2);
-  const ex1 = Math.min(width - 1, maxX + bw + blurR + 2), ey1 = Math.min(height - 1, maxY + bh + blurR + 2);
+  // expanded by the farthest donor reach in every direction plus blurR.
+  const reachX = Math.round(bw * 2.3), reachY = Math.round(bh * 2.3);
+  const ex0 = Math.max(0, minX - reachX - blurR - 2), ey0 = Math.max(0, minY - reachY - blurR - 2);
+  const ex1 = Math.min(width - 1, maxX + reachX + blurR + 2), ey1 = Math.min(height - 1, maxY + reachY + blurR + 2);
   const ew = ex1 - ex0 + 1, eh = ey1 - ey0 + 1;
   if (ew * eh > 1200000) return false;
   const integral = [new Float64Array((ew + 1) * (eh + 1)), new Float64Array((ew + 1) * (eh + 1)), new Float64Array((ew + 1) * (eh + 1))];
@@ -530,19 +542,35 @@ function* cloneTextureSteps(source, output, repair, width, height, bbox) {
       ((x1 - x0 + 1) * (y1 - y0 + 1));
   };
   const lum = (x, y) => { const k = (y * width + x) * 4; return 0.299 * source[k] + 0.587 * source[k + 1] + 0.114 * source[k + 2]; };
-  // Ring statistics: clean pixels in a band around the repair.
+  // Ring statistics: clean pixels in a band around the repair. Beside a
+  // strong edge (brow/eye) the band mixes skin with dark hair; statistics
+  // from the mix match neither and let an edge donor win. When pixels far
+  // darker than the ring median are the minority, they are the edge, and
+  // mean/sigma come from the skin majority alone.
   const band = Math.max(8, Math.round(Math.min(bw, bh) * 0.6));
-  let ringN = 0; const ringMean = [0, 0, 0]; const ringResid = [];
+  const ringPx = [];
   for (let y = Math.max(0, minY - band); y <= Math.min(height - 1, maxY + band); y++) {
     for (let x = Math.max(0, minX - band); x <= Math.min(width - 1, maxX + band); x++) {
       const i = y * width + x;
       if (repair[i]) continue;
-      const k = i * 4;
-      for (let c = 0; c < 3; c++) ringMean[c] += source[k + c];
-      ringN++;
-      if ((x + y) % 2 === 0) ringResid.push(lum(x, y) - (0.299 * blurAt(x, y, 0) + 0.587 * blurAt(x, y, 1) + 0.114 * blurAt(x, y, 2)));
+      ringPx.push([x, y, lum(x, y)]);
     }
     if ((y & 15) === 15) yield 0.94;
+  }
+  if (ringPx.length < 100) return false;
+  const ringLums = ringPx.map(p => p[2]).sort((a, b) => a - b);
+  const ringMedLum = ringLums[ringLums.length >> 1];
+  const darkCut = ringMedLum - 45;
+  const darkN = ringPx.reduce((s, p) => s + (p[2] < darkCut ? 1 : 0), 0);
+  const ringDarkFrac = darkN / ringPx.length;
+  const skinOnly = ringDarkFrac > 0.04 && ringDarkFrac <= 0.45;
+  let ringN = 0; const ringMean = [0, 0, 0]; const ringResid = [];
+  for (const [x, y, l] of ringPx) {
+    if (skinOnly && l < darkCut) continue;
+    const k = (y * width + x) * 4;
+    for (let c = 0; c < 3; c++) ringMean[c] += source[k + c];
+    ringN++;
+    if ((x + y) % 2 === 0) ringResid.push(l - (0.299 * blurAt(x, y, 0) + 0.587 * blurAt(x, y, 1) + 0.114 * blurAt(x, y, 2)));
   }
   if (ringN < 100 || ringResid.length < 40) return false;
   for (let c = 0; c < 3; c++) ringMean[c] /= ringN;
@@ -551,27 +579,32 @@ function* cloneTextureSteps(source, output, repair, width, height, bbox) {
   const rDev = ringResid.map(v => Math.abs(v - rMed)).sort((a, b) => a - b);
   const ringSigma = 1.4826 * rDev[rDev.length >> 1];
   if (ringSigma < 3.2) return false; // natural/smooth: leave successful fill alone
-  // Donor search: shifted copies of the bbox in 8 directions (two reaches).
+  // Donor search: shifted copies of the bbox in 8 directions. All reaches
+  // compete (0.2.34): beside a brow the nearest donor may carry the edge
+  // while a farther one is clean skin.
   let best = null;
-  for (const reach of [1, 1.6]) {
+  for (const reach of [1, 1.6, 2.3]) {
     for (let dir = 0; dir < 8; dir++) {
       const ang = dir * Math.PI / 4;
       const dx = Math.round(Math.cos(ang) * bw * reach), dy = Math.round(Math.sin(ang) * bh * reach);
       if (!dx && !dy) continue;
       const dx0 = minX + dx, dy0 = minY + dy, dx1 = maxX + dx, dy1 = maxY + dy;
       if (dx0 < blurR || dy0 < blurR || dx1 > width - 1 - blurR || dy1 > height - 1 - blurR) continue;
-      let clean = true, n = 0; const mean = [0, 0, 0]; let resSq = 0, gradSq = 0;
+      let clean = true, n = 0; const mean = [0, 0, 0]; let resSq = 0, gradSq = 0, dark = 0, edge = 0;
       for (let y = dy0; y <= dy1 && clean; y += 2) {
         for (let x = dx0; x <= dx1; x += 2) {
           const i = y * width + x;
           if (repair[i]) { clean = false; break; }
           const k = i * 4;
           for (let c = 0; c < 3; c++) mean[c] += source[k + c];
-          const r = lum(x, y) - (0.299 * blurAt(x, y, 0) + 0.587 * blurAt(x, y, 1) + 0.114 * blurAt(x, y, 2));
+          const l = lum(x, y);
+          const r = l - (0.299 * blurAt(x, y, 0) + 0.587 * blurAt(x, y, 1) + 0.114 * blurAt(x, y, 2));
           resSq += r * r;
           const gx = lum(Math.min(width - 1, x + 2), y) - lum(Math.max(0, x - 2), y);
           const gy = lum(x, Math.min(height - 1, y + 2)) - lum(x, Math.max(0, y - 2));
           gradSq += gx * gx + gy * gy;
+          if (l < darkCut) dark++;
+          if (Math.abs(gx) + Math.abs(gy) > 70) edge++;
           n++;
         }
       }
@@ -579,10 +612,14 @@ function* cloneTextureSteps(source, output, repair, width, height, bbox) {
       for (let c = 0; c < 3; c++) mean[c] /= n;
       const donorSigma = Math.sqrt(resSq / n);
       const meanDiff = Math.hypot(mean[0] - ringMean[0], mean[1] - ringMean[1], mean[2] - ringMean[2]);
-      const score = meanDiff + Math.abs(donorSigma - ringSigma) * 2 + Math.sqrt(gradSq / n) * 0.15;
+      // Edge guard: a donor carrying brow/eye structure beyond the ring's
+      // own dark share would print that structure into the fill.
+      const darkExcess = Math.max(0, dark / n - (skinOnly ? 0.03 : ringDarkFrac));
+      const edgeFrac = edge / n;
+      const score = meanDiff + Math.abs(donorSigma - ringSigma) * 2 + Math.sqrt(gradSq / n) * 0.15
+        + darkExcess * 900 + Math.max(0, edgeFrac - 0.05) * 500;
       if (!best || score < best.score) best = { dx, dy, score, donorSigma };
     }
-    if (best) break;
   }
   if (!best) return false;
   // Fill mean per channel, pulled toward ring mean (capped, feathered).
@@ -607,7 +644,10 @@ function* cloneTextureSteps(source, output, repair, width, height, bbox) {
       const t = Math.min(1, Math.max(0, edgeDist) / fadeR);
       const fade = t * t * (3 - 2 * t);
       for (let c = 0; c < 3; c++) {
-        const resid = (source[sk + c] - blurAt(sx, sy, c)) * amp;
+        // Soft-clip at 2*ringSigma: skin texture passes, a hair stroke or
+        // eye edge in the donor cannot print as distortion (0.2.34).
+        const cap = 2 * ringSigma;
+        const resid = cap * Math.tanh((source[sk + c] - blurAt(sx, sy, c)) * amp / cap);
         output[k + c] = Math.max(0, Math.min(255, output[k + c] + (resid + shift[c]) * fade));
       }
     }
