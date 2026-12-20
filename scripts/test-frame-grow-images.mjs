@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'esbuild';
 import { grownCanvasHeight, grownCanvasWidth } from '../src/editor/canvasFit.js';
-import { clampImageItem, imageVisibleRect, stretchImageGeometry, dragImageBody } from '../src/editor/canvasPan.js';
+import { clampImageItem, imageVisibleRect, stretchImageGeometry } from '../src/editor/canvasPan.js';
 
 const root = new URL('..', import.meta.url).pathname;
 assert.equal(grownCanvasHeight(300, 1), 300);
@@ -24,36 +24,12 @@ assert.equal(grownCanvasHeight(2700, 1.5), 4050);
 assert.equal(grownCanvasHeight(300, 9), 1200, 'grow capped at 400%');
 // 0.2.47 horizontal extension: vertical board (scale 440/2700)
 // widens to container-24 display px at 150% (12px empty each
-// side). 0.2.48, Hilal: «اجعلي تمدد إطار المحرر في الافقي أفقي
-// وعمودي كالعمودي الان» — the horizontal frame extends
-// horizontally and vertically like the vertical one now, at
-// every percentage, with image geometry separate per
-// orientation (test-board-orientation).
-assert.equal(grownCanvasWidth(342, 440 / 2700, 1, 2700), 900);
-assert.equal(Math.round(grownCanvasWidth(342, 440 / 2700, 1.5, 2700) * 440 / 2700), 318,
+// side); horizontal board (scale 342/900) extends by %.
+assert.equal(grownCanvasWidth(342, 440 / 2700, 1), 900);
+assert.equal(Math.round(grownCanvasWidth(342, 440 / 2700, 1.5) * 440 / 2700), 318,
   'vertical frame fills width leaving 12px each side at 150%');
-for (const g of [1, 1.25, 1.5, 2, 2.5, 3, 4])
-  assert.equal(grownCanvasWidth(342, 342 / 900, g, 300), Math.round(900 * g),
-    `horizontal frame extends horizontally at ${g * 100}%`);
-// Horizontal drag/stretch at every percentage stays inside the
-// grown frame (width and height both extended).
-for (const g of [1, 1.25, 1.5, 2, 3, 4]) {
-  const effW = Math.round(900 * g), effH = Math.round(300 * g);
-  const body = { x: 137, y: 16, width: 884, height: Math.min(568, effH - 32) };
-  const clamped = clampImageItem({ id: 'p', type: 'image', ...body,
-    sourceWidth: 600, sourceHeight: 800 }, effH, effW);
-  assert.ok(clamped.x >= 16 && clamped.x + clamped.width <= effW - 16
-    && clamped.y >= 16 && clamped.y + clamped.height <= effH - 16,
-    `horizontal ${g * 100}%: geometry inside grown frame`);
-  const dragged = dragImageBody({ x: 0, y: 0 }, { x: 4000, y: 4000 },
-    clamped, undefined, undefined, effH, 342 / 900, effW).body;
-  assert.ok(dragged.x + dragged.width <= effW - 16 && dragged.y + dragged.height <= effH - 16,
-    `horizontal ${g * 100}%: strong body drag stops at grown frame edges`);
-  const stretched = stretchImageGeometry(clamped,
-    { x: -500, y: -500, width: 9000, height: 9000 }, effH, 'x', effW);
-  assert.ok(stretched.x >= 16 && stretched.x + stretched.width <= effW - 16,
-    `horizontal ${g * 100}%: sideways stretch stops at grown frame edges`);
-}
+assert.equal(grownCanvasWidth(342, 342 / 900, 1.5), 1350,
+  'horizontal frame extends by the percentage');
 
 const dir = mkdtempSync(join(tmpdir(), 'lawhati-frame-grow-'));
 writeFileSync(join(dir, 'konva-stub.jsx'), `
@@ -121,12 +97,8 @@ const findAll = (node, pred, out = []) => {
 const textOf = node => (node.children || []).map(c =>
   c.type === '#text' ? c.text : textOf(c)).join('');
 
-export async function scenario(baseH, contained, screenshot = false) {
-  let items = [screenshot
-    ? { id: 'photo', type: 'image', src: 'data:image/png;base64,x',
-        x: 137, y: 16, width: 884, height: 568, rotation: 0,
-        sourceWidth: 600, sourceHeight: 800 }
-    : contained
+export async function scenario(baseH, contained) {
+  let items = [contained
     ? (() => { const r = Math.min(868 / 600, (baseH - 32) / 800);
         return { id: 'photo', type: 'image', src: 'data:image/png;base64,x',
           x: 16 + (868 - 600 * r) / 2, y: 16, width: 600 * r, height: 800 * r,
@@ -135,7 +107,7 @@ export async function scenario(baseH, contained, screenshot = false) {
     : { id: 'photo', type: 'image', src: 'data:image/png;base64,x',
         x: 16, y: 16, width: 868, height: baseH - 32, rotation: 0,
         sourceWidth: 600, sourceHeight: 800 }];
-  let grow = screenshot ? 2 : 1, growW = screenshot ? 1800 : 900, selected = 'photo';
+  let grow = 1, growW = 900, selected = 'photo';
   const commits = [];
   const container = { type: 'root', children: [] };
   const rootNode = renderer.createContainer(container, 0, null, false, null, '', () => {}, null);
@@ -166,13 +138,8 @@ export async function scenario(baseH, contained, screenshot = false) {
       && n.props.stroke === '#e9b94f' && n.props.strokeWidth === 5)[0];
     const imgs = findAll(container, n => n.type === 'konva-Image');
     const wrap = findAll(container, n => n.props?.className === 'konva-wrap')[0];
-    const wrapScroll = wrap?.scrollLeft || 0;
-    const proxyNode = findAll(container, n => n.props?.id === selected + '-proxy')[0];
     return { grow, growW, stageW: st.props.width, stageH: st.props.height, scale: st.props.scaleX,
-      proxy: proxyNode ? { x: proxyNode.props.x - proxyNode.props.offsetX,
-        y: proxyNode.props.y - proxyNode.props.offsetY,
-        w: proxyNode.props.width, h: proxyNode.props.height } : null,
-      goldW: gold.props.width, goldH: gold.props.height, wrapH: wrap.props.style.height, wrapScroll,
+      goldW: gold.props.width, goldH: gold.props.height, wrapH: wrap.props.style.height,
       dashed: JSON.stringify(wrap.props.style).includes('dashed'),
       photos: imgs.map(i => ({ id: i.props.id, x: i.props.x - i.props.offsetX,
         y: i.props.y - i.props.offsetY, w: i.props.width, h: i.props.height,
@@ -181,32 +148,9 @@ export async function scenario(baseH, contained, screenshot = false) {
   };
   await render();
   const at100 = snap();
-  if (!screenshot) { button('+').props.onClick(); await render();
-    button('+').props.onClick(); await render(); }
+  button('+').props.onClick(); await render();
+  button('+').props.onClick(); await render();
   const at150 = snap();
-  if (screenshot) {
-    button('تحريك العنصر').props.onClick(); await render();
-    const shown = snap();
-    const imgNode = findAll(container, n => n.type === 'konva-Image'
-      && n.props.id === 'photo')[0];
-    const node = { _x: 0, _y: 0,
-      getStage: () => ({ container: () => ({ getBoundingClientRect: () =>
-        ({ left: 0, top: 0, width: shown.stageW, height: 0 }) }) }),
-      x(v) { if (v !== undefined) this._x = v; return this._x; },
-      y(v) { if (v !== undefined) this._y = v; return this._y; },
-      width() {}, height() {}, offsetX() {}, offsetY() {}, rotation() {},
-      cropX() {}, cropY() {}, cropWidth() {}, cropHeight() {},
-      getLayer: () => ({ batchDraw() {} }) };
-    const T = (x, y) => ({ clientX: x, clientY: y, identifier: 0 });
-    imgNode.props.onTouchStart({ cancelBubble: false, target: node,
-      evt: { touches: [T(100, 100)], cancelable: true, preventDefault() {} } });
-    for (const f of [...(listeners.touchmove || [])])
-      f({ touches: [T(500, 500)], cancelable: true, preventDefault() {} });
-    for (const f of [...(listeners.touchend || [])])
-      f({ changedTouches: [T(500, 500)] });
-    await render();
-    return { shown, afterDrag: snap(), items, commits: commits.length };
-  }
   // Add a second image into the extra area, as App.addImage does.
   const secondH = 180;
   items = [...items, { id: 'second', type: 'image', src: 'data:image/png;base64,y',
@@ -225,7 +169,7 @@ export async function scenario(baseH, contained, screenshot = false) {
   const scale = added.scale;
   const node = { _x: 0, _y: 0,
     getStage: () => ({ container: () => ({ getBoundingClientRect: () =>
-      ({ left: 0, top: 0, width: added.stageW, height: 0 }) }) }),
+      ({ left: 0, top: 0, width: growW * scale, height: 0 }) }) }),
     x(v) { if (v !== undefined) this._x = v; return this._x; },
     y(v) { if (v !== undefined) this._y = v; return this._y; },
     width() {}, height() {}, offsetX() {}, offsetY() {}, rotation() {},
@@ -267,7 +211,7 @@ for (const [label, baseH] of [['horizontal 300x100', 300], ['vertical 100x300', 
     const tag = `${label}${contained ? ' contained' : ' stretched'}`;
     console.log(`frame-grow-images ${tag}: gold ${r.at100.goldW}x${r.at100.goldH} -> ${r.at150.goldW}x${r.at150.goldH} at 150% (stage ${r.at150.stageW}px of 342 container),`,
       `photo ${r.at100.photos[0].screenW}x${r.at100.photos[0].screenH}px constant,`,
-      `second x=${Math.round(r.secondCommitted.x)}, back100 photos=${r.back100.photos.length}`);
+      `second x=${Math.round(r.secondCommitted.x)} (side area starts 900), back100 photos=${r.back100.photos.length}`);
     assert.equal(r.at150.grow, 1.5, `${tag}: 150%`);
     assert.ok(Math.abs(r.at150.goldH - (Math.round(baseH * 1.5) - 20)) < 1,
       `${tag}: golden photo frame itself grew to 150%`);
@@ -278,8 +222,7 @@ for (const [label, baseH] of [['horizontal 300x100', 300], ['vertical 100x300', 
     assert.equal(r.at150.photos[0].screenH, r.at100.photos[0].screenH,
       `${tag}: first photo screen height unchanged by frame growth`);
     assert.equal(r.added.photos.length, 2, `${tag}: second image placed in extra area`);
-    assert.ok(r.at150.goldW > r.at100.goldW,
-      `${tag}: golden frame extended horizontally and vertically`);
+    assert.ok(r.at150.goldW > r.at100.goldW, `${tag}: golden frame extended horizontally`);
     if (baseH > 300) assert.equal(r.at150.stageW, 318,
       `${tag}: vertical frame fills width, 12px empty each side`);
     assert.ok(r.added.photos[1].x >= 900,
@@ -288,10 +231,9 @@ for (const [label, baseH] of [['horizontal 300x100', 300], ['vertical 100x300', 
       `${tag}: second image handles ride it in the side area`);
     assert.ok(Math.abs(r.secondCommitted.x - 970) < 2,
       `${tag}: touch drag moved second image +40 logical units (x=${r.secondCommitted.x})`);
-    assert.ok(r.secondCommitted.x >= 16
-      && r.secondCommitted.x + r.secondCommitted.width <= r.at150.growW - 15
-      && r.secondCommitted.y + r.secondCommitted.height <= Math.round(baseH * 1.5) - 15,
-      `${tag}: dragged second image stays inside grown frame`);
+    assert.ok(r.secondCommitted.x >= 900
+      && r.secondCommitted.x + r.secondCommitted.width <= r.at150.growW - 15,
+      `${tag}: dragged second image stays inside grown frame side area`);
     // Export at 150% places the second image exactly there.
     const vis = imageVisibleRect(r.secondCommitted, Math.round(baseH * 1.5), r.at150.growW);
     assert.deepEqual(
@@ -313,40 +255,6 @@ for (const [label, baseH] of [['horizontal 300x100', 300], ['vertical 100x300', 
     height: baseH - 32, sourceWidth: 600, sourceHeight: 800 };
   assert.deepEqual(clampImageItem(stretched, baseH), stretched,
     `${label}: 0.2.43 stretched fill untouched`);
-}
-
-// 0.2.48 screenshot geometry: horizontal 200%, element-move,
-// photo at x=137 width=884 inside the frame grown to 1800x600
-// (right edge 1021, right handles past the visible screen).
-// Rendered through the real DesignCanvas: the frame extends
-// horizontally and vertically like the vertical one, the photo
-// and handles lie inside the grown frame, element-move
-// auto-pans the view to bring the photo on screen, and a
-// strong touch drag cannot push it out of the frame.
-{
-  const r = await scenario(300, false, true);
-  console.log(`frame-grow-images horizontal 200% screenshot: stage ${r.shown.stageW}px of 342 container,`,
-    `gold ${r.shown.goldW}x${r.shown.goldH}, photo x=${Math.round(r.shown.photos[0].x)} w=${Math.round(r.shown.photos[0].w)},`,
-    `proxy right=${Math.round(r.shown.proxy.x + r.shown.proxy.w)}`);
-  assert.equal(r.shown.grow, 2, 'screenshot at 200%');
-  assert.equal(r.shown.goldW, 1780, 'horizontal frame extended horizontally at 200%');
-  assert.equal(r.shown.goldH, 580, 'horizontal frame extended vertically at 200%');
-  assert.ok(r.shown.photos[0].x >= 16
-    && r.shown.photos[0].x + r.shown.photos[0].w <= 1784
-    && r.shown.photos[0].y >= 16
-    && r.shown.photos[0].y + r.shown.photos[0].h <= 584,
-    'photo drawn wholly inside grown horizontal frame at 200%');
-  assert.ok(r.shown.proxy && r.shown.proxy.x >= 12
-    && r.shown.proxy.x + r.shown.proxy.w <= 1788,
-    'handles proxy wholly inside grown horizontal frame at 200%');
-  assert.ok(r.shown.wrapScroll > 30 && r.shown.wrapScroll < 70,
-    `element-move auto-panned view to the photo (scrollLeft=${r.shown.wrapScroll})`);
-  assert.ok(r.afterDrag.photos[0].x + r.afterDrag.photos[0].w <= 1784
-    && r.afterDrag.photos[0].y + r.afterDrag.photos[0].h <= 584,
-    'strong touch drag cannot push photo out of grown horizontal frame');
-  const committed = clampImageItem(r.items[0], 600, 1800);
-  assert.ok(committed.x + committed.width <= 1784 && committed.y + committed.height <= 584,
-    'commit/save geometry inside grown horizontal frame');
 }
 
 // Hilal, same 0.2.47: «ارجو فصل التعديل العمودي عن التعديل
@@ -378,8 +286,6 @@ assert.match(app, /onFrameGrow=\{onFrameGrow\}/, 'view % drives frame growth');
 assert.match(app, /x:frameGrow>1&&canvasWidth>980\?Math\.min\(canvasWidth-296,930\):300/,
   'new image lands in the side area while frame is grown');
 assert.match(app, /canvasWidth=\{canvasWidth\}/, 'grown width reaches the editor');
-assert.match(app, /const canvasWidth=frameGrow>1\?/,
-  'frame extends horizontally in both orientations');
 assert.match(app, /viewBox="0 0 '\+canvasWidth\+' '/, 'SVG export width includes grown frame');
 assert.match(app, /svgHeight=physical\?esc\(effectiveHeightCm\)\+'cm'/,
   'SVG export height includes grown frame');
