@@ -179,8 +179,8 @@ assert.match(canvas, /تحريك العنصر/, 'element-move mode button labell
 assert.match(canvas, /useEffect\(\(\)=>\{setMode\(\(onFrameGrow\?\(Number\(frameGrow\)\|\|1\):localGrow\)>1\?'pan':'move'\);\},\[frameGrow,localGrow\]\);/, 'growing frame switches to view-pan, 100% back to element-move (0.2.46)');
 assert.match(canvas, /canDrag=\{!panMode\}/, 'elements draggable in element-move mode, incl. while zoomed (0.2.29)');
 assert.match(canvas, /const panMode=zoom>1&&mode==='pan';/, '0.2.29: pan only when view-pan chosen; element-move available after zoom');
-assert.match(canvas, /modeBtn\('move','تحريك العنصر',false\)/, 'element-move button never disabled (0.2.29)');
-assert.match(canvas, /modeBtn\('pan','تحريك العرض',zoom<=1\)/, 'view-pan button stays for revealing the board while zoomed');
+assert.match(canvas, /modeBtn\('move',tr\(\"تحريك العنصر\"\),false\)/, 'element-move button never disabled (0.2.29)');
+assert.match(canvas, /modeBtn\('pan',tr\(\"تحريك العرض\"\),zoom<=1\)/, 'view-pan button stays for revealing the board while zoomed');
 assert.match(canvas, /draggable=\{!panMode&&!it\.locked\}/, 'text not draggable in pan mode');
 assert.match(canvas, /const node=panMode\?null:stage\.findOne/, 'transformer hidden in pan mode, attached to photo proxy box (0.2.31)');
 assert.match(canvas, /clipX=\{FRAME_INSET\} clipY=\{FRAME_INSET\} clipWidth=\{effW-2\*FRAME_INSET\} clipHeight=\{effH-2\*FRAME_INSET\}/, 'items clipped at gold editor frame (0.2.33)');

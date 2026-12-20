@@ -50,9 +50,9 @@ assert.equal(huge.targetDpi, 50);
 
 // UI wiring: graded level + honest explanation, selected DPI unchanged.
 assert.match(app, /gradeImageResolution\(effectiveDpi,resolutionGuide\)/);
-assert.match(app, /مسافة مشاهدة مفترضة نحو \{resolutionGuide\.distanceM\} م/);
-assert.match(app, /المطلوب التقريبي لهذا المقاس \{resolutionGuide\.targetDpi\} DPI/);
-assert.match(app, /الدقة المحددة \(\{print\.dpi\} DPI\) لم تتغير/);
+assert.match(app, /tr\("الحكم حسب مقاس الطباعة: مسافة مشاهدة مفترضة نحو"\)\} \{resolutionGuide\.distanceM\} \{tr\("م، والمطلوب التقريبي لهذا المقاس"\)\}/);
+assert.match(app, /\{tr\("م، والمطلوب التقريبي لهذا المقاس"\)\} \{resolutionGuide\.targetDpi\} \{tr\("DPI\. الدقة المحددة \("\)\}/);
+assert.match(app, /\{tr\("DPI\. الدقة المحددة \("\)\}\{print\.dpi\} \{tr\("DPI\) لم تتغير\."\)\}/);
 assert.doesNotMatch(app, /x\.dpi<100\?'error'/, 'old blanket red threshold must be gone');
 
 console.log('print resolution guidance tests passed');

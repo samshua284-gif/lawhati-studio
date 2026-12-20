@@ -32,7 +32,7 @@ async function run({ active, ref = {}, stored = {}, stayInRetouch = true }) {
   const events = { updates: [], notices: [], retouch: [], preview: [], selected: [], persisted: [] };
   const handler = new Function(
     'active', 'preRetouchSrcRef', 'getEnhancedAsset', 'storeEnhancedAsset',
-    'update', 'setNotice', 'setRetouchOpen', 'setEnhancedPreviewOpen', 'setSelected',
+    'update', 'setNotice', 'setRetouchOpen', 'setEnhancedPreviewOpen', 'setSelected', 'tr',
     snippet,
   )(
     active,
@@ -44,6 +44,7 @@ async function run({ active, ref = {}, stored = {}, stayInRetouch = true }) {
     (v) => events.retouch.push(v),
     (v) => events.preview.push(v),
     (v) => events.selected.push(v),
+    (s) => s,
   );
   const result = await handler(stayInRetouch);
   return { result, events, ref };

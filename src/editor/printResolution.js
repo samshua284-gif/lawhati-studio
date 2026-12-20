@@ -1,3 +1,4 @@
+import {tr} from '../i18n.js';
 // Graded print-resolution guidance.
 //
 // The old check compared every image with the user-selected DPI
@@ -42,29 +43,29 @@ export function resolutionGuidance({ widthCm, heightCm, selectedDpi }) {
 
 export function gradeImageResolution(dpi, guidance) {
   if (dpi === null || dpi === undefined || !Number.isFinite(Number(dpi))) {
-    return { level: 'warning', verdict: 'بيانات أبعاد الصورة غير متاحة', ratio: null };
+    return { level: 'warning', verdict: tr("بيانات أبعاد الصورة غير متاحة"), ratio: null };
   }
   const ratio = Number(dpi) / guidance.targetDpi;
   if (ratio >= 1) {
-    return { level: 'ok', verdict: 'مناسبة لهذا المقاس ومسافة المشاهدة المفترضة', ratio };
+    return { level: 'ok', verdict: tr("مناسبة لهذا المقاس ومسافة المشاهدة المفترضة"), ratio };
   }
   if (ratio >= 0.6) {
     return {
       level: 'warning',
-      verdict: 'مقبولة من مسافة المشاهدة المفترضة، وقد تلين عند الاقتراب منها',
+      verdict: tr("مقبولة من مسافة المشاهدة المفترضة، وقد تلين عند الاقتراب منها"),
       ratio,
     };
   }
   if (ratio >= 0.35) {
     return {
       level: 'warning',
-      verdict: 'منخفضة لهذا المقاس؛ قد تظهر ليّنة أو مبكسلة، ويُفضّل تحسينها أو تصغيرها على اللوحة',
+      verdict: tr("منخفضة لهذا المقاس؛ قد تظهر ليّنة أو مبكسلة، ويُفضّل تحسينها أو تصغيرها على اللوحة"),
       ratio,
     };
   }
   return {
     level: 'error',
-    verdict: 'منخفضة جدًا لهذا المقاس؛ خطر واضح على الوضوح حتى من مسافة المشاهدة المفترضة',
+    verdict: tr("منخفضة جدًا لهذا المقاس؛ خطر واضح على الوضوح حتى من مسافة المشاهدة المفترضة"),
     ratio,
   };
 }

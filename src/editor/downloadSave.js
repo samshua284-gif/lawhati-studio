@@ -1,3 +1,4 @@
+import {tr} from '../i18n.js';
 // Saving a file so it actually reaches the phone's Downloads folder.
 //
 // A Blob anchor download inside the Android WebView goes nowhere: no file
@@ -21,7 +22,7 @@ export async function saveBlobToDownloads({ blob, name, isNative, plugin, fallba
       mimeType: blob.type || 'application/octet-stream',
       fileName: name,
     });
-    if (!saved?.uri) throw new Error('لم يُرجع نظام التنزيلات مساراً صالحاً للملف المحفوظ.');
+    if (!saved?.uri) throw new Error(tr("لم يُرجع نظام التنزيلات مساراً صالحاً للملف المحفوظ."));
     return { uri: saved.uri, fileName: saved.fileName || name, relativePath: saved.relativePath || 'Download' };
   }
   fallbackDownload(blob, name);

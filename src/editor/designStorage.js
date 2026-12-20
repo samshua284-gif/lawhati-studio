@@ -1,3 +1,4 @@
+import {tr} from '../i18n.js';
 // Honest design persistence (0.2.50).
 //
 // Before this, the design lived in localStorage with every image over
@@ -8,12 +9,12 @@
 // the whole design reports an Arabic warning instead of claiming success.
 
 export const DESIGN_SAVE_WARNING =
-  'تنبيه: تعذر حفظ التصميم كاملًا داخل التطبيق (قد تكون مساحة الهاتف ممتلئة). ' +
-  'صدّر التصميم أو احفظ صوره في الاستوديو قبل إغلاق التطبيق حتى لا يضيع عملك.';
+  tr("تنبيه: تعذر حفظ التصميم كاملًا داخل التطبيق (قد تكون مساحة الهاتف ممتلئة). ") +
+  tr("صدّر التصميم أو احفظ صوره في الاستوديو قبل إغلاق التطبيق حتى لا يضيع عملك.");
 
 export const DESIGN_IMAGE_MISSING_WARNING =
-  'تنبيه: صورة في تصميمك المحفوظ لم تكن محفوظة كاملة من قبل فلم تعد موجودة. ' +
-  'أعد إضافة الصورة، وسيُحفظ التصميم كاملًا من الآن.';
+  tr("تنبيه: صورة في تصميمك المحفوظ لم تكن محفوظة كاملة من قبل فلم تعد موجودة. ") +
+  tr("أعد إضافة الصورة، وسيُحفظ التصميم كاملًا من الآن.");
 
 const DB_NAME = 'lawhati-enhanced-assets';
 const DB_VERSION = 2; // v1 had only 'images'; v2 adds the full 'design'

@@ -16,7 +16,7 @@ assert.match(
 );
 assert.match(
   app,
-  /<img src=\{active\.src\} alt="الصورة المختارة"\/>/,
+  /<img src=\{active\.src\} alt=\{tr\("الصورة المختارة"\)\}\/>/,
   'preview img must be bound to the selected image src',
 );
 assert.match(
@@ -47,7 +47,7 @@ assert.match(
 // clears any stale replacement target so it adds a new image.
 assert.match(
   app,
-  /replaceImageId\.current=null;file\.current\?\.click\(\);\}\}><ImagePlus\/><b>اختيار صورة من الجهاز<\/b>/,
+  /replaceImageId\.current=null;file\.current\?\.click\(\);\}\}><ImagePlus\/><b>\{tr\("اختيار صورة من الجهاز"\)\}<\/b>/,
   'empty placeholder must remain and add a new image',
 );
 

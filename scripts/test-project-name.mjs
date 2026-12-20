@@ -79,7 +79,7 @@ assert.match(app, /اسم المشروع/);
 assert.match(app, /setSaveNameDraft\(projectName\);setSaveNameOpen\(true\)/);
 assert.match(app, /const name=baseProjectName\(saveNameDraft\);const orientation=boardOrientation\(print\);const project=buildProjectPayload\(\{name,orientation,/);
 assert.match(app, /setProjectName\(projectNameFromFile\(p\.name,f\.name\)\)/);
-assert.match(app, /المشروع: \{projectName\|\|'lawhati-project'\} - \{orientationLabel\(boardOrientation\(print\)\)\}/);
+assert.match(app, /\{tr\(\"المشروع:\"\)\} \{projectName\|\|'lawhati-project'\} - \{orientationLabel\(boardOrientation\(print\)\)\}/);
 
 // The native Downloads plugin must not strip Arabic (0.2.53): its
 // sanitizer replaces only forbidden file-name characters, so the

@@ -27,7 +27,7 @@ assert.equal(items.length, 4, 'deletion must not mutate the original list');
 // commit() pushes history first, so the existing undo restores it.
 assert.match(
   app,
-  /\{active&&<button type="button" className="delete-element-btn" onClick=\{deleteActive\}><Trash2 size=\{15\}\/> حذف العنصر<\/button>\}/,
+  /\{active&&<button type="button" className="delete-element-btn" onClick=\{deleteActive\}><Trash2 size=\{15\}\/> \{tr\("حذف العنصر"\)\}<\/button>\}/,
   'visible «حذف العنصر» touch button must show for the selected element',
 );
 assert.match(

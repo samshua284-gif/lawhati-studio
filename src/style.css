@@ -45,3 +45,13 @@
    أفقي/عمودي was chosen. Selected = solid gold, other = dim. */
 .shape-list button[aria-pressed="true"]{background:linear-gradient(135deg,#f2cf78,#c58b2c);color:#21170a;border-color:#f2cf78;font-weight:800;box-shadow:0 0 0 2px #f2cf7855}
 .shape-list button[aria-pressed="false"]{opacity:.45}
+
+.lang-btn{background:transparent;border:1px solid #51452f;color:#f0c35b;border-radius:20px;padding:7px 12px;font-size:11px;font-weight:700}
+html[dir="ltr"] .rail{border-left:0;border-right:1px solid #2c2823}
+html[dir="ltr"] .properties{border-right:0;border-left:1px solid #302b25}
+html[dir="ltr"] .category,html[dir="ltr"] .template-card,html[dir="ltr"] .layer-row>button:first-child{text-align:left}
+html[dir="ltr"] .check{margin-right:0;margin-left:auto}
+html[dir="ltr"] .footer span:last-child{margin-right:0;margin-left:auto}
+html[dir="ltr"] .print-cta span{margin-right:0;margin-left:auto}
+html[dir="ltr"] .divider-v{border-left:0;border-right:1px solid #3a342c}
+@media(max-width:650px){html[dir="ltr"] .footer span:last-child{margin-left:0}}

@@ -66,7 +66,7 @@ assert.match(
 {
   const retouch = readFileSync(join(root, 'src/editor/RetouchEditor.jsx'), 'utf8');
   const style = readFileSync(join(root, 'src/style.css'), 'utf8');
-  assert.match(retouch, /retouch-apply-note">ملاحظة: بعد الضغط على «اعتماد النتيجة» تظهر الصورة المعدّلة في المحرر مكان الصورة نفسها\./,
+  assert.match(retouch, /retouch-apply-note">\{tr\("ملاحظة: بعد الضغط على «اعتماد النتيجة» تظهر الصورة المعدّلة في المحرر مكان الصورة نفسها\."\)\}/,
     'approval note must explain the edited image appears in the editor');
   assert.ok(retouch.indexOf('retouch-apply-note') < retouch.indexOf('retouch-actions'),
     'approval note should sit just above the action buttons');
@@ -119,7 +119,7 @@ const approvalEnd = app.indexOf('})();', approvalStart) + 5;
 assert.ok(approvalStart >= 0 && approvalEnd > approvalStart, 'approval persistence branch not found');
 const approvalSnippet = app.slice(approvalStart, approvalEnd).replace(/^void /, 'return ');
 const runApprovalPersistence = new Function(
-  'storeEnhancedAsset', 'setNotice', 'target', 'imageId', 'previousSrc', 'data',
+  'storeEnhancedAsset', 'setNotice', 'target', 'imageId', 'previousSrc', 'data', 'tr',
   approvalSnippet,
 );
 const largeData = `data:image/jpeg;base64,${'A'.repeat(2_000_000)}`;
@@ -140,6 +140,7 @@ for (const scenario of [
     'img1',
     'data:image/jpeg;base64,previous',
     largeData,
+    (x) => x,
   );
   if (scenario.warning) assert.match(warning, new RegExp(scenario.warning), scenario.name);
   else assert.equal(warning, '', scenario.name);
@@ -189,10 +190,11 @@ for (const scenario of [
 ]) {
   let calls = 0;
   const states = [];
-  const handler = new Function('previewSave', 'setPreviewSave', 'saveEnhancedImage', handlerSnippet)(
+  const handler = new Function('previewSave', 'setPreviewSave', 'saveEnhancedImage', 'tr', handlerSnippet)(
     scenario.state,
     (next) => states.push(next),
     async () => { calls += 1; return scenario.result; },
+    (x) => x,
   );
   await handler();
   assert.equal(calls, scenario.calls, `${scenario.name}: save call count`);

@@ -74,8 +74,8 @@ assert.match(
 }
 
 // --- Clear mode switch beside the zoom tools ---
-assert.match(retouch, /aria-pressed=\{mode==='brush'\}.*?><Brush size=\{15\}\/> الفرشاة<\/button>/, 'brush mode button must exist with pressed state');
-assert.match(retouch, /aria-pressed=\{mode==='pan'\}.*?><Move size=\{15\}\/> تحريك الصورة<\/button>/, 'pan mode button must exist with pressed state');
+assert.match(retouch, /aria-pressed=\{mode==='brush'\}.*?><Brush size=\{15\}\/> \{tr\("الفرشاة"\)\}<\/button>/, 'brush mode button must exist with pressed state');
+assert.match(retouch, /aria-pressed=\{mode==='pan'\}.*?><Move size=\{15\}\/> \{tr\("تحريك الصورة"\)\}<\/button>/, 'pan mode button must exist with pressed state');
 assert.match(retouch, /وضع تحريك الصورة: اسحب الصورة لتحريكها دون رسم أي تحديد/, 'pan hint text must explain dragging without drawing');
 assert.match(css, /\.retouch-mode-btn\[aria-pressed="true"\]\{[^}]*background:#d5a747/, 'active mode must be visually distinct');
 assert.match(

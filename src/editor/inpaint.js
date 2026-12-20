@@ -1,3 +1,4 @@
+import {tr} from '../i18n.js';
 // Blemish removal by harmonic (Laplace) inpainting.
 //
 // Why the old layer-diffusion left a faint dark shadow / patch beside the
@@ -763,7 +764,7 @@ function* inpaintSteps(imageData, mask, width, height, opts = {}) {
   const selected = selectedIndices.length;
   if (!selected) return makeImageData(output, width, height);
   const maxSelection = Math.max(12000, Math.min(40000, Math.floor(width * height * 0.01)));
-  if (selected > maxSelection) throw new Error('مساحة التحديد كبيرة لهذه الصورة. قلّل حجم الفرشاة أو قسّم المنطقة إلى أجزاء أصغر.');
+  if (selected > maxSelection) throw new Error(tr("مساحة التحديد كبيرة لهذه الصورة. قلّل حجم الفرشاة أو قسّم المنطقة إلى أجزاء أصغر."));
   yield 0.02;
 
   const repair = dilateFromIndices(selectedIndices, width, height, opts.dilate ?? 3);
@@ -1011,7 +1012,7 @@ export async function inpaintAsync(imageData, mask, width, height, opts = {}) {
   let lastProgress = 0;
   for (;;) {
     if (signal?.aborted) {
-      const error = new Error('أُلغيت إزالة العيب.');
+      const error = new Error(tr("أُلغيت إزالة العيب."));
       error.name = 'AbortError';
       throw error;
     }

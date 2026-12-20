@@ -34,7 +34,7 @@ check('board buttons wired', (app.match(/اتجاه اللوحة/g) || []).lengt
 check('selected button gold', css.includes('.shape-list button[aria-pressed="true"]') && css.includes('linear-gradient'), 'aria-pressed true gold');
 check('other button dim', css.includes('.shape-list button[aria-pressed="false"]{opacity:.45}'), 'aria-pressed false dim');
 check('text buttons use aria-pressed', app.includes("aria-pressed={!isVerticalText(active)}") && app.includes('aria-pressed={isVerticalText(active)}'), 'horizontal/vertical text');
-check('font size rounded', app.includes('حجم الخط: {Math.round(active.fontSize*10)/10}'), 'one decimal max');
+check('font size rounded', app.includes('{tr("حجم الخط:")} {Math.round(active.fontSize*10)/10}'), 'one decimal max');
 
 if (failed) { console.error(`test-board-orientation: ${failed} failing case(s)`); process.exit(1); }
 console.log('test-board-orientation: all cases pass');
