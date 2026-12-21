@@ -93,4 +93,40 @@ check('wiring: buttons, canvas, svg use the helper', () => {
   assert.ok(!canvas.includes('fillLinearGradientStartPoint:item.gradientStops'));
 });
 
+// 0.4.8 (Hilal: «اتجاه التدرج لايعمل»): direction pressed BEFORE any
+// preset was disabled/dead. It now applies a gradient visibly in the
+// chosen direction for every shape kind; buttons never disabled,
+// selected direction highlighted, notice shown.
+check('direction before preset applies gradient visibly, all kinds', () => {
+  for (const kind of kinds) {
+    for (const dir of ['horizontal', 'vertical', 'diagonal']) {
+      const base = { id: 's', type: 'shape', shapeKind: kind, x: 10, y: 20, width: 200, height: 120, fill: '#244b42', stroke: '#f5dfaa', strokeWidth: 2 };
+      const item = { ...base, ...setGradientDirection(base, dir) };
+      assert.equal(hasGradient(item), true, `${kind}/${dir} gradient applied`);
+      assert.equal(gradientDirection(item), dir, `${kind}/${dir} direction stored`);
+      const pts = gradientPoints(item);
+      if (dir === 'horizontal') { assert.equal(pts.start.y, pts.end.y); assert.ok(pts.end.x > pts.start.x); }
+      if (dir === 'vertical') { assert.equal(pts.start.x, pts.end.x); assert.ok(pts.end.y > pts.start.y); }
+      if (dir === 'diagonal') { assert.ok(pts.end.x > pts.start.x && pts.end.y > pts.start.y); }
+      const props = konvaGradientProps(item);
+      const start = kind === 'line' ? props.strokeLinearGradientStartPoint : props.fillLinearGradientStartPoint;
+      assert.deepEqual(start, pts.start, `${kind}/${dir} konva start follows direction`);
+      // Switching direction visibly moves the points.
+      const other = dir === 'vertical' ? 'horizontal' : 'vertical';
+      const moved = { ...item, ...setGradientDirection(item, other) };
+      assert.notDeepEqual(gradientPoints(moved), pts, `${kind} ${dir}->${other} points move`);
+      assert.equal(moved.gradientPreset, item.gradientPreset, `${kind} preset kept on direction change`);
+    }
+  }
+  // Last preset remembered after لون موحد clears stops.
+  const cleared = { shapeKind: 'rectangle', width: 200, height: 120, gradientPreset: 'ocean', gradientStops: null };
+  const revived = { ...cleared, ...setGradientDirection(cleared, 'vertical') };
+  assert.equal(revived.gradientPreset, 'ocean');
+  assert.deepEqual(revived.gradientStops, GRADIENT_PRESETS.ocean);
+  const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  assert.ok(!app.includes('disabled={!hasGradient(active)}'), 'direction buttons never disabled');
+  assert.ok(app.includes("gradientDirection(active)==='horizontal'"), 'selected direction highlighted');
+  assert.ok(app.includes('تغيّر اتجاه التدرج على الشكل المحدد.'), 'direction notice wired');
+});
+
 console.log(`shape-gradient: ${n} PASS`);

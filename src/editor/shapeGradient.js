@@ -79,8 +79,19 @@ export function applyGradientPreset(item, preset) {
 
 export function setGradientDirection(item, direction) {
   if (!GRADIENT_DIRECTIONS.includes(direction)) return {};
-  const next = { ...item, gradientDirection: direction };
-  return { gradientDirection: direction, ...legacyPoints(next) };
+  // 0.4.8 (Hilal: «اتجاه التدرج لايعمل»): direction buttons were
+  // disabled until a preset was chosen, so pressing أفقي/عمودي/قطري
+  // first looked dead. Direction now always works visibly: with no
+  // gradient yet it applies the last preset (gold by default) in
+  // the chosen direction at once.
+  const patch = { gradientDirection: direction };
+  if (!hasGradient(item)) {
+    const preset = GRADIENT_PRESETS[item?.gradientPreset] ? item.gradientPreset : 'gold';
+    patch.gradientStops = [...GRADIENT_PRESETS[preset]];
+    patch.gradientPreset = preset;
+  }
+  const next = { ...item, ...patch };
+  return { ...patch, ...legacyPoints(next) };
 }
 
 export function clearGradient() {
