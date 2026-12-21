@@ -98,3 +98,26 @@ assert.match(app, /حُفظ SVG في التنزيلات باسم/);
 assert.doesNotMatch(app, /download\(new Blob\(\[JSON\.stringify\(project/);
 
 console.log('project download: native Downloads save, PNG/SVG path, honest failure, web fallback — ok');
+
+// 0.2.90: BOTH «حفظ المشروع» buttons (top of editor and under-editor
+// quick-bar) open the same name dialog -> same native Downloads save.
+// Hilal reported the under-editor button claimed success but no file
+// appeared; the native side now verifies the stored file and returns
+// the ACTUAL display name (Android renames duplicates to "name (1)").
+assert.equal((app.match(/onClick=\{openSaveProject\}/g) || []).length >= 2, true,
+  'top and under-editor save buttons share openSaveProject');
+assert.match(app, /className="quick-bar"><button onClick=\{openSaveProject\}/,
+  'under-editor quick-bar save uses openSaveProject');
+assert.match(java, /MediaStore\.Downloads\.DISPLAY_NAME, MediaStore\.Downloads\.SIZE/,
+  'native reads back actual name and size');
+assert.match(java, /actualSize != bytes\.length/,
+  'native rejects when stored size does not match written bytes');
+assert.match(java, /result\.put\("fileName", actualName\)/,
+  'native returns actual stored file name, not requested name');
+// No export path claims Downloads success via a Blob anchor on native:
+// every save/export goes through saveToDownloads and awaits it first.
+for (const fn of ['exportProject', 'exportPng', 'exportSvg', 'exportPdf']) {
+  assert.ok(app.includes(fn), fn + ' exists');
+}
+assert.ok(!/download\(new Blob/.test(app), 'no direct Blob anchor export remains');
+console.log('project download 0.2.90: both save buttons same native path, actual-name verify — ok');

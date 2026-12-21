@@ -2,6 +2,7 @@ package com.lawhati.studio.plugins;
 
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -94,9 +95,30 @@ public class PublicDownloadPlugin extends Plugin {
                 throw new IllegalStateException("تعذر إظهار الملف في التنزيلات.");
             }
 
+            // Verify what MediaStore actually stored: a duplicate display
+            // name is silently renamed by Android (e.g. "name (1).json"),
+            // so reporting the requested name would send the user looking
+            // for a file that is not there under that name. Read back the
+            // real DISPLAY_NAME and SIZE and only then claim success.
+            String actualName = safeName;
+            long actualSize = -1;
+            try (Cursor cursor = resolver.query(fileUri,
+                    new String[]{MediaStore.Downloads.DISPLAY_NAME, MediaStore.Downloads.SIZE},
+                    null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    String queried = cursor.getString(0);
+                    if (queried != null && !queried.isEmpty()) actualName = queried;
+                    if (!cursor.isNull(1)) actualSize = cursor.getLong(1);
+                }
+            }
+            if (actualSize != bytes.length) {
+                throw new IllegalStateException("تعذر التحقق من ملف التنزيلات بعد حفظه.");
+            }
+
             JSObject result = new JSObject();
             result.put("uri", fileUri.toString());
-            result.put("fileName", safeName);
+            result.put("fileName", actualName);
+            result.put("size", actualSize);
             result.put("relativePath", Environment.DIRECTORY_DOWNLOADS);
             call.resolve(result);
         } catch (Exception error) {
