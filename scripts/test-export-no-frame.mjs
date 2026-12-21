@@ -17,7 +17,7 @@ assert.ok(/lawhati-editor-frame[^>]*stroke="#e9b94f"/.test(canvas), 'editor fram
 const buildSvg = app.slice(app.indexOf('const buildSvg'), app.indexOf('const exportSvg'));
 assert.ok(!buildSvg.includes('stroke-width="5"'), 'buildSvg has no gold frame stroke');
 assert.ok(!/x=\\"10\\" y=\\"10\\"/.test(buildSvg), 'buildSvg has no inset frame rect');
-assert.ok(buildSvg.includes("+'</svg>';"), 'buildSvg ends after the design body');
+assert.ok(buildSvg.includes("+'</g></svg>';"), 'buildSvg ends after the clipped design body (0.2.91)');
 
 // PNG export hides the editor frame and restores it afterwards.
 const exportPng = app.slice(app.indexOf('const exportPng'), app.indexOf('const buildSvg'));

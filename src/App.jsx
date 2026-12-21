@@ -34,6 +34,7 @@ import {saveBlobToDownloads} from './editor/downloadSave.js';
 import {baseProjectName,buildProjectPayload,cleanProjectName,orientationLabel,projectFileName,projectNameFromFile} from './editor/projectName.js';
 import {tr,getLang,setLang} from './i18n.js';
 import {planPrintPdf,buildPrintPdfParts,printPdfFileName,planPrintStrips,fitPrintSizeToFrame} from './editor/printPdf.js';
+import {planDesignPlacement,stripDesignSlice} from './editor/printRender.js';
 const CAT_ICONS={sign:Store,banner:FileImage,fabric:Shirt,sticker:Sticker,paper:Printer};
 const CAT_LABELS={sign:tr("لافتات ولوحات"),banner:tr("بنرات وإعلانات"),fabric:tr("أقمشة وملابس"),sticker:tr("استيكر وملصقات"),paper:tr("مطبوعات ورقية")};
 const CATS=PRINT_FIELDS.map(f=>({...f,label:CAT_LABELS[f.id],icon:CAT_ICONS[f.id]}));
@@ -536,7 +537,11 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
    if(x.type==='shape'){const common=' opacity="'+opacity+'" fill="'+esc(x.fill||gold)+'" stroke="'+esc(x.stroke||'none')+'" stroke-width="'+(Number(x.strokeWidth)||0)+'"'+filter+rotate;const xx=Number(x.x),yy=Number(x.y),ww=Number(x.width),hh=Number(x.height);if(x.shapeKind==='ellipse')return '<ellipse cx="'+(xx+ww/2)+'" cy="'+(yy+hh/2)+'" rx="'+ww/2+'" ry="'+hh/2+'"'+common+'/>';if(x.shapeKind==='triangle')return '<polygon points="'+(xx+ww/2)+','+yy+' '+(xx+ww)+','+(yy+hh)+' '+xx+','+(yy+hh)+'"'+common+'/>';if(x.shapeKind==='star')return '<polygon points="'+Array.from({length:10},(_,k)=>{const a=-Math.PI/2+k*Math.PI/5,r=Math.min(ww,hh)/2*(k%2?.42:1);return (xx+ww/2+Math.cos(a)*r)+','+(yy+hh/2+Math.sin(a)*r)}).join(' ')+'"'+common+'/>';if(x.shapeKind==='line'||x.shapeKind==='arrow')return '<line x1="'+xx+'" y1="'+yy+'" x2="'+(xx+ww)+'" y2="'+(yy+hh)+'"'+common+' fill="none" stroke-linecap="round"'+(x.shapeKind==='arrow'?' marker-end="url(#lawhatiArrow)"':'')+'/>';return '<rect x="'+xx+'" y="'+yy+'" width="'+ww+'" height="'+hh+'" rx="'+(Number(x.radius)||0)+'"'+common+'/>';}
    if(x.type==='text'){
     const align=x.align||'center',anchor=align==='left'?'start':align==='right'?'end':'middle',tx=align==='left'?x.x:align==='right'?x.x+x.width:x.x+(x.width||0)/2;
-    const lines=String(x.text??'').split(/\r?\n/),step=(x.fontSize||24)*(x.lineHeight||1.2);
+    const step=(x.fontSize||24)*(x.lineHeight||1.2);
+    // 0.2.91: SVG text does not wrap by itself; unwrapped lines
+    // ran past the frame and clipped in export. Wrap by measured
+    // width like the editor canvas does.
+    const lines=(()=>{const raw=String(x.text??'').split(/\r?\n/);const maxW=Math.max(10,Number(x.width)||10);let measure=null;try{const c=document.createElement('canvas').getContext('2d');c.font=(x.bold?'700 ':'400 ')+(x.fontSize||24)+'px '+(x.fontFamily||'Tahoma');measure=t=>c.measureText(t).width;}catch{measure=t=>t.length*(x.fontSize||24)*0.55;}const out=[];for(const line of raw){if(!line||measure(line)<=maxW){out.push(line);continue;}let cur='';for(const word of line.split(/\s+/)){const trial=cur?cur+' '+word:word;if(cur&&measure(trial)>maxW){out.push(cur);cur=word;}else cur=trial;}if(cur)out.push(cur);}return out.length?out:[''];})();
     const tspans=lines.map((line,j)=>'<tspan x="'+tx+'" dy="'+(j===0?0:step)+'">'+esc(line)+'</tspan>').join('');
     return '<text x="'+tx+'" y="'+(x.y+(x.fontSize||24))+'" text-anchor="'+anchor+'" font-family="'+esc(x.fontFamily||'Tahoma,Arial,sans-serif')+'" font-size="'+(x.fontSize||24)+'" font-weight="'+(x.bold?'700':'400')+'" letter-spacing="'+effectiveLetterSpacing(x)+'" opacity="'+opacity+'" fill="'+esc(x.fill||'#000000')+'"'+(x.stroke&&x.strokeWidth?' stroke="'+esc(x.stroke)+'" stroke-width="'+x.strokeWidth+'" paint-order="stroke"':'')+filter+rotate+'>'+tspans+'</text>';
    }
@@ -558,61 +563,66 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
   const physical=physicalSize&&Number.isFinite(Number(print.width))&&Number(print.width)>0&&Number.isFinite(Number(print.height))&&Number(print.height)>0;
   const svgWidth=physical?esc(effectiveWidthCm)+'cm':String(canvasWidth),svgHeight=physical?esc(effectiveHeightCm)+'cm':String(canvasHeight);
   const printDescription=physical?tr("<title>لوحتي - ملف تصميم للطباعة</title><desc>المقاس الفعلي: ")+esc(effectiveWidthCm)+' × '+esc(effectiveHeightCm)+tr(" سم. الخامة: ")+esc(print.material)+tr(". التشطيب: ")+esc(tr(print.finish))+tr(". الدقة المطلوبة حسب الإعداد: ")+esc(print.dpi)+tr(" DPI. الصور المضمنة تحتفظ بدقتها الأصلية والخطوط تعتمد على توفرها لدى المطبعة.</desc>"):'';
-  const svg='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="'+svgWidth+'" height="'+svgHeight+'" viewBox="0 0 '+canvasWidth+' '+canvasHeight+'">'+printDescription+'<defs>'+shadowDefs+'<marker id="lawhatiArrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="'+esc(gold)+'"/></marker></defs><rect width="'+canvasWidth+'" height="'+canvasHeight+'" fill="'+esc(bg)+'"/>'+body+'</svg>';
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="'+svgWidth+'" height="'+svgHeight+'" viewBox="0 0 '+canvasWidth+' '+canvasHeight+'">'+printDescription+'<defs>'+shadowDefs+'<clipPath id="lawhatiFrameClip"><rect width="'+canvasWidth+'" height="'+canvasHeight+'"/></clipPath><marker id="lawhatiArrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="'+esc(gold)+'"/></marker></defs><rect width="'+canvasWidth+'" height="'+canvasHeight+'" fill="'+esc(bg)+'"/><g clip-path="url(#lawhatiFrameClip)">'+body+'</g></svg>';
   return svg;
  };
  const exportSvg=async()=>{if(!Number.isFinite(Number(print.width))||!Number.isFinite(Number(print.height))||Number(print.width)<=0||Number(print.height)<=0){setNotice(tr("أدخل مقاس طباعة صحيحاً قبل تصدير SVG."));return;}const svg=buildSvg(true);try{const saved=await saveToDownloads(new Blob([svg],{type:'image/svg+xml'}),'lawhati-print-'+effectiveWidthCm+'x'+effectiveHeightCm+'cm.svg');setNotice(tr("حُفظ SVG في التنزيلات باسم ")+saved.fileName+tr(" بمقاس صفحة فعلي ")+effectiveWidthCm+' × '+effectiveHeightCm+tr(" سم. العناصر المتجهية قابلة للتكبير دون فقدان، لكن الصور تبقى ضمن دقتها الأصلية والخطوط يجب توفيرها أو تحويلها لمسارات لدى المطبعة."));}catch{setNotice(tr("تعذر حفظ SVG في التنزيلات."));}};
  const exportPdf=async()=>{
   const plan=printPlan;
   if(!plan){setNotice(tr("تحقق من المقاس وهوامش القص؛ المقاس حتى 2000 سم والهامش من 0 إلى 100 مم."));return;}
-  const bleed=plan.bleedMm,innerSvg=buildSvg();
-  // 0.2.61: page coordinates are the design board (900 x
-  // baseCanvasHeight); the grown editor canvas is contained
-  // inside it undistorted (preserveAspectRatio meet below), so
-  // 400% view growth neither inflates the print size to
-  // 631 cm nor stretches the design.
-  const bleedX=bleed/(plan.trimWidthCm*10)*boardRatioWidth,bleedY=bleed/(plan.trimHeightCm*10)*boardRatioHeight,viewW=boardRatioWidth+bleedX*2,viewH=boardRatioHeight+bleedY*2;
-  const openTag='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="'+canvasWidth+'" height="'+canvasHeight+'" viewBox="0 0 '+canvasWidth+' '+canvasHeight+'">';
-  if(!innerSvg.startsWith(openTag)){setNotice(tr("تعذر تجهيز SVG الداخلي للطباعة؛ لم يتم إنشاء PDF."));return;}
-  const nestedSvg=innerSvg.replace(openTag,'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="'+bleedX+'" y="'+bleedY+'" width="'+boardRatioWidth+'" height="'+boardRatioHeight+'" viewBox="0 0 '+canvasWidth+' '+canvasHeight+'" preserveAspectRatio="xMidYMid meet">');
-  const escBleed=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
-  // 0.2.58: render in horizontal strips of at most 2 MP. One
-  // 2600x7692 canvas (20 MP, 80 MB RGBA) exceeded the canvas-area
-  // limit of Hilal's phone WebView and PDF creation failed whole.
-  // Each strip is its own SVG viewBox slice, canvas and JPEG; the
-  // strips stack in the PDF at the same total pixels and DPI.
+  const stage=window.__lawhatiStage;
+  if(!stage){setNotice(tr("لا توجد لوحة للتصدير"));return;}
+  // 0.2.91: strips render from the editor stage itself, exactly
+  // as the design looks (Konva text wrapping and frame clipping
+  // included). The nested-SVG strip route left every strip after
+  // the first empty dark on Hilal's phone and ran unwrapped text
+  // past the frame edge.
+  const placement=planDesignPlacement({canvasWidth,canvasHeight,plan});
+  if(!placement){setNotice(tr("تعذر تجهيز هندسة الطباعة؛ لم يتم إنشاء PDF."));return;}
+  const outsideCount=items.filter(x=>!x.hidden&&x.type!=='image').filter(x=>{const h=x.type==='text'?String(x.text||'').split(/\r?\n/).length*(Number(x.fontSize)||24)*(Number(x.lineHeight)||1.2):Number(x.height)||0;return Number(x.x)<0||Number(x.y)<0||Number(x.x)+(Number(x.width)||0)>canvasWidth||Number(x.y)+h>canvasHeight;}).length;
   const stripPlan=planPrintStrips(plan);
-  let stage=tr("رسم التصميم");
+  let stageLabel=tr("رسم التصميم");
+  let transformer=null,wasVisible=false,frameRect=null,frameWasVisible=false;
   try{
+   transformer=stage.findOne('Transformer');wasVisible=transformer?transformer.visible():false;if(transformer)transformer.hide();
+   frameRect=stage.findOne('#lawhati-editor-frame');frameWasVisible=frameRect?frameRect.visible():false;if(frameRect)frameRect.hide();
+   stage.find('.lawhati-transparency-checker').forEach(n=>n.hide());
+   stage.draw();
+   const stageScale=stage.scaleX()||1;
    const strips=[];
    for(let i=0;i<stripPlan.length;i++){
     const strip=stripPlan[i];
-    stage=tr("رسم شريط ")+(i+1)+'/'+stripPlan.length;
-    setNotice(tr("جارٍ تجهيز ملف PDF للطباعة بالمقاس الفعلي… ")+stage,0);
-    const viewY=strip.y/plan.pixelHeight*viewH,viewStripH=strip.height/plan.pixelHeight*viewH;
-    const svg='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="'+plan.pixelWidth+'" height="'+strip.height+'" viewBox="0 '+viewY+' '+viewW+' '+viewStripH+'" preserveAspectRatio="none"><rect x="0" y="'+viewY+'" width="'+viewW+'" height="'+viewStripH+'" fill="'+escBleed(bg)+'"/>'+nestedSvg+'</svg>';
-    const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}));
-    try{
-     const img=await new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>reject(new Error('svg-image'));im.src=url;});
-     const canvas=document.createElement('canvas');canvas.width=plan.pixelWidth;canvas.height=strip.height;
-     const ctx=canvas.getContext('2d');if(!ctx)throw new Error('canvas-context');
-     ctx.fillStyle=bg;ctx.fillRect(0,0,canvas.width,canvas.height);
-     ctx.drawImage(img,0,0,plan.pixelWidth,strip.height);
-     stage=tr("ترميز شريط ")+(i+1)+'/'+stripPlan.length;
-     const jpeg=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('jpeg-encode')),'image/jpeg',0.9));
-     canvas.width=0;canvas.height=0;
-     strips.push({jpegBytes:new Uint8Array(await jpeg.arrayBuffer()),y:strip.y,height:strip.height});
-    }finally{URL.revokeObjectURL(url);}
+    stageLabel=tr("رسم شريط ")+(i+1)+'/'+stripPlan.length;
+    setNotice(tr("جارٍ تجهيز ملف PDF للطباعة بالمقاس الفعلي… ")+stageLabel,0);
+    const canvas=document.createElement('canvas');canvas.width=plan.pixelWidth;canvas.height=strip.height;
+    const ctx=canvas.getContext('2d');if(!ctx)throw new Error('canvas-context');
+    ctx.fillStyle=bg;ctx.fillRect(0,0,canvas.width,canvas.height);
+    const slice=stripDesignSlice(placement,strip);
+    if(slice){
+     const sliceCanvas=stage.toCanvas({x:0,y:slice.srcY*stageScale,width:canvasWidth*stageScale,height:Math.max(1,slice.srcHeight*stageScale),pixelRatio:placement.scale/stageScale});
+     ctx.drawImage(sliceCanvas,slice.destX,slice.destY,slice.destWidth,slice.destHeight);
+     sliceCanvas.width=0;sliceCanvas.height=0;
+    }
+    stageLabel=tr("ترميز شريط ")+(i+1)+'/'+stripPlan.length;
+    const jpeg=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('jpeg-encode')),'image/jpeg',0.9));
+    canvas.width=0;canvas.height=0;
+    strips.push({jpegBytes:new Uint8Array(await jpeg.arrayBuffer()),y:strip.y,height:strip.height});
     await new Promise(r=>setTimeout(r,0));
    }
-   stage=tr("تجميع ملف PDF");
-   setNotice(tr("جارٍ تجهيز ملف PDF للطباعة بالمقاس الفعلي… ")+stage,0);
+   stageLabel=tr("تجميع ملف PDF");
+   setNotice(tr("جارٍ تجهيز ملف PDF للطباعة بالمقاس الفعلي… ")+stageLabel,0);
    const pdfParts=buildPrintPdfParts({strips,plan,title:(projectName||'lawhati-project')+' - '+fmtCm(plan.trimWidthCm)+'x'+fmtCm(plan.trimHeightCm)+'cm'});strips.length=0;
-   stage=tr("حفظ الملف في التنزيلات");
-   setNotice(tr("جارٍ تجهيز ملف PDF للطباعة بالمقاس الفعلي… ")+stage,0);
+   stageLabel=tr("حفظ الملف في التنزيلات");
+   setNotice(tr("جارٍ تجهيز ملف PDF للطباعة بالمقاس الفعلي… ")+stageLabel,0);
    const saved=await saveToDownloads(new Blob(pdfParts,{type:'application/pdf'}),printPdfFileName(projectName,boardOrientation(print)));
-   setNotice(tr("حُفظ PDF للطباعة في التنزيلات باسم ")+saved.fileName+tr(" — صفحة ")+fmtCm(plan.pageWidthCm)+' × '+fmtCm(plan.pageHeightCm)+tr(" سم (قص ")+fmtCm(plan.trimWidthCm)+' × '+fmtCm(plan.trimHeightCm)+tr(" سم + هامش ")+plan.bleedMm+tr(" مم)، ")+plan.pixelWidth.toLocaleString('en')+' × '+plan.pixelHeight.toLocaleString('en')+tr(" بكسل بدقة فعلية ")+plan.effectiveDpi+' DPI'+(plan.capped?tr(" بسقف ذاكرة آمن للمقاسات الكبيرة."):'.')+tr(" الخلفية تمتد إلى الهامش؛ النصوص والأشكال لا تُمدد تلقائياً، فافحص حدود القص مع المطبعة."),0);
-  }catch(e){setNotice(tr("تعذر إنشاء ملف PDF عند مرحلة ")+stage+tr(" (")+String(e?.message||e)+tr("). تصميمك ما زال محفوظاً داخل التطبيق."),0);}
+   setNotice(tr("حُفظ PDF للطباعة في التنزيلات باسم ")+saved.fileName+tr(" — صفحة ")+fmtCm(plan.pageWidthCm)+' × '+fmtCm(plan.pageHeightCm)+tr(" سم (قص ")+fmtCm(plan.trimWidthCm)+' × '+fmtCm(plan.trimHeightCm)+tr(" سم + هامش ")+plan.bleedMm+tr(" مم)، ")+plan.pixelWidth.toLocaleString('en')+' × '+plan.pixelHeight.toLocaleString('en')+tr(" بكسل بدقة فعلية ")+plan.effectiveDpi+' DPI'+(plan.capped?tr(" بسقف ذاكرة آمن للمقاسات الكبيرة."):'.')+tr(" الخلفية تمتد إلى الهامش؛ النصوص والأشكال لا تُمدد تلقائياً، فافحص حدود القص مع المطبعة.")+(outsideCount?(' '+outsideCount+tr(" عنصر خارج حدود لوحة التصميم وقد يظهر مقصوصاً.")):''),0);
+  }catch(e){setNotice(tr("تعذر إنشاء ملف PDF عند مرحلة ")+stageLabel+tr(" (")+String(e?.message||e)+tr("). تصميمك ما زال محفوظاً داخل التطبيق."),0);}
+  finally{
+   if(transformer&&wasVisible)transformer.show();
+   if(frameRect&&frameWasVisible)frameRect.show();
+   stage.find('.lawhati-transparency-checker').forEach(n=>n.show());
+   stage.draw();
+  }
  };
  const choose=c=>{if(!c)return;const next=switchPrintField(print,c);if(!next.dpiManual)next.dpi=recommendedDpi({widthCm:printSize.widthCm,heightCm:printSize.heightCm}).dpi;setDpiManual(!!next.dpiManual);setPrint(syncCurrentFieldSettings(next));setNotice(tr("تبديل المجال يطبّق إعدادات هذا المجال المحفوظة (الخامة والتشطيب والدقة وهوامش القص)، ولا يغيّر مقاس تصميمك أو نصوصك. عدّل العرض تدريجيًا بالمنزلق أو زري + و−."));};
  const activeField=CATS.find(c=>c.id===print.kind)||CATS[0];

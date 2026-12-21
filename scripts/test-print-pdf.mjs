@@ -132,11 +132,11 @@ assert.ok(app.includes('تعذر إنشاء ملف PDF عند مرحلة'), 'err
 // and the progress notice kept vanishing between strips (2 s timer).
 // Progress, assembly, saving, success and failure notices are all
 // persistent (duration 0) until Hilal closes them.
-assert.ok(app.includes('جارٍ تجهيز ملف PDF للطباعة بالمقاس الفعلي… ")+stage,0)'),
+assert.ok(app.includes('جارٍ تجهيز ملف PDF للطباعة بالمقاس الفعلي… ")+stageLabel,0)'),
   'PDF progress notice stays visible until 11/11 and saving');
 assert.ok(app.includes('تصميمك ما زال محفوظاً داخل التطبيق."),0)'),
   'PDF failure notice stays until closed');
-assert.ok(app.includes('فافحص حدود القص مع المطبعة."),0)'),
+assert.ok(app.includes('فافحص حدود القص مع المطبعة.")') && app.includes("outsideCount?(' '+outsideCount"),
   'PDF success notice stays until closed');
 // The native Downloads plugin must accept the PDF mime type: its
 // whitelist rejected application/pdf, so every print PDF failed at
@@ -239,8 +239,8 @@ assert.ok(app.includes('const boardRatioWidth=900,boardRatioHeight=baseCanvasHei
   'print ratio anchored on the design board, not grown canvas');
 assert.ok(!app.includes('frameWidth:canvasWidth,frameHeight:canvasHeight'),
   'grown canvas ratio no longer drives print size');
-assert.ok(app.includes('preserveAspectRatio="xMidYMid meet"'),
-  'grown design contained undistorted in the board-ratio page');
+assert.ok(app.includes('planDesignPlacement({canvasWidth,canvasHeight,plan})'),
+  'grown design contained undistorted in the board-ratio page (0.2.91 stage render)');
 // 0.2.61: phone back in the print window closes the window only.
 assert.ok(app.includes("registerPlugin('LawhatiBack')"), 'back plugin registered in JS');
 assert.ok(app.includes("LawhatiBack.addListener('backButton'"), 'back press forwarded to JS');

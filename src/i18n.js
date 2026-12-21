@@ -80,6 +80,7 @@ export const STRINGS={
  "أدخل مقاس طباعة صحيحاً قبل تصدير SVG.": "Enter a valid print size before exporting SVG.",
  " سم. العناصر المتجهية قابلة للتكبير دون فقدان، لكن الصور تبقى ضمن دقتها الأصلية والخطوط يجب توفيرها أو تحويلها لمسارات لدى المطبعة.": " cm. Vector elements can be scaled without loss, but images remain at their original resolution and fonts must be supplied or converted to outlines at the print shop.",
  "تعذر تجهيز SVG الداخلي للطباعة؛ لم يتم إنشاء PDF.": "Could not prepare the internal SVG for printing; no PDF was created.",
+ "تعذر تجهيز هندسة الطباعة؛ لم يتم إنشاء PDF.": "Could not prepare the print geometry; no PDF was created.",
  "صارت اللوحة عمودية: ": "The board is now portrait: ",
  "أفقي": "Landscape",
  "النصوص": "Texts",
