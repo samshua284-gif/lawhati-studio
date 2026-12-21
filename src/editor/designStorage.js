@@ -261,3 +261,66 @@ export async function loadInitialDesign(localItems, deps = {}) {
     error: loadError || result.error || null,
   };
 }
+
+// Per-template last-edit snapshots (0.3.7) live in the same IndexedDB
+// 'design' store under template:<id> keys, so no DB migration and the
+// full elements (images included) persist offline across restarts.
+// A slim localStorage copy is a fallback only; IndexedDB is primary.
+const templateKey = (id) => 'template:' + id;
+const TEMPLATE_LOCAL_KEY = 'lawhati-template-memory';
+
+const readLocalTemplateMap = (deps) => {
+  try {
+    const raw = (deps?.local ?? defaultLocal())?.getItem(TEMPLATE_LOCAL_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    return map && typeof map === 'object' ? map : {};
+  } catch { return {}; }
+};
+
+export async function persistTemplateSnapshot(snapshot, deps = {}) {
+  if (!snapshot?.templateId) return { ok: false };
+  // Slim local fallback (large image payloads dropped, like the
+  // design backup); failure here never blocks the IndexedDB save.
+  try {
+    const local = deps.local ?? defaultLocal();
+    if (local) {
+      const map = readLocalTemplateMap(deps);
+      const slimItems = JSON.parse(slimDesignForLocalBackup(snapshot.items || []).json);
+      map[snapshot.templateId] = { ...snapshot, items: slimItems };
+      local.setItem(TEMPLATE_LOCAL_KEY, JSON.stringify(map));
+    }
+  } catch { /* fallback only */ }
+  try {
+    await requestPersistentStorage(deps.storage ?? defaultStorage());
+    await withDb(deps, (db) =>
+      txDone(db, 'design', 'readwrite', (s) => s.put(snapshot, templateKey(snapshot.templateId))));
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
+
+export async function loadTemplateSnapshot(templateId, deps = {}) {
+  try {
+    const record = await withDb(deps, (db) =>
+      txDone(db, 'design', 'readonly', (s) => s.get(templateKey(templateId))));
+    if (record && Array.isArray(record.items)) return record;
+  } catch { /* fall through to the slim local copy */ }
+  const local = readLocalTemplateMap(deps)[templateId];
+  return local && Array.isArray(local.items) ? local : null;
+}
+
+export async function clearTemplateSnapshot(templateId, deps = {}) {
+  try {
+    const local = deps.local ?? defaultLocal();
+    if (local) {
+      const map = readLocalTemplateMap(deps);
+      delete map[templateId];
+      local.setItem(TEMPLATE_LOCAL_KEY, JSON.stringify(map));
+    }
+  } catch { /* ignore */ }
+  try {
+    await withDb(deps, (db) =>
+      txDone(db, 'design', 'readwrite', (s) => s.delete(templateKey(templateId))));
+  } catch { /* already gone locally */ }
+}
