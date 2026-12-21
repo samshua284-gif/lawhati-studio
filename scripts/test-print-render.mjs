@@ -146,7 +146,7 @@ console.log(`print render ok: Hilal 100x33.33+3mm ${plan.pixelWidth}x${plan.pixe
   const b3 = designContentBounds(items3, 2250, 4050);
   // Left = signature 120; right = ellipse centre 950+260+shadow 14;
   // top = photo 100; bottom = signature 1990 (ellipse 1970+14).
-  assert.deepEqual([b3.x, b3.y, b3.width, b3.height], [120, 100, 1240, 1890],
+  assert.deepEqual([b3.x, b3.y, b3.width, b3.height], [120, 100, 1267, 1890],
     `auto-fit bounds exclude empty frame: ${JSON.stringify(b3)}`);
   const pl3 = planDesignPlacement({ canvasWidth: 2250, canvasHeight: 4050, plan: plan3, bounds: b3 });
   const trimL = pl3.bleedPxX, trimR = pl3.bleedPxX + pl3.trimWidthPx;
@@ -213,7 +213,7 @@ console.log(`print render ok: Hilal 100x33.33+3mm ${plan.pixelWidth}x${plan.pixe
   // Landscape grown canvas 2250x1250, frame rect 1600x1150 cream.
   const frameL = { id: 'frame', type: 'shape', shapeKind: 'rectangle', x: 80, y: 40, width: 1600, height: 1150, fill: '#f7f1e3' };
   const bL = designContentBounds(mk(frameL, content), 2250, 1250, { background: '#f7f1e3' });
-  assert.deepEqual([bL.x, bL.y, bL.width, bL.height], [520, 150, 810, 940],
+  assert.deepEqual([bL.x, bL.y, bL.width, bL.height], [520, 150, 828, 940],
     `landscape bounds exclude background frame: ${JSON.stringify(bL)}`);
   const planL = planPrintPdf({ widthCm: 22.5, heightCm: 12.5, bleedMm: 3 });
   const plL = planDesignPlacement({ canvasWidth: 2250, canvasHeight: 1250, plan: planL, bounds: bL });
@@ -233,4 +233,50 @@ console.log(`print render ok: Hilal 100x33.33+3mm ${plan.pixelWidth}x${plan.pixe
   const bPanel = designContentBounds([...content, panel], 2250, 1250, { background: '#f7f1e3' });
   assert.equal(bPanel.x, 80, 'coloured panel kept in bounds, not clipped');
   console.log(`print landscape frame-exclusion ok: bounds ${bL.width}x${bL.height}, content fills trim height ${Math.round(cBR.y-cTL.y)}/${Math.round(plL.trimHeightPx)}`);
+}
+
+// 0.6.5, Hilal's fabric modern PDF 2026-12-21 22:06: page
+// 100x100cm, 4472x4472 @113dpi, wide Arabic title cropped on
+// BOTH sides, design stuck in the top half, top band gone.
+// Exact geometry: square 900 board, top gradient band, wide
+// title (measured glyphs wider than its 720 box), sub, pill,
+// contact line, corner dot. Bounds must carry glyph+field
+// padding and the band's Y range; placement centres the union
+// in the square trim, title inside with a safe margin, band
+// painted across the full page width, uniform scale.
+{
+  const items5 = [
+    { id: 'field-fabric-modern-minimal-panel', type: 'shape', shapeKind: 'rectangle', x: 0, y: 0, width: 900, height: 144, gradientStops: [0, '#38bdf8', 1, '#f9fafb'] },
+    { id: 'field-fabric-modern-minimal-bar', type: 'shape', shapeKind: 'rectangle', x: 350, y: 158, width: 200, height: 8 },
+    { id: 'field-fabric-modern-minimal-dot', type: 'shape', shapeKind: 'ellipse', x: 790, y: 808, width: 64, height: 64 },
+    { id: 'field-fabric-modern-minimal-title', type: 'text', x: 90, y: 270, width: 720, fontSize: 92, lineHeight: 1.2, text: 'x', align: 'center', measuredTextWidth: 860 },
+    { id: 'field-fabric-modern-minimal-sub', type: 'text', x: 110, y: 394, width: 680, fontSize: 36, lineHeight: 1.2, text: 'x', align: 'center', measuredTextWidth: 420 },
+    { id: 'field-fabric-modern-minimal-pill', type: 'shape', shapeKind: 'rectangle', x: 310, y: 506, width: 280, height: 52 },
+    { id: 'field-fabric-modern-minimal-offer', type: 'text', x: 310, y: 514, width: 280, fontSize: 27, lineHeight: 1.2, text: 'x', align: 'center', measuredTextWidth: 200 },
+    { id: 'field-fabric-modern-minimal-contact', type: 'text', x: 110, y: 624, width: 680, fontSize: 24, lineHeight: 1.2, text: 'x', align: 'center', measuredTextWidth: 300 },
+  ];
+  const plan5 = planPrintPdf({ widthCm: 100, heightCm: 100, bleedMm: 0 });
+  assert.equal(plan5.pixelWidth, 4472); assert.equal(plan5.pixelHeight, 4472);
+  assert.equal(plan5.effectiveDpi, 113);
+  const b5 = designContentBounds(items5, 900, 900, { background: '#111827' });
+  assert.equal(b5.y, 0, 'bounds include top band Y range');
+  assert.ok(b5.height < 720, `bounds exclude empty workspace/dot below (${b5.height})`);
+  const pl5 = planDesignPlacement({ canvasWidth: 900, canvasHeight: 900, plan: plan5, bounds: b5 });
+  // Title glyphs (x 20..880 in editor units) inside page with margin.
+  const tL = editorPointToPdf(pl5, 20, 270), tR = editorPointToPdf(pl5, 880, 270);
+  assert.ok(tL.x > 4472 * 0.015, `title left margin ${Math.round(tL.x)}px, not cropped`);
+  assert.ok(4472 - tR.x > 4472 * 0.015, `title right margin ${Math.round(4472 - tR.x)}px, not cropped`);
+  assert.ok(Math.abs(tL.x - (4472 - tR.x)) < 1, 'title centred horizontally');
+  // Union (band+content) centred vertically: no top-half design.
+  const a5 = editorPointToPdf(pl5, b5.x, b5.y);
+  const c5 = editorPointToPdf(pl5, b5.x + b5.width, b5.y + b5.height);
+  assert.ok(Math.abs((a5.y) - (4472 - c5.y)) < 1, `content centred vertically top ${Math.round(a5.y)} bottom gap ${Math.round(4472 - c5.y)}`);
+  assert.ok(Math.abs((a5.x) - (4472 - c5.x)) < 1, 'content centred horizontally');
+  assert.ok(Math.abs((c5.x - a5.x) / b5.width - (c5.y - a5.y) / b5.height) < 1e-9, 'uniform scale, no distortion');
+  // Band paints across the full page width: strip slice covers
+  // the whole page width and starts at the band (srcY 0).
+  const slice5 = stripDesignSlice(pl5, { y: 0, height: 4472 });
+  assert.equal(slice5.destX, 0); assert.equal(slice5.destWidth, 4472);
+  assert.ok(slice5.srcY <= 0.01, `slice starts at band top srcY ${slice5.srcY}`);
+  console.log(`print field square ok: bounds ${Math.round(b5.width)}x${Math.round(b5.height)}, title margins ${Math.round(tL.x)}px both sides, centred top gap ${Math.round(a5.y)}px, band full page width`);
 }

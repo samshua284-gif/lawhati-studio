@@ -55,7 +55,11 @@ export function designContentBounds(items, canvasWidth, canvasHeight, options = 
     if (it.type === 'text') {
       ox = bx; oy = by;
       const measured = Number(it.measuredTextWidth);
-      if (measured > 0 && measured < w) {
+      if (measured > 0 && measured !== w) {
+        // 0.6.5: measured glyphs wider than the box (wide Arabic
+        // title) must EXPAND the bounds around the alignment
+        // anchor, not be ignored — ignoring them scaled the PDF
+        // up until the title cropped on both sides.
         if (it.align === 'left') { /* bx unchanged */ }
         else if (it.align === 'right') bx += w - measured;
         else bx += (w - measured) / 2;
@@ -65,12 +69,19 @@ export function designContentBounds(items, canvasWidth, canvasHeight, options = 
     const rad = (Number(it.rotation) || 0) * Math.PI / 180;
     const cos = Math.cos(rad), sin = Math.sin(rad);
     const pad = (Number(it.shadowBlur) || 0) + (Number(it.strokeWidth) || 0);
+    // 0.6.5: safe glyph padding around measured text (Arabic
+    // diacritics/bold strokes render past the measured advance),
+    // so bounds never sit tight on the glyphs themselves.
+    const glyphPadX = it.type === 'text' && Number(it.measuredTextWidth) > 0
+      ? Math.max(10, (Number(it.fontSize) || 24) * 0.3) : 0;
+    const glyphPadY = it.type === 'text' && Number(it.measuredTextWidth) > 0
+      ? Math.max(8, (Number(it.fontSize) || 24) * 0.22) : 0;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const [px, py] of [[bx, by], [bx + bw, by], [bx, by + bh], [bx + bw, by + bh]]) {
       const dx = px - ox, dy = py - oy;
       const rx = ox + dx * cos - dy * sin, ry = oy + dx * sin + dy * cos;
-      x0 = Math.min(x0, rx - pad); x1 = Math.max(x1, rx + pad);
-      y0 = Math.min(y0, ry - pad); y1 = Math.max(y1, ry + pad);
+      x0 = Math.min(x0, rx - pad - glyphPadX); x1 = Math.max(x1, rx + pad + glyphPadX);
+      y0 = Math.min(y0, ry - pad - glyphPadY); y1 = Math.max(y1, ry + pad + glyphPadY);
     }
     return { x0, y0, x1, y1 };
   };
@@ -104,7 +115,20 @@ export function designContentBounds(items, canvasWidth, canvasHeight, options = 
   // landscape alike.
   const isFieldPanel = it => typeof it.id === 'string'
     && /^field-.+-(panel|bar|dot|frame-outer|frame-inner|star-(tl|tr|bl|br)|rule-(top|bottom))$/.test(it.id);
-  const contentPool = visible.filter(it => !isFieldPanel(it));
+  // 0.6.5, Hilal's fabric PDF (100x100cm, 4472x4472): title
+  // cropped both sides, design stuck in the top half, top band
+  // gone. Excluding the band from the bounds entirely (0.6.4)
+  // centred only the texts, so the band fell off the page and
+  // tight measured bounds over-scaled the title. Now: the modern
+  // band/bar contribute their Y range only (band paints across
+  // the full page width via the strip slice, at the top/bottom
+  // of the fitted area), classic frame/stars/rules stay in the
+  // pool as designed, only the corner dot is excluded, and
+  // field-template bounds carry safe padding on every side.
+  const isFieldDot = it => typeof it.id === 'string' && /^field-.+-dot$/.test(it.id);
+  const isFieldBand = it => typeof it.id === 'string' && /^field-.+-(panel|bar)$/.test(it.id);
+  const hasFieldTemplate = visible.some(it => typeof it.id === 'string' && it.id.startsWith('field-'));
+  const contentPool = visible.filter(it => !isFieldDot(it) && !isFieldBand(it));
   let pool = (contentPool.length ? contentPool : visible)
     .filter(it => !(visible.some(o => !isCover(o)) && isCover(it)));
   // Drop background-coloured frame rectangles that contain the
@@ -127,6 +151,15 @@ export function designContentBounds(items, canvasWidth, canvasHeight, options = 
     pool = pool.filter(it => !drop.includes(it));
   }
   const u = union(pool);
+  if (u && hasFieldTemplate) {
+    for (const it of visible.filter(isFieldBand)) {
+      const b = boxOf(it);
+      if (b) { u.y0 = Math.min(u.y0, b.y0); u.y1 = Math.max(u.y1, b.y1); }
+    }
+    const padX = Math.max(20, (u.x1 - u.x0) * 0.04);
+    const padY = Math.max(16, (u.y1 - u.y0) * 0.03);
+    u.x0 -= padX; u.x1 += padX; u.y0 -= padY; u.y1 += padY;
+  }
   let minX = u ? u.x0 : Infinity, minY = u ? u.y0 : Infinity;
   let maxX = u ? u.x1 : -Infinity, maxY = u ? u.y1 : -Infinity;
   if (!Number.isFinite(minX)) return null;

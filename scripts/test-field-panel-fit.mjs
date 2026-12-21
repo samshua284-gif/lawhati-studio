@@ -10,7 +10,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight, fi
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.6.4');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.6.5');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -104,16 +104,19 @@ for (const t of FIELD_TEMPLATES) {
   const t = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-modern-minimal');
   const grown = fitFieldTemplatePanels(buildFieldTemplateItems(t, {}), 1350, 1350);
   const bounds = designContentBounds(grown, 1350, 1350, { background: t.bg });
-  assert.ok(bounds.width <= 720, `fabric bounds tight to content, not panel (${bounds.width})`);
-  assert.ok(bounds.height < 600, `fabric bounds exclude empty workspace below (${bounds.height})`);
-  assert.ok(bounds.y > 0, 'fabric bounds start at content, not band top');
+  // 0.6.5: bounds = content + safe padding + band Y range (band
+  // paints full page width at the top of the fitted area), still
+  // excluding the empty workspace and corner dot below.
+  assert.ok(bounds.width < 900, `fabric bounds tight to content+padding, not grown panel width (${bounds.width})`);
+  assert.ok(bounds.height < 760, `fabric bounds exclude empty workspace below (${bounds.height})`);
+  assert.equal(bounds.y, 0, 'fabric bounds include top band Y range');
 }
 for (const t of FIELD_TEMPLATES) {
   const H = fieldTemplateCanvasHeight(t);
   const grown = fitFieldTemplatePanels(buildFieldTemplateItems(t, {}), 1350, Math.round(H * 1.5));
   const bounds = designContentBounds(grown, 1350, Math.round(H * 1.5), { background: t.bg });
-  assert.ok(bounds && bounds.width < 1350 && bounds.height < Math.round(H * 1.5),
-    `${t.id}: bounds exclude full-frame panel`);
+  assert.ok(bounds && bounds.width <= 1350 && bounds.height <= Math.round(H * 1.5),
+    `${t.id}: bounds within grown frame, band Y included, dot/workspace excluded`);
   for (const [wCm, hCm] of [[21, 29.7], [29.7, 21], [100, 100]]) {
     const plan = planPrintPdf({ widthCm: wCm, heightCm: hCm, bleedMm: 3 });
     const pl = planDesignPlacement({ canvasWidth: 1350, canvasHeight: Math.round(H * 1.5), plan, bounds });
