@@ -75,14 +75,22 @@ html[dir="ltr"] .divider-v{border-left:0;border-right:1px solid #3a342c}
 .retouch-compare img{background:repeating-conic-gradient(#3a3a3a 0% 25%,#2a2a2a 0% 50%) 50%/16px 16px}
 .enhanced-image-pan img{background:repeating-conic-gradient(#3a3a3a 0% 25%,#2a2a2a 0% 50%) 50%/16px 16px}
 
-/* 0.2.98: confirmation dialog buttons a bit smaller (Hilal: مربعات الإلغاء ضخمة).
-   Bare buttons inherited the page font and stretched tall; keep a safe
-   >=44px touch target with smaller padding/font. */
-.dialog-actions{display:flex;gap:8px;margin-top:12px}
-.dialog-actions button{flex:1;min-height:44px;padding:8px 12px;font-size:13px;line-height:1.35;border-radius:8px;display:flex;align-items:center;justify-content:center;gap:6px;text-align:center}
-.print-modal .primary,.print-modal .secondary,.print-modal .print-cta{min-height:44px;padding:8px 12px;font-size:13px;line-height:1.35}
+/* 0.3.9: confirmation buttons a bit smaller still, and cancel visibly
+   smaller than confirm in width and height (Hilal 2026-12-21). Cancel keeps
+   a safe 44px touch target; align-items:center stops it stretching to the
+   taller two-line confirm button. */
+.dialog-actions{display:flex;align-items:center;gap:7px;margin-top:11px}
+.dialog-actions button{min-height:44px;padding:6px 10px;font-size:12px;line-height:1.3;border-radius:8px;display:flex;align-items:center;justify-content:center;gap:5px;text-align:center}
+.dialog-actions .dialog-confirm{flex:1.3;min-height:48px}
+.dialog-actions .dialog-cancel{flex:.7;min-height:44px;padding:5px 8px}
+.print-modal .primary,.print-modal .secondary,.print-modal .print-cta{min-height:44px;padding:7px 10px;font-size:12px;line-height:1.3}
 
 /* 0.3.5: clear board background colour swatches in Design colors. */
 .background-swatches{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:8px 0 12px}
 .background-swatch{height:44px;min-height:44px;border:2px solid #5a5042;border-radius:10px;padding:0}
 .background-swatch.selected{border-color:#e9b94f;box-shadow:0 0 0 2px #171411,0 0 0 4px #e9b94f}
+
+/* 0.3.9: per-template «فتح من جديد» under every template card. */
+.template-card-wrap{display:flex;flex-direction:column;gap:6px;min-width:0}
+.template-card-wrap .template-card{flex:1;width:100%}
+.template-fresh-btn{min-height:44px;padding:6px 10px;font-size:12px;line-height:1.3;border-radius:8px;background:#28231c;border:1px solid #69502c;color:#e6bd67;font-weight:700}
