@@ -184,6 +184,7 @@ export default function App(){
   }
   if(gen!==templateGenRef.current)return null; // fresh start/delete superseded this save
   const snap={...makeTemplateSnapshot(id,base),resetGuardIds:[...guard]};
+  if(gen!==templateGenRef.current)return null; // 0.4.0: in-flight stale save must not revive cleared memory
   await persistTemplateSnapshot(snap).catch(()=>{});
   return snap;
  };
@@ -344,13 +345,13 @@ export default function App(){
   await clearTemplateSnapshot(t.id).catch(()=>{});
   const isPaper=PAPER_TEMPLATES.some(x=>x.id===t.id);
   let next,printNext=print;
-  if(isPaper){next=buildPaperTemplateItems(t,company);setDpiManual(false);printNext=normalizePrintFieldSettings({...print,kind:'paper',material:'Paper',width:t.w,height:t.h,printSizeW:t.w,printSizeH:t.h,finish:'Matte',dpi:300,dpiManual:false,frameGrow:1,frameWidth:900,orientationStates:undefined});setPrint(printNext);}
+  if(isPaper){next=buildPaperTemplateItems(t,{});setDpiManual(false);printNext=normalizePrintFieldSettings({...print,kind:'paper',material:'Paper',width:t.w,height:t.h,printSizeW:t.w,printSizeH:t.h,finish:'Matte',dpi:300,dpiManual:false,frameGrow:1,frameWidth:900,orientationStates:undefined});setPrint(printNext);}
   else next=buildActivityTemplateItems(t);
   commit(next);itemsRef.current=next;
   setBg(t.bg);setGold(t.gold);setColorBaseline({background:t.bg,primary:t.gold});
   setSelected(isPaper?(next[0]?.id||null):'brand');
   setActiveTemplateId(t.id);setTool('text');
-  await saveTemplateMemoryNow(t.id,{items:next,print:printNext,background:t.bg,primaryColor:t.gold,colorBaseline:{background:t.bg,primary:t.gold},selected:isPaper?(next[0]?.id||null):'brand',projectName},new Set());
+  await saveTemplateMemoryNow(t.id,{items:next,print:printNext,background:t.bg,primaryColor:t.gold,colorBaseline:{background:t.bg,primary:t.gold},selected:isPaper?(next[0]?.id||null):'brand',projectName:''},new Set());setProjectName('');
   setNotice(tr("بدأ قالب ")+t.name+tr(" من جديد، ومُسح آخر تعديل محفوظ له."),3000);
  };
  const restartCurrentTemplate=()=>restartTemplate([...PAPER_TEMPLATES,...TEMPLATE_VARIANTS].find(x=>x.id===activeTemplateRef.current)||[...PAPER_TEMPLATES,...TEMPLATE_VARIANTS].find(x=>x.id===inferTemplateIdFromItems(itemsRef.current,PAPER_TEMPLATES,TEMPLATE_VARIANTS)));

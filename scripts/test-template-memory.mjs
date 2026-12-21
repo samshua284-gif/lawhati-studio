@@ -155,3 +155,14 @@ ok(!app.includes('const snap=fresh?null'), 'normal tap never skips last-edit res
 ok(i18n.includes('Open fresh') && i18n.includes('Yes, open it fresh'), 'fresh-open translated');
 
 console.log(`\n${pass} PASS`);
+
+// 0.4.0 (Hilal: «فتح من جديد لايعمل في كل القوالب يظهر اخر كتابه»):
+// fresh paper templates carry placeholders only — no company writing.
+for (const t of PAPER_TEMPLATES) {
+  const fresh = buildPaperTemplateItems(t, {});
+  assert.ok(!fresh.some(x => x.id === 'company-logo'), `${t.id} fresh has no logo`);
+  assert.ok(!fresh.some(x => x.type === 'text' && /@/.test(x.text)), `${t.id} fresh has no saved email`);
+}
+assert.ok(app.includes('buildPaperTemplateItems(t,{})'), 'fresh-open builds placeholders, not company data');
+assert.ok(app.includes('in-flight stale save must not revive'), 'stale save cannot revive fresh template');
+console.log('PASS fresh-open truly fresh');
