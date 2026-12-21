@@ -546,6 +546,7 @@ export const STRINGS={
  "محاذاة النص": "Text alignment",
  "يسار": "Left",
  "تباعد الحروف:": "Letter spacing:",
+ "تباعد الحروف لا يناسب العربية لأنه يقطع اتصال الحروف، لذلك يبقى صفرًا في النص العربي.": "Letter spacing does not suit Arabic because it cuts the joining between letters, so it stays at zero for Arabic text.",
  "تأثيرات جاهزة للنص": "Text effect presets",
  "حد أبيض": "White outline",
  "لون حدود النص": "Text outline color",
