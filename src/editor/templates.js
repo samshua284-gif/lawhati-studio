@@ -125,15 +125,15 @@ export function buildPaperTemplateItems(t, company = {}) {
   const field = (value, placeholder) =>
     String(value || '').trim() || (hasCompanyData ? '' : placeholder);
   const identity = {name:field(company.name,tr("اسم الشركة")),address:field(company.address,tr("العنوان")),phone:field(company.phone,'+968 0000 0000'),email:field(company.email,tr("البريد الإلكتروني")),website:field(company.website,tr("الموقع الإلكتروني"))};
-  if (company.logo && ['business-card','invoice','letterhead','label'].includes(t.id)) {
-    const box = t.id==='business-card'?{x:735,y:65,width:100,height:100}:t.id==='invoice'?{x:720,y:55,width:110,height:110}:t.id==='letterhead'?{x:720,y:65,width:105,height:105}:{x:385,y:65,width:130,height:100};
+  if (company.logo && ['business-card','invoice','letterhead','label','menu'].includes(t.id)) {
+    const box = t.id==='business-card'?{x:735,y:65,width:100,height:100}:t.id==='invoice'?{x:720,y:55,width:110,height:110}:t.id==='letterhead'?{x:720,y:65,width:105,height:105}:t.id==='menu'?{x:760,y:60,width:90,height:90}:{x:385,y:65,width:130,height:100};
     next.push({id:'company-logo',type:'image',src:company.logo,...box,sourceWidth:company.logoWidth||1,sourceHeight:company.logoHeight||1});
   }
   // 0.2.95: with a logo at the top corner the brand/contact text
   // boxes stop before it, and long company values shrink to fit
   // their line(s) instead of wrapping onto the next line below.
   if (company.logo) next.forEach(item=>{
-    if(['pc-brand','pc-role','lh-brand','lh-sub','inv-title','inv-company'].includes(item.id)) item.width=620;
+    if(['pc-brand','pc-role','lh-brand','lh-sub','inv-title','inv-company','mn-title','mn-sub'].includes(item.id)) item.width=620;
   });
   const fitFont=(item,maxLines)=>{
     let guard=0;
@@ -146,15 +146,64 @@ export function buildPaperTemplateItems(t, company = {}) {
     // clear RTL order العنوان · الهاتف · البريد · الموقع, in every
     // paper template (card/invoice/letterhead/label/menu).
     const contact=[{label:tr("العنوان:"),value:identity.address},{label:tr("الهاتف:"),value:identity.phone},{label:tr("البريد:"),value:identity.email},{label:tr("الموقع:"),value:identity.website}];
-    if(item.id==='pc-contact')item.text=companyLine([contact[1]]);
+    if(item.id==='pc-contact')item.text=companyLine([contact[0],contact[1]]);
     if(item.id==='pc-web')item.text=companyLine([contact[2],contact[3]]);
     if(item.id==='inv-company')item.text=[identity.name?isolateValue(identity.name):'',companyLine(contact)].filter(Boolean).join(' · ');
     if(item.id==='lh-sub')item.text=companyLine(contact);
-    if((item.id==='lb-footer'||item.id==='mn-footer')&&(company.address||company.phone||company.email||company.website))item.text=companyLine(contact.filter(f=>String(f.value).trim()&&![tr("العنوان"),tr("البريد الإلكتروني"),tr("الموقع الإلكتروني"),'+968 0000 0000'].includes(String(f.value).trim())));
+    if(item.id==='lb-footer'&&(company.address||company.phone||company.email||company.website))item.text=companyLine(contact.filter(f=>String(f.value).trim()&&![tr("العنوان"),tr("البريد الإلكتروني"),tr("الموقع الإلكتروني"),'+968 0000 0000'].includes(String(f.value).trim())));
+    if(item.id==='mn-footer'&&(company.name||company.address||company.phone||company.email||company.website))item.text=[identity.name?isolateValue(identity.name):'',companyLine(contact.filter(f=>String(f.value).trim()&&![tr("العنوان"),tr("البريد الإلكتروني"),tr("الموقع الإلكتروني"),'+968 0000 0000'].includes(String(f.value).trim())))].filter(Boolean).join(' · ');
     if(['pc-brand','lh-brand','lb-brand'].includes(item.id))fitFont(item,1);
     if(['lh-sub','inv-company','pc-contact','pc-web','lb-footer','mn-footer'].includes(item.id))fitFont(item,1);
   });
   return next.map(stampTextDefaults);
+}
+// 0.4.2 (Hilal: only product label restored last filled company
+// data): a paper design saved before company data was filled (or
+// by a placeholder fresh-open) must show the last filled company
+// name/address/phone/email/website/logo on normal return, in
+// EVERY paper template. Company-derived texts that still carry
+// placeholders/empty values take the filled reference text; other
+// user edits are preserved. The logo is added when missing and
+// refreshed to the last chosen logo when present.
+const COMPANY_TEXT_IDS=['pc-brand','pc-contact','pc-web','inv-company','lh-brand','lh-sub','lb-brand','lb-footer','mn-footer'];
+export function applyCompanyDataToPaperItems(t, items, company = {}) {
+  if (!t || !PAPER_TEMPLATES.some(x=>x.id===t.id) || !Array.isArray(items)) return items;
+  const hasCompanyData=['name','address','phone','email','website']
+    .some(k=>String(company[k]||'').trim()) || !!company.logo;
+  if (!hasCompanyData) return items;
+  const reference=buildPaperTemplateItems(t,company);
+  const placeholder=buildPaperTemplateItems(t,{});
+  const refById=new Map(reference.map(x=>[x.id,x]));
+  const phById=new Map(placeholder.map(x=>[x.id,x]));
+  let changed=false;
+  const next=items.map(item=>{
+    if (item.id==='company-logo' && company.logo && item.src!==company.logo) {
+      changed=true;
+      return {...item,src:company.logo,sourceWidth:company.logoWidth||item.sourceWidth||1,sourceHeight:company.logoHeight||item.sourceHeight||1};
+    }
+    if (item.type!=='text' || !COMPANY_TEXT_IDS.includes(item.id)) return item;
+    const ref=refById.get(item.id), ph=phById.get(item.id);
+    if (!ref) return item;
+    const cur=String(item.text||'').trim();
+    const phText=String(ph?.text||'').trim();
+    const baseText=String(item.textDefaults?.text||'').trim();
+    // Placeholder, empty, or a company line missing filled fields
+    // (e.g. card contact saved with phone only, before address).
+    const missingFilled=['name','address','phone','email','website']
+      .some(k=>String(company[k]||'').trim() && !cur.includes(String(company[k]).trim()));
+    if (cur && cur!==phText && cur!==baseText && !missingFilled) return item;
+    if (cur===String(ref.text||'').trim()) return item;
+    // A manually rewritten brand/contact that is neither the
+    // placeholder nor its stamped baseline is the user's last
+    // writing: keep it, unless it is a partial company line.
+    const partialCompanyLine=/العنوان:|الهاتف:|البريد:|الموقع:/.test(cur);
+    if (cur && cur!==phText && cur!==baseText && !partialCompanyLine) return item;
+    changed=true;
+    return {...item,text:ref.text,fontSize:Math.min(item.fontSize||ref.fontSize,ref.fontSize),textDefaults:ref.textDefaults};
+  });
+  const refLogo=refById.get('company-logo');
+  if (refLogo && !next.some(x=>x.id==='company-logo')) { next.push({...refLogo}); changed=true; }
+  return changed?next:items;
 }
 // Board height (logical units, width 900) a paper template is applied on.
 export function paperTemplateCanvasHeight(t) {

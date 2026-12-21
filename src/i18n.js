@@ -321,7 +321,7 @@ export const STRINGS={
  "حالة الاتصال": "Connection Status",
  "مجالات الطباعة": "Print Categories",
  "شعار الشركة": "Company Logo",
- "يُضاف الشعار تلقائياً إلى كرت الأعمال والفاتورة والورقة الرسمية عند تطبيق القالب. PNG الشفاف مناسب للشعارات.": "The logo is added automatically to the business card, invoice, and letterhead when a template is applied. Transparent PNG is suitable for logos.",
+ "يُضاف الشعار وبيانات الشركة تلقائياً إلى كل القوالب الورقية عند فتحها. PNG الشفاف مناسب للشعارات.": "The logo and company data are added automatically to every paper template when it is opened. Transparent PNG is suitable for logos.",
  "المدينة · العنوان": "City · Address",
  "قوالب المطبوعات · 5 قوالب": "Print Templates · 5 templates",
  "ثلاثة أساليب لكل نشاط: كلاسيكي، فاتح وأنيق، وعصري وجريء. اختر التصميم ثم عدّل النصوص والألوان وأضف شعارك وصورك.": "Three styles for each business: classic, light and elegant, and modern and bold. Choose a design, then edit the text and colors and add your logo and images.",
