@@ -44,9 +44,10 @@ check('back to horizontal exact', back.x === item.x && back.y === item.y && back
 // (so SVG/PDF match the canvas and PNG), align uses the visual box.
 {
   const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  const arrange = readFileSync(new URL('../src/editor/arrange.js', import.meta.url), 'utf8');
   const ok = app.includes('اتجاه النص') && app.includes("setTextOrientation(active,'vertical')")
     && app.includes("setTextOrientation(active,'horizontal')")
-    && app.includes("cx=x.type==='text'?x.x") && app.includes('textVisualBox(active)');
+    && app.includes("cx=x.type==='text'?x.x") && arrange.includes('textVisualBox(item)');
   check('orientation wired', ok, 'أفقي/عمودي buttons + SVG origin + visual align');
   const canvas = readFileSync(new URL('../src/editor/DesignCanvas.jsx', import.meta.url), 'utf8');
   check('canvas rotation', canvas.includes('rotation={it.rotation||0}'), 'Konva text rotation (PNG export source)');

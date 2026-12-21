@@ -722,6 +722,8 @@ export const STRINGS={
  "جُمّد الإطار؛ اللمس يمر فوقه إلى النصوص، واضغط «تحريك العنصر» لفتحه وتحريكه.": "Frame frozen; touches pass over it to the texts. Press Move element to unlock and move it.",
  "أُلغي تجميد الإطار؛ صار يتحرك ويُحدد باللمس كالمعتاد.": "Frame unfrozen; it moves and selects by touch as usual.",
  "إلغاء تجميد الصورة": "Unfreeze Image",
+ "قُفل العنصر؛ لا يتحرك ولا يُعدَّل حتى تلغي القفل.": "Element locked; it will not move or change until you unlock it.",
+ "أُلغي قفل العنصر؛ صار يتحرك ويُعدَّل كالمعتاد.": "Element unlocked; it moves and edits as usual.",
  "مجمدة": "Frozen",
  "جُمّدت الصورة؛ اللمس يمر فوقها إلى النصوص، واضغط «تحريك العنصر» لفتحها وتحريكها.": "Image frozen; touches pass over it to the texts. Press Move element to unlock and move it.",
  "أُلغي تجميد الصورة؛ صارت تتحرك وتُحدد باللمس كالمعتاد.": "Image unfrozen; it moves and selects by touch as usual.",
