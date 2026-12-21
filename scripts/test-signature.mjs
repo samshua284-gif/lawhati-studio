@@ -84,7 +84,7 @@ const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 assert.ok(app.includes("['signature',PenLine"), 'signature tool in rail');
 assert.ok(app.includes('buildSignatureItem(strokes,rendered,items,canvasWidth,canvasHeight,id)'),
   'add signature wired');
-assert.ok(app.includes("x.signature?tr(\"التوقيع\")"), 'layers label');
+assert.ok(app.includes("tr(layerLabelKey(x))"), 'layers label via layerLabelKey (signature/frame/image)');
 const i18n = readFileSync(new URL('../src/i18n.js', import.meta.url), 'utf8');
 assert.ok(i18n.includes('"رسم التوقيع بالإصبع": "Draw Signature with Finger"'), 'English label');
 

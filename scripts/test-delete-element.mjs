@@ -44,7 +44,7 @@ assert.match(
 // the heading delete button removes it.
 assert.match(
   app,
-  /<button onClick=\{\(\)=>\{setSelected\(x\.id\);setTool\(x\.type==='text'\?'text':'images'\)\}\}>/,
+  /<button onClick=\{\(\)=>\{const sel=layerSelect\(x\);setSelected\(sel\.selectedId\);setTool\(sel\.tool\);/,
   'layers rows must still select any element, including a covered big image',
 );
 

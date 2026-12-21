@@ -678,6 +678,7 @@ export const STRINGS={
  " اختيارك اليدوي يبقى كما هو.": " Your manual choice stays as it is.",
  " اختيرت تلقائيًا، ويمكنك تغييرها يدويًا.": " Chosen automatically; you can change it manually.",
  "تجميد الصورة": "Freeze Image",
+ "إطار": "Frame",
  "تجميد الإطار": "Freeze Frame",
  "إلغاء تجميد الإطار": "Unfreeze Frame",
  "جُمّد الإطار؛ اللمس يمر فوقه إلى النصوص، واضغط «تحريك العنصر» لفتحه وتحريكه.": "Frame frozen; touches pass over it to the texts. Press Move element to unlock and move it.",
