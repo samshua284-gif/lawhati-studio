@@ -187,3 +187,60 @@ export function buildFieldTemplateItems(t, company = {}) {
   }
   return items.map(stampTextDefaults);
 }
+
+// 0.6.4, Hilal 2026-12-21: «اللون العلوي لايذهب مع العرض» — the
+// top gradient band of a modern field template stopped short when
+// the frame grew (fabric 100x100 at 150%: canvas wider/taller than
+// the base 900xH the template was built on, band still 900 wide).
+// Full-width/full-frame decorative panels must follow the grown
+// frame: modern top/bottom gradient panel spans the whole canvas
+// width (height stays the same 16% share), its accent bar/dot keep
+// their centred/corner places, and the classic double frame, corner
+// stars and centred rules follow the frame edges. Recognised by the
+// template element ids, so a design already saved with a short band
+// is repaired on load/growth without re-applying the template.
+// Texts, pill and user elements are untouched; returns the same
+// array when nothing needs to move.
+export function fitFieldTemplatePanels(items, canvasWidth, canvasHeight) {
+  const W = Math.max(1, Number(canvasWidth) || 900);
+  const CH = Math.max(1, Number(canvasHeight) || 300);
+  let changed = false;
+  const next = (items || []).map((it) => {
+    if (!it || it.type !== 'shape' || typeof it.id !== 'string') return it;
+    const t = FIELD_TEMPLATES.find((x) => it.id.startsWith(`${x.id}-`));
+    if (!t) return it;
+    const part = it.id.slice(t.id.length + 1);
+    const H = fieldTemplateCanvasHeight(t);
+    const tall = H >= 600;
+    const m = tall ? 42 : 22;
+    let patch = null;
+    if (part === 'panel' && t.style === 'modern') {
+      patch = t.layout === 0
+        ? { x: 0, y: 0, width: W, height: R(CH * 0.16) }
+        : { x: 0, y: R(CH * 0.84), width: W, height: R(CH * 0.16) };
+    } else if (part === 'bar' && t.style === 'modern') {
+      patch = t.layout === 0
+        ? { x: R((W - 200) / 2), y: R(CH * 0.16) + 14, width: 200, height: 8 }
+        : { x: 60, y: R(CH * 0.12), width: 120, height: 10 };
+    } else if (part === 'dot' && t.style === 'modern') {
+      patch = t.layout === 0
+        ? { x: W - 110, y: CH - 92, width: 64, height: 64 }
+        : { x: 46, y: R(CH * 0.12) + 34, width: 44, height: 44 };
+    } else if (part === 'frame-outer' && t.style === 'classic') {
+      patch = { x: m, y: m, width: W - 2 * m, height: CH - 2 * m };
+    } else if (part === 'frame-inner' && t.style === 'classic') {
+      patch = { x: m + 16, y: m + 16, width: W - 2 * m - 32, height: CH - 2 * m - 32 };
+    } else if (part.startsWith('star-') && t.style === 'classic') {
+      const cx = part.endsWith('l') ? m : W - m;
+      const cy = part.includes('-t') ? m : CH - m;
+      patch = { x: cx - 17, y: cy - 17, width: 34, height: 34 };
+    } else if ((part === 'rule-top' || part === 'rule-bottom') && t.style === 'classic') {
+      patch = { x: R((W - 300) / 2), width: 300 };
+    }
+    if (!patch) return it;
+    if (Object.entries(patch).every(([k, v]) => Number(it[k]) === v)) return it;
+    changed = true;
+    return { ...it, ...patch };
+  });
+  return changed ? next : items;
+}

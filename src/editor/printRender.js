@@ -92,7 +92,21 @@ export function designContentBounds(items, canvasWidth, canvasHeight, options = 
       // whose empty margin auto-fit must not keep (it still
       // paints behind the content out to the bleed when placed).
       || visible.indexOf(it) === 0);
-  let pool = visible.filter(it => !(visible.some(o => !isCover(o)) && isCover(it)));
+  // 0.6.4, Hilal's saved PDF of a field template: design in the
+  // top half, huge empty dark area below. The field templates'
+  // full-frame decorative panels (modern gradient band/bar/dot,
+  // classic double frame/stars/rules) span the whole grown frame,
+  // so counting them as content inflated the bounds with empty
+  // workspace and shrank the real design. Like the 0.6.1 frame
+  // exclusion, they are background, not content: they still paint
+  // behind/around the content out to the bleed when placed, but
+  // the bounds fit the texts/images themselves, portrait and
+  // landscape alike.
+  const isFieldPanel = it => typeof it.id === 'string'
+    && /^field-.+-(panel|bar|dot|frame-outer|frame-inner|star-(tl|tr|bl|br)|rule-(top|bottom))$/.test(it.id);
+  const contentPool = visible.filter(it => !isFieldPanel(it));
+  let pool = (contentPool.length ? contentPool : visible)
+    .filter(it => !(visible.some(o => !isCover(o)) && isCover(it)));
   // Drop background-coloured frame rectangles that contain the
   // rest of the design (repeat: nested frames).
   for (;;) {

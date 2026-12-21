@@ -221,9 +221,9 @@ for (const [boardH, img] of [[300, { x: 120, y: 40, width: 660, height: 220 }], 
 // Every bypass path closed in App: undo/redo/import/retouch/load clamp.
 assert.match(app, /setItems\(clampImages\(history\.at\(-1\)\)\)/, 'undo clamps');
 assert.match(app, /setItems\(clampImages\(future\[0\]\)\)/, 'redo clamps');
-assert.match(app, /setItems\(clampImages\(removeStrayPlaceholderTexts\(p\.items,company\)\.items,/, 'import clamps with imported board height');
+assert.match(app, /setItems\(clampImages\(fitPanelsForPrint\(removeStrayPlaceholderTexts\(p\.items,company\)\.items,pr\),/, 'import clamps with imported board height');
 assert.match(app, /setItems\(clampedNext\)/, 'retouch result clamps');
-assert.match(app, /useEffect\(\(\)=>\{setItems\(cur=>\{const next=clampImages\(cur\);/, 'load/board-height change returns outside image inside');
+assert.match(app, /useEffect\(\(\)=>\{setItems\(cur=>\{const next=clampImages\(fitFieldTemplatePanels\(cur,canvasWidth,canvasHeight\)\);/, 'load/board-height change returns outside image inside');
 
 // --- 0.2.20 photo at its own size and shape ---
 // Hilal rejected 0.2.19 («هذا ليس حل انما خطا») and specified:

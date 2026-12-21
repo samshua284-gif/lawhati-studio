@@ -1,0 +1,143 @@
+// 0.6.4, Hilal 2026-12-21: «اللون العلوي لايذهب مع العرض» — in
+// the fabric modern field template grown 100x100 -> 150x150 (zoom
+// 150%) the top gradient band stopped short of the frame width.
+// Full-width/full-frame decorative panels of all 20 field templates
+// (modern + classic, 5 fields) must follow the grown frame width
+// and height; a saved design with a short band is repaired by id.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight, fitFieldTemplatePanels } from '../src/editor/fieldTemplates.js';
+import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
+import { planPrintPdf } from '../src/editor/printPdf.js';
+
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.6.4');
+assert.equal(FIELD_TEMPLATES.length, 20);
+
+// Hilal's exact case: fabric modern minimal, base 900x900, grown
+// frame at 150% (canvas 1350 wide x 1350 tall).
+{
+  const t = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-modern-minimal');
+  const items = buildFieldTemplateItems(t, {});
+  const panel = items.find((x) => x.id.endsWith('-panel'));
+  assert.deepEqual([panel.x, panel.y, panel.width], [0, 0, 900], 'built at base width');
+  const fitted = fitFieldTemplatePanels(items, 1350, 1350);
+  const p2 = fitted.find((x) => x.id.endsWith('-panel'));
+  assert.equal(p2.x, 0, 'band starts at left edge');
+  assert.equal(p2.x + p2.width, 1350, 'band reaches right edge, no gap');
+  assert.equal(p2.height, Math.round(1350 * 0.16), 'band keeps 16% height share');
+  const bar = fitted.find((x) => x.id.endsWith('-bar'));
+  assert.equal(bar.x + bar.width / 2, 675, 'accent bar centred in grown frame');
+  assert.equal(bar.y, p2.height + 14, 'bar sits under the band');
+  const dot = fitted.find((x) => x.id.endsWith('-dot'));
+  assert.equal(dot.x + dot.width, 1350 - 46, 'dot keeps right margin');
+  assert.equal(dot.y + dot.height, 1350 - 28, 'dot keeps bottom margin');
+  // Texts/pill untouched by the fit.
+  for (const x of items.filter((i) => i.type === 'text' || i.id.endsWith('-pill')))
+    assert.deepEqual(fitted.find((i) => i.id === x.id), x, `${x.id} untouched`);
+  // Idempotent and identity when already fitted.
+  assert.equal(fitFieldTemplatePanels(fitted, 1350, 1350), fitted, 'already fitted: same array');
+  // Shrinking back to 100% restores the base geometry exactly.
+  const back = fitFieldTemplatePanels(fitted, 900, 900);
+  assert.deepEqual(back.find((x) => x.id.endsWith('-panel')), panel, 'back to base band');
+}
+
+// Every field template, grown frames both ways (wide+tall growth,
+// and a taller-than-wide grown frame): panels span the frame.
+for (const t of FIELD_TEMPLATES) {
+  const H = fieldTemplateCanvasHeight(t);
+  const items = buildFieldTemplateItems(t, {});
+  for (const [W, CH] of [[1350, Math.round(H * 1.5)], [1800, H * 2], [900, H], [1125, Math.round(H * 1.25)]]) {
+    const fitted = fitFieldTemplatePanels(items, W, CH);
+    const byPart = (part) => fitted.find((x) => x.id === `${t.id}-${part}`);
+    if (t.style === 'modern') {
+      const panel = byPart('panel');
+      assert.equal(panel.x, 0, `${t.id} ${W}x${CH}: panel left edge`);
+      assert.equal(panel.x + panel.width, W, `${t.id} ${W}x${CH}: panel full width, no short band`);
+      assert.equal(panel.height, Math.round(CH * 0.16), `${t.id}: panel height share`);
+      assert.equal(t.layout === 0 ? panel.y : panel.y + panel.height,
+        t.layout === 0 ? 0 : CH, `${t.id}: panel flush with its frame edge`);
+      const bar = byPart('bar'), dot = byPart('dot');
+      assert.ok(bar.x >= 0 && bar.x + bar.width <= W, `${t.id}: bar inside frame`);
+      assert.ok(dot.x >= 0 && dot.x + dot.width <= W && dot.y + dot.height <= CH, `${t.id}: dot inside frame`);
+      if (t.layout === 0) assert.ok(Math.abs(bar.x + bar.width / 2 - W / 2) <= 0.5, `${t.id}: bar centred`);
+    } else {
+      const m = H >= 600 ? 42 : 22;
+      const outer = byPart('frame-outer'), inner = byPart('frame-inner');
+      assert.deepEqual([outer.x, outer.y, outer.width, outer.height],
+        [m, m, W - 2 * m, CH - 2 * m], `${t.id} ${W}x${CH}: outer frame follows grown frame`);
+      assert.deepEqual([inner.x, inner.y, inner.width, inner.height],
+        [m + 16, m + 16, W - 2 * m - 32, CH - 2 * m - 32], `${t.id}: inner frame follows`);
+      for (const [part, cx, cy] of [['star-tl', m, m], ['star-tr', W - m, m],
+          ['star-bl', m, CH - m], ['star-br', W - m, CH - m]]) {
+        const star = byPart(part);
+        assert.deepEqual([star.x + 17, star.y + 17], [cx, cy], `${t.id}: ${part} on frame corner`);
+      }
+      for (const part of ['rule-top', 'rule-bottom']) {
+        const rule = byPart(part);
+        assert.ok(Math.abs(rule.x + rule.width / 2 - W / 2) <= 0.5, `${t.id}: ${part} centred in grown frame`);
+      }
+    }
+    // No fitted decorative shape leaves the frame.
+    for (const x of fitted.filter((i) => i.type === 'shape'))
+      assert.ok(x.x >= 0 && x.y >= 0 && x.x + x.width <= W && x.y + x.height <= CH,
+        `${t.id} ${W}x${CH}: ${x.id} inside frame`);
+  }
+  // Base size: building then fitting at 900xH is a no-op identity.
+  assert.equal(fitFieldTemplatePanels(items, 900, H), items, `${t.id}: base fit identity`);
+}
+
+// Non-field items (existing 44 templates, user shapes) untouched.
+{
+  const user = [
+    { id: 'brand', type: 'text', x: 10, y: 10, width: 200 },
+    { id: 'shape123', type: 'shape', shapeKind: 'rectangle', x: 0, y: 0, width: 900, height: 100 },
+    { id: 'copy-field-fabric-modern-minimal-panel', type: 'shape', shapeKind: 'rectangle', x: 0, y: 0, width: 900, height: 100 },
+  ];
+  assert.equal(fitFieldTemplatePanels(user, 1350, 1350), user, 'non-field items untouched');
+}
+
+// PDF auto-fit (Hilal 21:59, saved PDF design in top half with
+// huge empty dark below): bounds exclude the full-frame
+// decorative panels, so placement fills the trim (touching one
+// axis, centred on the other) portrait and landscape.
+{
+  const t = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-modern-minimal');
+  const grown = fitFieldTemplatePanels(buildFieldTemplateItems(t, {}), 1350, 1350);
+  const bounds = designContentBounds(grown, 1350, 1350, { background: t.bg });
+  assert.ok(bounds.width <= 720, `fabric bounds tight to content, not panel (${bounds.width})`);
+  assert.ok(bounds.height < 600, `fabric bounds exclude empty workspace below (${bounds.height})`);
+  assert.ok(bounds.y > 0, 'fabric bounds start at content, not band top');
+}
+for (const t of FIELD_TEMPLATES) {
+  const H = fieldTemplateCanvasHeight(t);
+  const grown = fitFieldTemplatePanels(buildFieldTemplateItems(t, {}), 1350, Math.round(H * 1.5));
+  const bounds = designContentBounds(grown, 1350, Math.round(H * 1.5), { background: t.bg });
+  assert.ok(bounds && bounds.width < 1350 && bounds.height < Math.round(H * 1.5),
+    `${t.id}: bounds exclude full-frame panel`);
+  for (const [wCm, hCm] of [[21, 29.7], [29.7, 21], [100, 100]]) {
+    const plan = planPrintPdf({ widthCm: wCm, heightCm: hCm, bleedMm: 3 });
+    const pl = planDesignPlacement({ canvasWidth: 1350, canvasHeight: Math.round(H * 1.5), plan, bounds });
+    const a = editorPointToPdf(pl, bounds.x, bounds.y);
+    const b = editorPointToPdf(pl, bounds.x + bounds.width, bounds.y + bounds.height);
+    assert.ok(a.x >= pl.bleedPxX - 0.01 && b.x <= pl.bleedPxX + pl.trimWidthPx + 0.01, `${t.id} ${wCm}x${hCm}: in trim x`);
+    assert.ok(a.y >= pl.bleedPxY - 0.01 && b.y <= pl.bleedPxY + pl.trimHeightPx + 0.01, `${t.id} ${wCm}x${hCm}: in trim y`);
+    const fillX = (b.x - a.x) / pl.trimWidthPx, fillY = (b.y - a.y) / pl.trimHeightPx;
+    assert.ok(Math.max(fillX, fillY) > 0.999, `${t.id} ${wCm}x${hCm}: fills page one axis (${fillX},${fillY})`);
+    assert.ok(Math.abs((a.x - pl.bleedPxX) - (pl.bleedPxX + pl.trimWidthPx - b.x)) < 0.01, `${t.id}: centred x`);
+    assert.ok(Math.abs((a.y - pl.bleedPxY) - (pl.bleedPxY + pl.trimHeightPx - b.y)) < 0.01, `${t.id}: centred y`);
+  }
+}
+
+// Wiring: growth/orientation effect, saved-design load, template
+// restore and project import all fit panels to the frame.
+const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+for (const needle of [
+  'fitFieldTemplatePanels} from \'./editor/fieldTemplates.js\'',
+  'clampImages(fitFieldTemplatePanels(cur,canvasWidth,canvasHeight))',
+  'fitFieldTemplatePanels(removeStrayPlaceholderTexts(result.items,company).items,canvasWidth,canvasHeight)',
+  'fitPanelsForPrint(removeStrayPlaceholderTexts(applyCompanyDataToPaperItems(tpl,copy(snap.items),company),company).items,snap.print||print)',
+  'commit(fitPanelsForPrint(applyBackgroundToItems(',
+  'fitPanelsForPrint(removeStrayPlaceholderTexts(p.items,company).items,pr)',
+]) assert.ok(app.includes(needle), `wiring: ${needle}`);
+
+console.log('PASS field panel fit + PDF auto-fit (bounds exclude full-frame panels, fills trim portrait/landscape/square): top/bottom gradient band spans grown frame width (fabric 100->150 case exact), classic double frame/stars/rules follow frame edges, all 20 field templates x grown sizes, base identity, texts/user shapes untouched, load/restore/import/growth wiring');
