@@ -70,7 +70,13 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 // it. Captured once; every bound/commit decision is made
 // against this fixed start, never accumulated step by step,
 // so jitter cannot compound.
-export function startTextTransform(item, box, scale) {
+// 0.3.4, Hilal: «عند ارجاعها ٢٥ ترجع طبيعي ولكن حجم الخط يتغير
+// تلقائيا» — a leftover Konva node scale (from an interrupted
+// drag) was folded into fontSize at the next transform commit,
+// so the size changed by itself. The drag-start node scale is
+// captured and commit uses only the ratio the finger actually
+// moved; a leftover scale alone never changes the font.
+export function startTextTransform(item, box, scale, nodeScale) {
   const s = Number(scale) > 0 ? Number(scale) : 1;
   const width = Math.max(TEXT_MIN_WIDTH, Number(item.width) || 340);
   const fontSize = clamp(Number(item.fontSize) || 42, TEXT_SIZE_MIN, TEXT_SIZE_MAX);
@@ -82,6 +88,8 @@ export function startTextTransform(item, box, scale) {
     fontSize,
     lineHeight,
     anchor: null,
+    startScaleX: Math.abs(Number(nodeScale?.x)) || 1,
+    startScaleY: Math.abs(Number(nodeScale?.y)) || 1,
     box: box && box.width > 0 && box.height > 0
       ? { x: box.x, y: box.y, width: Math.abs(box.width), height: Math.abs(box.height), rotation: box.rotation || 0 }
       : {
@@ -243,8 +251,8 @@ export function boundTextBox(oldBox, newBox, anchor, state, frame) {
 // text does not jump when the finger lifts.
 export function commitTextTransform(state, anchor, scaleX, scaleY, node) {
   const kind = textAnchorKind(anchor);
-  const sx = Math.abs(Number(scaleX)) || 1;
-  const sy = Math.abs(Number(scaleY)) || 1;
+  const sx = (Math.abs(Number(scaleX)) || 1) / (Math.abs(Number(state.startScaleX)) || 1);
+  const sy = (Math.abs(Number(scaleY)) || 1) / (Math.abs(Number(state.startScaleY)) || 1);
   const patch = {
     x: Math.round(node.x * 10) / 10,
     y: Math.round(node.y * 10) / 10,

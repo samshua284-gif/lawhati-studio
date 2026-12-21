@@ -230,8 +230,8 @@ console.log('PASS brand reset: edited name -> template words, font 62, already h
   // Wiring: canvas renders item scale so the reset patch reaches
   // the Konva node; transform commit never stores a scale.
   const canvas = readFileSync(new URL('../src/editor/DesignCanvas.jsx', import.meta.url), 'utf8');
-  assert.ok(canvas.includes('scaleX={it.scaleX??1} scaleY={it.scaleY??1}'),
-    'text node scale driven by item (reset clears it)');
+  assert.ok(canvas.includes('scaleX={1} scaleY={1}'),
+    '0.3.4: text node scale constant 1 (rendered = fontSize)');
   const tt = readFileSync(new URL('../src/editor/textTransform.js', import.meta.url), 'utf8');
   assert.ok(tt.includes('scaleX: 1, scaleY: 1'), 'transform commit clears stored scale');
   // Audit ALL 44 templates: giant scale + scaled box -> reset
