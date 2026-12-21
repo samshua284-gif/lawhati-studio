@@ -92,7 +92,11 @@ const autoFocusCount = (app.match(/autoFocus/g) || []).length;
 ok(autoFocusCount === 1 && app.includes('<input autoFocus value={saveNameDraft}'),
   'only autoFocus in the app is the explicit save-name dialog');
 ok(!/textarea[^>]*autoFocus/.test(app), 'text box has no autoFocus');
-ok(!/\.focus\(\)/.test(app.replace(/box\.focus\(\)/, '')), 'no other programmatic focus calls');
+// 0.6.8: tap-to-edit is the second explicit focus (word tap),
+// also behind markExplicitFocus; no other programmatic focus.
+ok(!/\.focus\(\)/.test(app.replace(/box\.focus\(\)/g, '')), 'no other programmatic focus calls');
+ok((app.match(/box\.focus\(\)/g) || []).length === 2, 'only addText + tap-to-edit focus the text box');
+ok(app.includes("setTool('text');markExplicitFocus();setTimeout"), 'tap-to-edit marks explicit focus intent');
 ok(app.includes('markExplicitFocus();setTimeout'), 'addText marks explicit focus intent');
 ok(app.includes('const openSaveProject=()=>{markExplicitFocus();'), 'save dialog marks explicit focus intent');
 const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');

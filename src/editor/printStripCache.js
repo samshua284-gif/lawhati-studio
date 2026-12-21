@@ -65,7 +65,9 @@ export function printStripCacheKey({
 } = {}) {
   const state = { h1: 0xdeadbeef, h2: 0x41c6ce57 };
   hashValue({
-    v: 1,
+    // 0.6.8: key version bumped so strips rendered with the
+    // misplaced accent bar are never reused.
+    v: 2,
     items: items || [],
     canvasWidth, canvasHeight, background, primaryColor,
     print: print || null, orientation: orientation || null,

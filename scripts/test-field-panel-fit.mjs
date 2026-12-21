@@ -10,7 +10,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight, fi
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.6.7');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.6.8');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -26,7 +26,7 @@ assert.equal(FIELD_TEMPLATES.length, 20);
   assert.equal(p2.x + p2.width, 1350, 'band reaches right edge, no gap');
   assert.equal(p2.height, Math.round(900 * 0.16), 'band keeps base 16% proportion, not grown height');
   const bar = fitted.find((x) => x.id.endsWith('-bar'));
-  assert.equal(bar.x + bar.width / 2, 675, 'accent bar centred in grown frame');
+  assert.equal(bar.x + bar.width / 2, 450, '0.6.8: accent bar centred on base design, not grown frame');
   assert.equal(bar.y, p2.height + 14, 'bar sits under the band');
   const dot = fitted.find((x) => x.id.endsWith('-dot'));
   assert.equal(dot.x + dot.width, 1350 - 46, 'dot keeps right margin');
@@ -53,7 +53,7 @@ assert.equal(FIELD_TEMPLATES.length, 20);
   const bar = fitted.find((x) => x.id.endsWith('-bar'));
   const title = fitted.find((x) => x.id.endsWith('-title'));
   assert.deepEqual([panel.x, panel.y, panel.width, panel.height], [0, 0, 1575, 144], '175: band full width, base height');
-  assert.ok(Math.abs(bar.x + bar.width / 2 - 1575 / 2) <= 0.5, '175: bar centred under band');
+  assert.equal(bar.x + bar.width / 2, 450, '175: bar centred on design under band (0.6.8)');
   assert.equal(bar.y, panel.height + 14, '175: bar under band');
   assert.ok(bar.y + bar.height < title.y, `175: bar clear of title (${bar.y + bar.height} < ${title.y})`);
   assert.ok(panel.y + panel.height < title.y, '175: band clear of title');
@@ -83,7 +83,7 @@ for (const t of FIELD_TEMPLATES) {
       const bar = byPart('bar'), dot = byPart('dot');
       assert.ok(bar.x >= 0 && bar.x + bar.width <= W, `${t.id}: bar inside frame`);
       assert.ok(dot.x >= 0 && dot.x + dot.width <= W && dot.y + dot.height <= CH, `${t.id}: dot inside frame`);
-      if (t.layout === 0) assert.ok(Math.abs(bar.x + bar.width / 2 - W / 2) <= 0.5, `${t.id}: bar centred`);
+      if (t.layout === 0) assert.equal(bar.x + bar.width / 2, 450, `${t.id}: bar centred on design at every width`);
     } else {
       const m = H >= 600 ? 42 : 22;
       const outer = byPart('frame-outer'), inner = byPart('frame-inner');
@@ -98,7 +98,7 @@ for (const t of FIELD_TEMPLATES) {
       }
       for (const part of ['rule-top', 'rule-bottom']) {
         const rule = byPart(part);
-        assert.ok(Math.abs(rule.x + rule.width / 2 - W / 2) <= 0.5, `${t.id}: ${part} centred in grown frame`);
+        assert.equal(rule.x + rule.width / 2, 450, `${t.id}: ${part} centred on design (0.6.8)`);
       }
     }
     // No fitted decorative shape leaves the frame.
@@ -153,6 +153,43 @@ for (const t of FIELD_TEMPLATES) {
     assert.ok(Math.max(fillX, fillY) <= 0.9201 && Math.max(fillX, fillY) > 0.919, `${t.id} ${wCm}x${hCm}: fitted capped at 92% trim (${fillX},${fillY})`);
     assert.ok(Math.abs((a.x - pl.bleedPxX) - (pl.bleedPxX + pl.trimWidthPx - b.x)) < 0.01, `${t.id}: centred x`);
     assert.ok(Math.abs((a.y - pl.bleedPxY) - (pl.bleedPxY + pl.trimHeightPx - b.y)) < 0.01, `${t.id}: centred y`);
+  }
+}
+
+
+// 0.6.8, Hilal's PDF after 0.6.7: accent bar at the far right
+// edge. His saved design carries the bar centred on the grown
+// 175% canvas (x=687.5, centre 787.5) while texts stay centred
+// on the base design (450); PDF auto-fit centres the content
+// bounds, so the bar landed at the right edge. Repair on
+// load/restore/import (fitFieldTemplatePanels) must re-centre it
+// on the design at every width, and PDF placement must put its
+// centre at the trim centre.
+{
+  const t = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-modern-minimal');
+  for (const grow of [1, 1.25, 1.5, 1.75, 2]) {
+    const W = Math.round(900 * grow);
+    const saved = buildFieldTemplateItems(t, {}).map((x) =>
+      x.id.endsWith('-bar') ? { ...x, x: Math.round((W - 200) / 2) } : x);
+    const repaired = fitFieldTemplatePanels(saved, W, W);
+    const bar = repaired.find((x) => x.id.endsWith('-bar'));
+    assert.equal(bar.x + bar.width / 2, 450, `grow ${grow}: saved bar repaired to design centre`);
+    const bounds = designContentBounds(repaired, W, W, { background: t.bg });
+    const plan = planPrintPdf({ widthCm: 100, heightCm: 100, bleedMm: 0 });
+    const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: W, plan, bounds });
+    const barPdf = editorPointToPdf(pl, bar.x + bar.width / 2, bar.y);
+    assert.ok(Math.abs(barPdf.x - pl.trimWidthPx / 2) < 1,
+      `grow ${grow}: PDF bar centre at trim centre (${barPdf.x} vs ${pl.trimWidthPx / 2})`);
+  }
+  // Every modern layout-0 template, every width: bar design-centred.
+  for (const t2 of FIELD_TEMPLATES.filter((x) => x.style === 'modern' && x.layout === 0)) {
+    const H2 = fieldTemplateCanvasHeight(t2);
+    for (const grow of [1, 1.25, 1.5, 1.75, 2]) {
+      const W = Math.round(900 * grow);
+      const f = fitFieldTemplatePanels(buildFieldTemplateItems(t2, {}), W, Math.round(H2 * grow));
+      const bar = f.find((x) => x.id.endsWith('-bar'));
+      assert.equal(bar.x + bar.width / 2, 450, `${t2.id} grow ${grow}: bar centre = design centre`);
+    }
   }
 }
 

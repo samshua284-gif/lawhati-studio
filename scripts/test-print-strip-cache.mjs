@@ -12,7 +12,7 @@ import {
 import { planPrintPdf, planPrintStrips, buildPrintPdf } from '../src/editor/printPdf.js';
 import { planDesignPlacement, designContentBounds } from '../src/editor/printRender.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.6.7');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.6.8');
 
 // His fabric case geometry: square 100x100, field template title.
 const items = [
@@ -36,6 +36,11 @@ const baseArgs = {
   primaryColor: '#e9b94f', print, orientation: 'vertical', plan, placement,
 };
 const key = printStripCacheKey(baseArgs);
+
+// 0.6.8: key version bumped (v:2) so strips rendered with the
+// misplaced accent bar are never reused.
+assert.match(readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8'),
+  /v: 2,/, 'strip cache key version 2');
 
 // Same design + same size/settings: identical key (cache hit).
 assert.equal(printStripCacheKey(structuredClone(baseArgs)), key, 'unchanged design+size hits');

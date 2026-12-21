@@ -69,8 +69,8 @@ ok(dc.includes('wasSelected:selected,isTouch:!!t0'), 'picture/signature gate by 
 ok(dc.includes('wasSelected:selected===item.id'), 'text gate by selection');
 ok(dc.includes('wasSelected:selected===shape.id'), 'shape gate by selection');
 ok(dc.includes("if(done.kind==='pending')onPick();"), 'picture tap selects');
-ok(dc.includes("if(done.kind==='pending')setSelected(item.id);"), 'text tap selects');
-ok(dc.includes("if(done.kind==='pending')setSelected(shape.id);"), 'shape tap selects');
+ok(dc.includes("if(done.kind==='pending'){setSelected(item.id);onTapItem?.(item.id);}"), 'text tap selects + opens editor (0.6.8)');
+ok(dc.includes("if(done.kind==='pending'){setSelected(shape.id);onTapItem?.(shape.id);}"), 'shape tap selects');
 ok(dc.includes('suppressPickRef'), 'scroll suppresses tap-pick');
 ok(dc.includes("tname!=='back'"), 'back-rect transfer preserved (0.5.7)');
 ok(dc.includes('startScrollFallback'), 'locked/frozen press scrolls page');

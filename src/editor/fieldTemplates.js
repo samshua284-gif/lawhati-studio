@@ -227,8 +227,17 @@ export function fitFieldTemplatePanels(items, canvasWidth, canvasHeight) {
         ? { x: 0, y: 0, width: W, height: R(H * 0.16) }
         : { x: 0, y: R(H * 0.84), width: W, height: R(H * 0.16) };
     } else if (part === 'bar' && t.style === 'modern') {
+      // 0.6.8, Hilal's PDF: accent bar at the far right edge, not
+      // centred under the band. Centring it on the GROWN canvas
+      // width was wrong: texts/pill stay centred on the base
+      // 900-wide design (centre 450) when the frame grows, and
+      // PDF auto-fit centres those content bounds, so a bar at
+      // the grown centre (787 at 175%) landed at the page's right
+      // edge. The bar centres on the design itself (450) at every
+      // width, in the editor and in PDF; saved designs carrying
+      // the misplaced bar are repaired here on load/restore/import.
       patch = t.layout === 0
-        ? { x: R((W - 200) / 2), y: R(H * 0.16) + 14, width: 200, height: 8 }
+        ? { x: 350, y: R(H * 0.16) + 14, width: 200, height: 8 }
         : { x: 60, y: R(H * 0.12), width: 120, height: 10 };
     } else if (part === 'dot' && t.style === 'modern') {
       patch = t.layout === 0
@@ -243,7 +252,9 @@ export function fitFieldTemplatePanels(items, canvasWidth, canvasHeight) {
       const cy = part.includes('-t') ? m : CH - m;
       patch = { x: cx - 17, y: cy - 17, width: 34, height: 34 };
     } else if ((part === 'rule-top' || part === 'rule-bottom') && t.style === 'classic') {
-      patch = { x: R((W - 300) / 2), width: 300 };
+      // Same 0.6.8 centre rule as the modern bar: rules centre
+      // on the base design (450), not the grown canvas.
+      patch = { x: 300, width: 300 };
     }
     if (!patch) return it;
     if (Object.entries(patch).every(([k, v]) => Number(it[k]) === v)) return it;
