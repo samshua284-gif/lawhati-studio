@@ -5,7 +5,8 @@
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { resetSelectedText, removeStrayPlaceholderTexts, isStrayPlaceholderText } from '../src/editor/textReset.js';
-import { buildPaperTemplateItems, PAPER_TEMPLATES } from '../src/editor/templates.js';
+import { buildPaperTemplateItems, buildActivityTemplateItems, PAPER_TEMPLATES, TEMPLATE_VARIANTS, paperTemplateCanvasHeight } from '../src/editor/templates.js';
+import { estimatedTextLines } from '../src/editor/boardOrientation.js';
 import { clampTextSize } from '../src/editor/textSize.js';
 
 // His case: letterhead date/number text shrunk to font size 8,
@@ -66,7 +67,7 @@ assert.equal(resetSelectedText(stray, { company: { address: '', website: '' } })
 // Wiring: visible reset, cleanup on load/import/company-clear,
 // slider LTR so thumb position matches value, notice confirms.
 const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
-assert.ok(app.includes('resetSelectedText(active,{primaryColor:gold,company})'), 'reset wired to visible restore');
+assert.ok(app.includes('resetSelectedText(active,{primaryColor:gold,company,boardHeight:canvasHeight})'), 'reset wired to visible restore');
 assert.ok(app.includes('removeStrayPlaceholderTexts(result.items,company)'), 'cleanup on design load');
 assert.ok(app.includes('removeStrayPlaceholderTexts(p.items,company)'), 'cleanup on project import');
 assert.ok(app.includes('[company.address,company.website]'), 'cleanup when fields cleared');
@@ -96,3 +97,100 @@ assert.equal(again.action, 'already', 'already original reported honestly');
 assert.ok(app.includes('هذا النص على أصله كما هو'), 'already notice wired');
 assert.ok(app.includes('value={active.text}'), 'textarea controlled by item text');
 console.log('PASS text reset content: edited role words restored in canvas+box; already-original honest');
+
+// 0.3.1, Hilal: «بعد اعادة ضبط الهاتف» font 271 giant covering
+// the card. Stamped baseline scaled up -> reset caps at library
+// size and box/board fit; existing huge text repaired.
+const card2 = buildPaperTemplateItems(PAPER_TEMPLATES.find(t=>t.id==='business-card'), {});
+const phone = card2.find(i=>i.id==='pc-contact');
+const huge = { ...phone, fontSize: 271, textDefaults: { ...phone.textDefaults, fontSize: 271 } };
+const rh = resetSelectedText(huge, { primaryColor:'#735437', company:{}, boardHeight: 500 });
+assert.equal(rh.patch.fontSize, 25, 'phone reset 271 -> original 25');
+assert.equal(rh.patch.textDefaults.fontSize, 25, 'baseline repaired too');
+// Generic huge baseline capped to box width fit.
+const genHuge = { id:'txt9', type:'text', text:'عنوان المحل', x:10,y:10,width:340,fontSize:271,
+  textDefaults:{text:'عنوان المحل',fontSize:271,fontFamily:'Tahoma',align:'center',fill:'#e9b94f',bold:true,lineHeight:1.2} };
+const rgh = resetSelectedText(genHuge, { company:{address:'x',website:'y'}, boardHeight:500 });
+assert.ok(rgh.patch.fontSize <= 90, 'generic huge capped to box fit: '+rgh.patch.fontSize);
+assert.equal(estimatedTextLines({...genHuge, fontSize:rgh.patch.fontSize}), 1, 'fits one line');
+// ALL 44 templates: mess every text to 271 (item + baseline),
+// reset, size back at/below original and fits its box/board.
+let checked=0;
+for (const t of TEMPLATE_VARIANTS) {
+  for (const item of buildActivityTemplateItems(t)) {
+    const messed={...item,fontSize:271,textDefaults:{...item.textDefaults,fontSize:271}};
+    const rr2=resetSelectedText(messed,{company:{},boardHeight:300});
+    assert.ok(rr2.patch.fontSize<=item.fontSize, t.id+'/'+item.id+' reset <= original');
+    assert.ok(rr2.patch.fontSize*(rr2.patch.lineHeight||1.2)<=300, t.id+' fits board height');
+    checked++;
+  }
+}
+for (const t of PAPER_TEMPLATES) {
+  const bh=paperTemplateCanvasHeight(t);
+  for (const item of buildPaperTemplateItems(t,{}).filter(i=>i.type==='text')) {
+    const messed={...item,fontSize:271,textDefaults:{...item.textDefaults,fontSize:271}};
+    const rr2=resetSelectedText(messed,{company:{},boardHeight:bh});
+    assert.ok(rr2.patch.fontSize<=item.fontSize, t.id+'/'+item.id+' reset <= original '+rr2.patch.fontSize+'<='+item.fontSize);
+    const written=String(rr2.patch.text).split(/\r?\n/).length;
+    assert.ok(estimatedTextLines({...item,text:rr2.patch.text,fontSize:rr2.patch.fontSize})<=written+1,
+      t.id+'/'+item.id+' fits box');
+    checked++;
+  }
+}
+console.log('PASS text reset fit: phone 271->25, generic capped, all-template texts checked='+checked);
+
+// Phone digits preserved in canvas + textarea (same item.text).
+const phoneEdited = { ...huge, text: 'الهاتف: 9000 1234' };
+const rp = resetSelectedText(phoneEdited, { primaryColor:'#735437', company:{}, boardHeight:500 });
+assert.equal(rp.patch.text, 'الهاتف: 9000 1234', 'phone digits kept exact');
+assert.equal(rp.patch.fontSize, 25, 'size still restored');
+assert.equal(({...phoneEdited, ...rp.patch}).text, phoneEdited.text, 'canvas=textarea text');
+console.log('PASS text reset digits: phone number kept in editor+box, size 271->25');
+
+// Company name reset visibly changes words to template original.
+const brandEdited = { ...card2.find(i=>i.id==='pc-brand'), text:'مؤسسة النور' };
+const rbrand = resetSelectedText(brandEdited, { company:{}, boardHeight:500 });
+assert.equal(rbrand.action,'reset');
+assert.notEqual(rbrand.patch.text,'مؤسسة النور','brand words restored visibly');
+assert.equal(rbrand.patch.fontSize,62,'brand size sane baseline 62');
+const brandAgain = resetSelectedText({...brandEdited,...rbrand.patch},{company:{},boardHeight:500});
+assert.equal(brandAgain.action,'already','truly baseline -> honest already');
+console.log('PASS brand reset: edited name -> template words, font 62, already honest');
+
+// 0.3.2, Hilal: food-menu lines written at font 298 covering the
+// board. Existing giant menu text: reset repairs to template 25,
+// his edited lines/prices preserved exactly (digits = his data).
+{
+  const menu = PAPER_TEMPLATES.find(t => t.id === 'menu');
+  const bh = paperTemplateCanvasHeight(menu);
+  const items1 = buildPaperTemplateItems(menu, {}).find(i => i.id === 'mn-items1');
+  const editedText = 'سلطة طازجة خيار خس 1.500 ر.ع\nشوربة اليوم جزر طماط 1.200 ر.ع\nمقبلات مشكلة جبن خبز 2.500 ر.ع';
+  const giant = { ...items1, text: editedText, fontSize: 298,
+    textDefaults: { ...items1.textDefaults, fontSize: 298 } };
+  const rm = resetSelectedText(giant, { company: {}, boardHeight: bh });
+  assert.equal(rm.action, 'reset');
+  assert.equal(rm.patch.fontSize, 25, 'menu giant 298 -> template 25');
+  assert.equal(rm.patch.text, editedText, 'menu lines/prices preserved exact');
+  assert.equal(rm.patch.textDefaults.fontSize, 25, 'menu baseline repaired');
+  const written = editedText.split('\n').length;
+  assert.ok(estimatedTextLines({ ...giant, text: rm.patch.text, fontSize: rm.patch.fontSize }) <= written,
+    'menu text fits its box lines after reset');
+  // Audit every multi-line text in all 44 templates at 298.
+  let multi = 0;
+  const audit = (item, boardH, label) => {
+    if (!String(item.text).includes('\n')) return;
+    const g = { ...item, fontSize: 298, textDefaults: { ...item.textDefaults, fontSize: 298 } };
+    const r = resetSelectedText(g, { company: {}, boardHeight: boardH });
+    assert.ok(r.patch.fontSize <= item.fontSize, label + '/' + item.id + ' multi-line reset <= original');
+    assert.ok(r.patch.fontSize * (r.patch.lineHeight || 1.2)
+      * String(r.patch.text).split('\n').length <= boardH + 1, label + '/' + item.id + ' fits board height');
+    multi++;
+  };
+  for (const t of TEMPLATE_VARIANTS)
+    for (const item of buildActivityTemplateItems(t)) audit(item, 300, t.id);
+  for (const t of PAPER_TEMPLATES)
+    for (const item of buildPaperTemplateItems(t, {}).filter(i => i.type === 'text'))
+      audit(item, paperTemplateCanvasHeight(t), t.id);
+  assert.ok(multi >= 4, 'multi-line audit covered texts: ' + multi);
+  console.log('PASS menu reset: 298->25 lines preserved, multi-line audit all templates checked=' + multi);
+}

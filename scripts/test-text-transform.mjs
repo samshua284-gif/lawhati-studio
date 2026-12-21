@@ -286,3 +286,12 @@ assert.ok(!canvas.includes('7/scale'), 'scale-divided anchor size remains');
 assert.ok(canvas.includes('TEXT_ANCHOR_HIT'), 'anchor hit band not wired');
 assert.ok(canvas.includes('keepRatio={false}'), 'keepRatio diagonal constraint remains');
 console.log('PASS text-transform preview-scale handles stable, commit matches preview, side=width only, top/bottom=proportional expansion, lineHeight slider-only');
+
+// 0.3.2: multi-line menu text drag-start box height counts every
+// written line (3 lines x 25 x 1.2), not one line.
+{
+  const menuItem = { id: 'mn-items1', type: 'text', text: 'a\nb\nc', x: 80, y: 340, width: 740, fontSize: 25, lineHeight: 1.2 };
+  const st = startTextTransform(menuItem, null, 0.5);
+  assert.equal(st.box.height, 25 * 1.2 * 3 * 0.5, 'multi-line box height = 3 lines');
+  console.log('PASS multi-line transform box height counts written lines');
+}

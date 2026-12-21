@@ -88,7 +88,11 @@ export function startTextTransform(item, box, scale) {
           x: (Number(item.x) || 0) * s,
           y: (Number(item.y) || 0) * s,
           width: width * s,
-          height: Math.max(1, fontSize * lineHeight) * s,
+          // 0.3.2: multi-line text (food-menu lines) box height is
+          // every written line, not one — a one-line height made
+          // vertical/corner scaling inflate the font (menu 298).
+          height: Math.max(1, fontSize * lineHeight
+            * Math.max(1, String(item.text || '').split(/\r?\n/).length)) * s,
           rotation,
         },
   };

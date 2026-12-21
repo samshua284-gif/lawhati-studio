@@ -99,3 +99,36 @@ const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
 ok(css.includes('overflow-anchor:none'), 'scroll anchoring disabled (no page jump on reflow)');
 
 console.log(`\n${pass} PASS — focus guard`);
+
+// 0.3.2, Hilal: after typing in the menu text box and heading to
+// the editor, the page returned magnetically to the text box.
+// Retained focus must release on a press outside the box (canvas),
+// with no scroll restore fighting the user's move to the editor.
+{
+  const listeners2 = {};
+  const doc2 = {
+    addEventListener(n, fn) { (listeners2[n] ||= []).push(fn); },
+    removeEventListener(n, fn) { listeners2[n] = (listeners2[n] || []).filter(f => f !== fn); },
+    activeElement: null,
+  };
+  const scrolls2 = [];
+  const win2 = { scrollY: 500, scrollTo: (x, y) => scrolls2.push([x, y]), requestAnimationFrame: fn => fn() };
+  const fire2 = (n, e) => (listeners2[n] || []).forEach(fn => fn(e));
+  const un2 = installFocusGuard(doc2, win2);
+  const box = fakeEl('TEXTAREA');
+  const canvas = fakeEl('CANVAS');
+  // Typing: direct tap keeps focus.
+  doc2.activeElement = box;
+  fire2('pointerdown', { target: box });
+  ok(box.blurred === 0, 'menu typing: direct tap keeps text focus');
+  // Heading to the editor: press on canvas releases retained focus.
+  fire2('pointerdown', { target: canvas });
+  ok(box.blurred === 1, 'editor tap releases retained text focus (no magnetic return)');
+  ok(scrolls2.length === 0, 'editor tap does not restore scroll to text box');
+  // A later stolen focusin still gets blurred.
+  markExplicitFocus(Date.now() - 10000, 1); // expire earlier explicit window
+  fire2('focusin', { target: box });
+  ok(box.blurred === 2, 'stolen focus after editor tap blurred');
+  un2();
+}
+console.log('PASS focus release: typing keeps focus, editor tap releases it, no magnetic scroll back');

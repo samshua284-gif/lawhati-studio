@@ -43,6 +43,19 @@ export function installFocusGuard(doc = document, win = window) {
   let keyboardIntentUntil = 0;
 
   const onPointerDown = (e) => {
+    // 0.3.2, Hilal: «عند الانتهاء من كتابة النص والاتجاه الى المحرر
+    // يعود الى مربع النص انجاذبيا» — after typing, focus stayed in
+    // the text box, so tapping/scrolling to the editor magnetically
+    // pulled the page (and keyboard) back to the box. A press
+    // anywhere outside a text-entry field now releases retained
+    // text focus at once; only a direct tap on the box itself
+    // keeps/starts typing.
+    const active = doc.activeElement;
+    if (isTextEntry(active) && e.target !== active) {
+      const inside = e.target && typeof e.target.closest === 'function'
+        && e.target.closest('textarea,input,[contenteditable]') === active;
+      if (!inside && typeof active.blur === 'function') active.blur();
+    }
     lastPointer = {
       target: e.target,
       time: Date.now(),
