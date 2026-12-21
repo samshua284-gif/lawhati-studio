@@ -14,13 +14,83 @@
 // gradually inside the field range, and the effective range always
 // includes the current width so a size outside the field range can
 // be walked back gradually instead of snapping to the bound.
+// 0.2.83, Hilal: «ضبط مجالات الطباعه لكل مجال ما يناسبه من
+// متغيرات في الاعدادات مع وضع خانه اخيرة بعد أفقي وعمودي وهي
+// إعادة الضبط الافتراضي لكل مجال». Each field now carries suitable
+// default variables (material, finish, DPI at its recommended size,
+// bleed on/off + mm, notes) and the user's changes are remembered
+// per field in print.fieldSettings. Switching field applies that
+// field's saved settings; size/items/fonts still never snap. The
+// reset box after أفقي/عمودي restores only the current field.
+import { tr } from '../i18n.js';
+
 export const PRINT_FIELDS = [
-  { id: 'sign', material: 'Flex', finish: 'Satin', w: 300, h: 100, minW: 50, maxW: 600, stepW: 5, textMin: 42, textMax: 160 },
-  { id: 'banner', material: 'Flex', finish: 'Matte', w: 300, h: 100, minW: 50, maxW: 600, stepW: 5, textMin: 36, textMax: 160 },
-  { id: 'fabric', material: 'Polyester', finish: null, w: 100, h: 100, minW: 10, maxW: 200, stepW: 2, textMin: 24, textMax: 96 },
-  { id: 'sticker', material: 'Vinyl', finish: 'Glossy', w: 100, h: 50, minW: 5, maxW: 200, stepW: 1, textMin: 14, textMax: 64 },
-  { id: 'paper', material: 'Paper', finish: 'Matte', w: 21, h: 29.7, minW: 5, maxW: 60, stepW: 0.5, textMin: 12, textMax: 48 },
+  { id: 'sign', material: 'Flex', finish: 'Satin', dpi: 150, bleed: true, bleedMm: 10, w: 300, h: 100, minW: 50, maxW: 600, stepW: 5, textMin: 42, textMax: 160 },
+  { id: 'banner', material: 'Flex', finish: 'Matte', dpi: 150, bleed: true, bleedMm: 10, w: 300, h: 100, minW: 50, maxW: 600, stepW: 5, textMin: 36, textMax: 160 },
+  { id: 'fabric', material: 'Polyester', finish: tr('حسب الخامة'), dpi: 200, bleed: false, bleedMm: 0, w: 100, h: 100, minW: 10, maxW: 200, stepW: 2, textMin: 24, textMax: 96 },
+  { id: 'sticker', material: 'Vinyl', finish: 'Glossy', dpi: 200, bleed: true, bleedMm: 3, w: 100, h: 50, minW: 5, maxW: 200, stepW: 1, textMin: 14, textMax: 64 },
+  { id: 'paper', material: 'Paper', finish: 'Matte', dpi: 300, bleed: true, bleedMm: 3, w: 21, h: 29.7, minW: 5, maxW: 60, stepW: 0.5, textMin: 12, textMax: 48 },
 ];
+
+export function fieldDefaults(field) {
+  return {
+    material: field.material,
+    finish: field.finish,
+    dpi: field.dpi,
+    dpiManual: false,
+    bleed: field.bleed,
+    bleedMm: field.bleedMm,
+    notes: '',
+  };
+}
+
+const SETTING_KEYS = ['material', 'finish', 'dpi', 'dpiManual', 'bleed', 'bleedMm', 'notes'];
+
+export function extractFieldSettings(print) {
+  const out = {};
+  for (const k of SETTING_KEYS) if (print && print[k] !== undefined) out[k] = print[k];
+  return out;
+}
+
+function cleanSettings(field, raw) {
+  const d = fieldDefaults(field);
+  if (!raw || typeof raw !== 'object') return d;
+  const out = { ...d };
+  if (typeof raw.material === 'string' && raw.material) out.material = raw.material;
+  if (typeof raw.finish === 'string' && raw.finish) out.finish = raw.finish;
+  if (Number.isFinite(Number(raw.dpi)) && Number(raw.dpi) > 0) out.dpi = Number(raw.dpi);
+  if (typeof raw.dpiManual === 'boolean') out.dpiManual = raw.dpiManual;
+  if (typeof raw.bleed === 'boolean') out.bleed = raw.bleed;
+  if (Number.isFinite(Number(raw.bleedMm)) && Number(raw.bleedMm) >= 0) out.bleedMm = Number(raw.bleedMm);
+  if (typeof raw.notes === 'string') out.notes = raw.notes;
+  return out;
+}
+
+// Migration: old saved print (no fieldSettings) keeps its current
+// top-level settings as the current field's saved settings; every
+// other field starts from its suitable defaults. Nothing snaps:
+// size and current settings are preserved exactly.
+export function normalizePrintFieldSettings(print) {
+  const base = print && typeof print === 'object' ? print : {};
+  const current = printFieldById(base.kind);
+  const saved = base.fieldSettings && typeof base.fieldSettings === 'object' ? base.fieldSettings : {};
+  const fieldSettings = {};
+  for (const f of PRINT_FIELDS) fieldSettings[f.id] = cleanSettings(f, saved[f.id]);
+  // Top-level is the live copy of the current field: it wins, so a
+  // pre-0.2.83 save (or any door that edited top-level) is honoured.
+  fieldSettings[current.id] = cleanSettings(current, { ...fieldSettings[current.id], ...extractFieldSettings(base) });
+  return { ...base, kind: current.id, ...fieldSettings[current.id], fieldSettings };
+}
+
+// Keep the current field's saved copy in step with live edits made
+// through any door (material/finish/DPI/bleed/notes inputs).
+export function syncCurrentFieldSettings(print) {
+  const normalized = normalizePrintFieldSettings(print);
+  const live = extractFieldSettings(normalized);
+  const stored = print && print.fieldSettings ? print.fieldSettings[normalized.kind] : null;
+  if (stored && SETTING_KEYS.every((k) => stored[k] === live[k])) return print;
+  return normalized;
+}
 
 export function printFieldById(id) {
   return PRINT_FIELDS.find((f) => f.id === id) || PRINT_FIELDS[0];
@@ -59,14 +129,29 @@ export function clampPrintWidth(field, widthCm, currentWidthCm) {
   return round2(Math.min(max, Math.max(min, n)));
 }
 
-// Switching field: material/finish change, size and design do not.
-// Returns the print patch; width/height/printSize/frame/items/fonts
-// are deliberately absent so nothing snaps.
+// Switching field: the target field's saved settings (or its
+// suitable defaults first time) apply; size and design do not move.
+// width/height/printSize/frame/items/fonts are deliberately absent
+// so nothing snaps, and the field we leave keeps its own settings.
 export function switchPrintField(print, field) {
+  const normalized = normalizePrintFieldSettings(print);
+  const target = printFieldById(field && field.id);
+  const settings = normalized.fieldSettings[target.id];
+  return { ...normalized, kind: target.id, ...settings };
+}
+
+// Reset only the current field to its suitable defaults. DPI returns
+// to automatic recommendation for the current size (dpiOverride from
+// the caller, which owns recommendedDpi); other fields' saved
+// settings, the design size and the texts are untouched.
+export function resetFieldDefaults(print, dpiOverride) {
+  const normalized = normalizePrintFieldSettings(print);
+  const field = printFieldById(normalized.kind);
+  const defaults = fieldDefaults(field);
+  if (Number.isFinite(Number(dpiOverride)) && Number(dpiOverride) > 0) defaults.dpi = Number(dpiOverride);
   return {
-    ...print,
-    kind: field.id,
-    material: field.material,
-    finish: field.finish === null ? print.finish : field.finish,
+    ...normalized,
+    ...defaults,
+    fieldSettings: { ...normalized.fieldSettings, [field.id]: defaults },
   };
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
-import { PRINT_FIELDS, printFieldById, graduatedWidthRange, widthLevels, stepPrintWidth, clampPrintWidth, switchPrintField } from '../src/editor/printFields.js';
+import { PRINT_FIELDS, printFieldById, graduatedWidthRange, widthLevels, stepPrintWidth, clampPrintWidth, switchPrintField, fieldDefaults, normalizePrintFieldSettings, syncCurrentFieldSettings, resetFieldDefaults } from '../src/editor/printFields.js';
 import { recommendedDpi } from '../src/editor/printResolution.js';
 import { planPrintPdf, fitPrintSizeToFrame } from '../src/editor/printPdf.js';
 
@@ -23,18 +23,64 @@ assert.equal(widthLevels(printFieldById('fabric')), 96);
 assert.equal(widthLevels(printFieldById('sticker')), 196);
 assert.equal(widthLevels(printFieldById('paper')), 111);
 
-// No snap on switch: size/frame/orientation state untouched, only
-// kind/material/finish change. Even paper from a 300cm sign.
+// No snap on switch: size/frame/orientation state untouched; the
+// target field's suitable defaults apply. Even paper from a 300cm sign.
 const print = { kind: 'sign', material: 'Flex', finish: 'Satin', width: 300, height: 100, printSizeW: 300, printSizeH: 100, frameGrow: 1.4, frameWidth: 1260, dpi: 150, bleed: true, bleedMm: 10 };
 for (const f of PRINT_FIELDS) {
   const next = switchPrintField(print, f);
   assert.equal(next.kind, f.id);
   assert.equal(next.material, f.material);
+  assert.equal(next.finish, f.finish);
+  assert.equal(next.dpi, f.dpi);
+  assert.equal(next.bleed, f.bleed);
+  assert.equal(next.bleedMm, f.bleedMm);
   assert.equal(next.width, 300); assert.equal(next.height, 100);
   assert.equal(next.printSizeW, 300); assert.equal(next.printSizeH, 100);
   assert.equal(next.frameGrow, 1.4); assert.equal(next.frameWidth, 1260);
-  assert.equal(next.dpi, 150); assert.equal(next.bleedMm, 10);
 }
+// Per-field defaults differ suitably (0.2.83 table).
+assert.deepEqual(fieldDefaults(printFieldById('sign')), { material: 'Flex', finish: 'Satin', dpi: 150, dpiManual: false, bleed: true, bleedMm: 10, notes: '' });
+assert.deepEqual(fieldDefaults(printFieldById('banner')), { material: 'Flex', finish: 'Matte', dpi: 150, dpiManual: false, bleed: true, bleedMm: 10, notes: '' });
+assert.deepEqual(fieldDefaults(printFieldById('fabric')), { material: 'Polyester', finish: 'حسب الخامة', dpi: 200, dpiManual: false, bleed: false, bleedMm: 0, notes: '' });
+assert.deepEqual(fieldDefaults(printFieldById('sticker')), { material: 'Vinyl', finish: 'Glossy', dpi: 200, dpiManual: false, bleed: true, bleedMm: 3, notes: '' });
+assert.deepEqual(fieldDefaults(printFieldById('paper')), { material: 'Paper', finish: 'Matte', dpi: 300, dpiManual: false, bleed: true, bleedMm: 3, notes: '' });
+
+// User changes remembered per field: change paper, leave, return.
+let cur = switchPrintField(print, printFieldById('paper'));
+cur = syncCurrentFieldSettings({ ...cur, finish: 'Glossy', dpi: 200, dpiManual: true, bleed: false, bleedMm: 9, notes: 'قص دقيق' });
+cur = switchPrintField(cur, printFieldById('sign'));
+assert.equal(cur.finish, 'Satin'); assert.equal(cur.bleedMm, 10);
+cur = switchPrintField(cur, printFieldById('paper'));
+assert.equal(cur.finish, 'Glossy'); assert.equal(cur.dpi, 200); assert.equal(cur.dpiManual, true);
+assert.equal(cur.bleed, false); assert.equal(cur.bleedMm, 9); assert.equal(cur.notes, 'قص دقيق');
+assert.equal(cur.width, 300, 'size never snapped through switches');
+
+// Reset current field only: paper back to defaults, sign's saved
+// settings and the design size untouched.
+const signBefore = JSON.stringify(cur.fieldSettings.sign);
+const reset = resetFieldDefaults(cur, 150);
+assert.equal(reset.kind, 'paper');
+assert.equal(reset.material, 'Paper'); assert.equal(reset.finish, 'Matte');
+assert.equal(reset.dpi, 150, 'DPI back to automatic recommendation for current size');
+assert.equal(reset.dpiManual, false);
+assert.equal(reset.bleed, true); assert.equal(reset.bleedMm, 3); assert.equal(reset.notes, '');
+assert.equal(reset.width, 300); assert.equal(reset.printSizeW, 300);
+assert.equal(JSON.stringify(reset.fieldSettings.sign), signBefore, 'other field preserved');
+assert.deepEqual(reset.fieldSettings.paper, { ...fieldDefaults(printFieldById('paper')), dpi: 150 });
+
+// Migration: old save without fieldSettings keeps current settings
+// exactly, other fields get defaults, size preserved.
+const old = { kind: 'paper', material: 'Paper', finish: 'Glossy', dpi: 200, bleed: false, bleedMm: 9, notes: 'x', width: 100, height: 300, printSizeW: 100, printSizeH: 300 };
+const migrated = normalizePrintFieldSettings(old);
+assert.equal(migrated.finish, 'Glossy'); assert.equal(migrated.dpi, 200);
+assert.equal(migrated.bleed, false); assert.equal(migrated.notes, 'x');
+assert.equal(migrated.width, 100); assert.equal(migrated.printSizeH, 300);
+assert.deepEqual(migrated.fieldSettings.sign, fieldDefaults(printFieldById('sign')));
+assert.equal(migrated.fieldSettings.paper.finish, 'Glossy');
+// Persistence: per-field settings survive JSON round-trip.
+const roundTrip = normalizePrintFieldSettings(JSON.parse(JSON.stringify(cur)));
+assert.equal(roundTrip.fieldSettings.paper.notes, 'قص دقيق');
+assert.equal(roundTrip.finish, 'Glossy');
 // Out-of-range current width: range widens to include it, stepper
 // walks back one step instead of snapping to the field bound.
 const paper = printFieldById('paper');
@@ -62,7 +108,9 @@ assert.ok(app.includes('graduatedWidthControl'));
 assert.ok((app.match(/\{graduatedWidthControl\}/g) || []).length >= 2);
 assert.ok(app.includes('stepPrintWidth(activeField,printSize.widthCm,-1)'));
 assert.ok(app.includes('stepPrintWidth(activeField,printSize.widthCm,1)'));
-assert.ok(app.includes('switchPrintField(p,c)'));
+assert.ok(app.includes('switchPrintField(print,c)'));
+assert.ok(app.includes('إعادة الضبط الافتراضي لهذا المجال'));
+assert.ok(app.indexOf('إعادة الضبط الافتراضي لهذا المجال') > app.indexOf('عمودي'), 'reset box after horizontal/vertical');
 assert.ok(!/const choose=c=>\{const nextH/.test(app), 'old snapping choose removed');
 const i18n = readFileSync(new URL('../src/i18n.js', import.meta.url), 'utf8');
 assert.ok(i18n.includes('"تصغير عرض الطباعة": "Decrease print width"'));
