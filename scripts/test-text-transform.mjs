@@ -109,10 +109,10 @@ function drag(sc, anchorName, dx, dy, steps = 20) {
   return { maxErr, maxDriven, previewFonts };
 }
 
-for (const [name, dx, dy] of [['bottom-right', 4, 2.2], ['top-left', -4, -2.2]]) {
+for (const [name, dx, dy] of [['bottom-right', 4, 0.59], ['top-left', -4, -0.59]]) {
   const sc = scene();
   const r = drag(sc, name, dx, dy);
-  assert.ok(r.maxDriven <= 3, `${name}: anchor off finger x by ${r.maxDriven.toFixed(1)}px`);
+  assert.ok(r.maxDriven <= 5, `${name}: anchor off finger x by ${r.maxDriven.toFixed(1)}px`);
   assert.ok(r.maxErr <= 35, `${name}: anchor error ${r.maxErr.toFixed(1)}px vs keepRatio 34px`);
   for (let i = 1; i < r.previewFonts.length; i++) {
     assert.ok(r.previewFonts[i] >= r.previewFonts[i - 1] - 2, `${name}: preview not monotonic ${i}`);
@@ -126,6 +126,37 @@ for (const [name, dx, dy] of [['bottom-right', 4, 2.2], ['top-left', -4, -2.2]])
   assert.equal(p.fontSize, clampTextSize(p.fontSize), 'slider sync');
   sc.stage.destroy();
   console.log(`  ${name}: anchorErr max ${r.maxErr.toFixed(1)}px driven ${r.maxDriven.toFixed(1)}px font 42->${p.fontSize} width 340->${p.width}`);
+}
+{
+  // 0.2.86, Hilal: «تتوسع الكتابه افقيا فقط» — corner factor
+  // came from the long axis alone, so a pure vertical corner
+  // drag on his wide one-line text expanded nothing (box
+  // ratio 1.000 at height x2). Both axes drive now.
+  for (const [name, dx, dy, minFont] of [
+    ['corner vertical-only', 0, 2, 55],
+    ['corner horizontal-only', 4, 0, 52],
+  ]) {
+    const sc = scene();
+    const r = drag(sc, 'bottom-right', dx, dy);
+    const p = sc.patch;
+    assert.ok(p.fontSize >= minFont, `${name}: font 42->${p.fontSize}, expansion ignored an axis`);
+    // font, width and preview height all at one ratio
+    assert.ok(Math.abs(p.width / 340 - p.fontSize / 42) < 0.03,
+      `${name}: width ratio ${(p.width / 340).toFixed(3)} vs font ratio ${(p.fontSize / 42).toFixed(3)}`);
+    assert.ok(Math.abs(r.previewFonts.at(-1) / 42 - p.fontSize / 42) < 0.03,
+      `${name}: preview height ratio vs committed font ratio`);
+    for (let i = 1; i < r.previewFonts.length; i++) {
+      assert.ok(r.previewFonts[i] >= r.previewFonts[i - 1] - 2, `${name}: preview not monotonic ${i}`);
+    }
+    sc.stage.destroy();
+    console.log(`  ${name}: font 42->${p.fontSize} width 340->${p.width} ratios font ${(p.fontSize / 42).toFixed(3)} width ${(p.width / 340).toFixed(3)}`);
+  }
+  const sc = scene();
+  drag(sc, 'bottom-right', 0, -0.4);
+  assert.ok(sc.patch.fontSize < 38, `vertical shrink font ${sc.patch.fontSize}`);
+  assert.ok(Math.abs(sc.patch.width / 340 - sc.patch.fontSize / 42) < 0.03, 'vertical shrink ratio drift');
+  sc.stage.destroy();
+  console.log(`  corner vertical shrink: font 42->${sc.patch.fontSize} width 340->${sc.patch.width}`);
 }
 {
   const sc = scene();

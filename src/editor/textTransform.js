@@ -166,14 +166,25 @@ export function boundTextBox(oldBox, newBox, anchor, state, frame) {
   if (!kind || kind === 'rotater' || !state?.box) return newBox;
   const b = state.box;
   if (kind === 'corner') {
-    // Drive from the long axis: his wide one-line text follows
-    // the finger's horizontal travel exactly instead of
-    // sliding along the shallow box diagonal (keepRatio left
-    // the anchor ~34 screen px from the finger).
-    const driveWidth = b.width >= b.height;
-    let s = driveWidth
-      ? newBox.width / b.width
-      : newBox.height / b.height;
+    // 0.2.86, Hilal: «جميل لكنها تتوسع الكتابه افقيا فقط».
+    // 0.2.84/0.2.85 drove the corner factor from the long
+    // axis alone, so on his wide one-line text a vertical
+    // corner drag changed nothing (measured: height x2 ->
+    // box ratio 1.000) and expansion followed horizontal
+    // travel only. Drive from BOTH axes now: the geometric
+    // weighted geometric mean of the width and height ratios
+    // (height exponent 1/3: equal weights amplified 1.5px of
+    // vertical finger jitter into 6.1px of anchor error on
+    // his short box; 1/3 keeps it at 4.1px while a pure
+    // vertical drag still expands clearly), so a corner drag
+    // in any outward direction grows fontSize, width and
+    // height together by one factor (letters taller+wider),
+    // a proportional diagonal drag gives exactly its ratio,
+    // and pure horizontal / pure vertical drags both expand
+    // proportionally instead of one axis being ignored.
+    const sx = newBox.width / b.width;
+    const sy = newBox.height / b.height;
+    let s = (sx > 0 && sy > 0) ? Math.pow(sx, 2 / 3) * Math.pow(sy, 1 / 3) : 0;
     const sMin = Math.max(TEXT_SIZE_MIN / state.fontSize, TEXT_MIN_WIDTH / state.width);
     const sMax = Math.max(sMin, TEXT_SIZE_MAX / state.fontSize);
     s = crossed ? sMin : clamp(s || 1, sMin, sMax);
@@ -222,8 +233,13 @@ export function commitTextTransform(state, anchor, scaleX, scaleY, node) {
     rotation: node.rotation,
   };
   // Finger jitter below half a percent is not a resize.
-  if (kind === 'corner' && Math.abs(sx - 1) >= 0.005) {
-    const fontFloat = clamp(state.fontSize * sx, TEXT_SIZE_MIN, TEXT_SIZE_MAX);
+  // Corner commit uses the same both-axis factor as the bound
+  // box (same weighted mean of the preview scales), so fontSize,
+  // width and height commit at one ratio even if the preview
+  // scales differ by rounding.
+  const s = Math.pow(sx, 2 / 3) * Math.pow(sy, 1 / 3);
+  if (kind === 'corner' && Math.abs(s - 1) >= 0.005) {
+    const fontFloat = clamp(state.fontSize * s, TEXT_SIZE_MIN, TEXT_SIZE_MAX);
     const ratio = fontFloat / state.fontSize;
     patch.fontSize = Math.round(fontFloat);
     patch.width = Math.round(Math.max(TEXT_MIN_WIDTH, state.width * ratio) * 10) / 10;
