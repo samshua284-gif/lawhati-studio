@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
-import { textAnchorKind, startTextTransform, boundTextBox, commitTextTransform } from '../src/editor/textTransform.js';
+import { textAnchorKind, startTextTransform, boundTextBox, commitTextTransform, TEXT_ANCHOR_SIZE, TEXT_ANCHOR_HIT } from '../src/editor/textTransform.js';
 import { clampTextSize } from '../src/editor/textSize.js';
 
 const listeners = {};
@@ -80,7 +80,9 @@ function scene(overrides = {}) {
     text.scaleX(1); text.scaleY(1);
   });
   const tr = new Konva.Transformer({ rotateEnabled: true, rotateAnchorOffset: 50,
-    keepRatio: false, flipEnabled: false, anchorSize: Math.max(8, Math.min(24, Math.round(7 / SCALE))),
+    keepRatio: false, flipEnabled: false, anchorSize: TEXT_ANCHOR_SIZE, anchorCornerRadius: 2, anchorStrokeWidth: 1.5,
+    anchorStroke: '#e9b94f', anchorFill: '#fff8e6',
+    anchorStyleFunc: node => node.hitStrokeWidth(TEXT_ANCHOR_HIT),
     boundBoxFunc: (o, n) => (st ? boundTextBox(o, n, tr.getActiveAnchor() || st.anchor, st, FRAME) : n) });
   tlayer.add(tr); tr.nodes([text]); tr.update();
   return { stage, text, tr, item, get patch() { return patch; } };
@@ -169,6 +171,15 @@ for (const [name, dx, dy] of [['bottom-right', 4, 2.2], ['top-left', -4, -2.2]])
   console.log(`  vertical -90: font 42->${sc.patch.fontSize} rotation kept`);
 }
 {
+  const sc = scene();
+  drag(sc, 'rotater', 3, 0.5, 15);
+  assert.ok(Math.abs(sc.patch.rotation) > 5, `rotater rotation ${sc.patch.rotation}`);
+  assert.equal(sc.patch.fontSize, 42, 'rotater changed fontSize');
+  assert.equal(sc.patch.width, 340, 'rotater changed width');
+  sc.stage.destroy();
+  console.log(`  rotater: rotation 0->${sc.patch.rotation.toFixed(1)}deg, font/width untouched`);
+}
+{
   const item = { id: 't', x: 280, y: 200, width: 340, fontSize: 42, lineHeight: 1.2 };
   const st = startTextTransform(item, null, SCALE);
   const p = commitTextTransform(st, 'bottom-right', 1.003, 1.003, { x: 280, y: 200, rotation: 0 });
@@ -176,10 +187,42 @@ for (const [name, dx, dy] of [['bottom-right', 4, 2.2], ['top-left', -4, -2.2]])
   assert.equal(textAnchorKind('rotater'), 'rotater');
   assert.equal(JSON.parse(JSON.stringify({ ...item, ...p })).fontSize, p.fontSize, 'persistence');
 }
+{
+  // 0.2.85: anchor screen size constant at every board scale /
+  // view zoom. Konva anchors are screen px (Transformer ignores
+  // stage scale); 0.2.84's 7/scale gave 24px at vertical fit
+  // scale 0.19 and 18px at horizontal 0.38 (his 275% shot).
+  const before = sc => Math.max(8, Math.min(24, Math.round(7 / sc)));
+  for (const sc of [0.19, 0.38, 0.75, 1.5]) {
+    const s2 = scene(); // scene stage scale is SCALE; anchor px independent of it
+    const a = s2.tr.findOne('.bottom-right');
+    assert.equal(a.width(), TEXT_ANCHOR_SIZE, `anchor width at scale ${sc}`);
+    assert.equal(a.height(), TEXT_ANCHOR_SIZE, `anchor height at scale ${sc}`);
+    assert.equal(a.fill(), '#fff8e6', 'anchor fill not light');
+    assert.equal(a.hitStrokeWidth(), TEXT_ANCHOR_HIT, 'anchor hit band');
+    console.log(`  scale ${sc}: anchor ${before(sc)}px (0.2.84) -> ${a.width()}px visual, hit band ${a.hitStrokeWidth()}px`);
+    s2.stage.destroy();
+  }
+  assert.ok(TEXT_ANCHOR_SIZE >= 14 && TEXT_ANCHOR_SIZE <= 18, 'anchor size range');
+  // Hit area generous: Konva draws the anchor's hit stroke at
+  // hitStrokeWidth on the hit canvas (Shape.hasHitStroke /
+  // drawHit), so a 30px band around the 14px visual square is
+  // tappable. The mock canvas cannot rasterise hit pixels, so
+  // assert the mechanism values on the real anchor node.
+  const sc = scene();
+  const a = sc.tr.findOne('.bottom-right');
+  assert.equal(a.hitStrokeWidth(), TEXT_ANCHOR_HIT, 'hit band width');
+  assert.ok(a.hasHitStroke(), 'anchor has no hit stroke');
+  assert.ok(TEXT_ANCHOR_HIT >= TEXT_ANCHOR_SIZE * 2, 'hit band not generous');
+  sc.stage.destroy();
+  console.log(`  hit band: ${TEXT_ANCHOR_HIT}px hit stroke around ${TEXT_ANCHOR_SIZE}px visual square`);
+}
 const canvas = readFileSync(new URL('../src/editor/DesignCanvas.jsx', import.meta.url), 'utf8');
 assert.ok(canvas.includes('boundTextBox(oldBox,newBox'), 'text bound box not wired');
 assert.ok(canvas.includes('commitTextTransform(st,anchor'), 'commit-on-release not wired');
 assert.ok(!canvas.includes('stepTextTransform'), 'live step mutation remains');
-assert.ok(canvas.includes("anchorSize={selectedItem?.type==='text'"), 'text anchor size not wired');
+assert.ok(canvas.includes("anchorSize={selectedItem?.type==='text'?TEXT_ANCHOR_SIZE:8}"), 'constant text anchor size not wired');
+assert.ok(!canvas.includes('7/scale'), 'scale-divided anchor size remains');
+assert.ok(canvas.includes('TEXT_ANCHOR_HIT'), 'anchor hit band not wired');
 assert.ok(canvas.includes('keepRatio={false}'), 'keepRatio diagonal constraint remains');
 console.log('PASS text-transform preview-scale handles stable, commit matches preview, side=width only, top/bottom=lineHeight only');

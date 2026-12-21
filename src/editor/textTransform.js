@@ -34,6 +34,20 @@
 // within rounding, so there is no release jump.
 import { TEXT_SIZE_MIN, TEXT_SIZE_MAX } from './textSize.js';
 
+// 0.2.85, Hilal: «ماهذه المقابض المريبه ولاتعمل» — at 275% the
+// text anchors were huge black squares covering the text.
+// Konva Transformer anchors are drawn in SCREEN px (its
+// getAbsoluteTransform ignores the stage scale), so 0.2.84's
+// anchorSize 7/scale divided by the board fit scale (~0.38
+// horizontal, ~0.19 vertical) and produced 18-24px black
+// squares, overlapping on a small text box. Anchor size is
+// therefore a constant screen size at every zoom/board scale:
+// small light gold-outlined squares, with a generous invisible
+// hit band (hitStrokeWidth) so the finger target stays large
+// without giant visuals.
+export const TEXT_ANCHOR_SIZE = 14;
+export const TEXT_ANCHOR_HIT = 30;
+
 export const TEXT_MIN_WIDTH = 50;
 export const LINE_HEIGHT_MIN = 0.8;
 export const LINE_HEIGHT_MAX = 2.5;
