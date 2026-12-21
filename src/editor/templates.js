@@ -1,0 +1,112 @@
+// Built-in template library (Hilal 2026-12-21: «قوالب الطعام وغيرها
+// توجد طبقي التصحيح عليها جميعها» — the reset/freeze correction must
+// hold on EVERY template). Extracted from App.jsx unchanged so the
+// all-templates regression test can iterate the real library:
+// 13 activities x 3 styles = 39 activity designs + 5 paper templates
+// (business card, invoice, letterhead, product label, food menu).
+import { tr } from '../i18n.js';
+
+export const TEMPLATES=[
+ {id:'fashion',name:tr("ملابس وأزياء"),tag:tr("أناقة وبساطة"),bg:'#171b24',gold:'#e7c66d',title:tr("عالم الأناقة"),sub:tr("أحدث صيحات الموضة • جودة تليق بك"),offer:tr("تشكيلات جديدة")},
+ {id:'perfume',name:tr("عطور"),tag:tr("فاخر وذهبي"),bg:'#20150f',gold:'#e7b85d',title:tr("عبير يليق بك"),sub:tr("عطور فاخرة • ثبات يدوم"),offer:tr("اكتشف عطرك")},
+ {id:'restaurant',name:tr("مطعم ومأكولات"),tag:tr("دافئ وشهي"),bg:'#3a1b16',gold:'#ffd17a',title:tr("مذاق لا يُنسى"),sub:tr("أشهى الأطباق • طازج يومياً"),offer:tr("أهلاً وسهلاً")},
+ {id:'cafe',name:tr("مقهى"),tag:tr("قهوة مختصة"),bg:'#252019',gold:'#c99a65',title:tr("قهوة ومزاج"),sub:tr("قهوتك المفضلة تبدأ من هنا"),offer:tr("قهوتنا تجمعنا")},
+ {id:'salon',name:tr("صالون تجميل"),tag:tr("ناعم وعصري"),bg:'#38252d',gold:'#f1c6cf',title:tr("جمالك عنوانك"),sub:tr("عناية • أناقة • اهتمام"),offer:tr("احجزي موعدك")},
+ {id:'electronics',name:tr("هواتف وإلكترونيات"),tag:tr("تقني وحديث"),bg:'#10232b',gold:'#65d5d0',title:tr("تقنية المستقبل"),sub:tr("أحدث الأجهزة والإكسسوارات"),offer:tr("عروض مميزة")},
+ {id:'barber',name:tr("حلاقة رجالية"),tag:tr("رجالي وكلاسيكي"),bg:'#18221e',gold:'#d6b477',title:tr("أناقة الرجل"),sub:tr("حلاقة عصرية • عناية متكاملة"),offer:tr("نورتنا")},
+ {id:'realestate',name:tr("عقارات"),tag:tr("ثقة واستثمار"),bg:'#17232d',gold:'#d6c08b',title:tr("بيتك يبدأ هنا"),sub:tr("خيارات عقارية تناسب طموحك"),offer:tr("تواصل معنا")},
+ {id:'construction',name:tr("مقاولات وبناء"),tag:tr("قوة واحتراف"),bg:'#29251e',gold:'#e5a84f',title:tr("نبني بثقة"),sub:tr("مقاولات عامة • جودة في التنفيذ"),offer:tr("خبرة وإنجاز")},
+ {id:'clinic',name:tr("عيادات ومراكز طبية"),tag:tr("هادئ وموثوق"),bg:'#16302e',gold:'#9ed8c7',title:tr("رعايتك أولويتنا"),sub:tr("خدمات طبية ورعاية باهتمام"),offer:tr("نسعد بخدمتكم")},
+ {id:'autoparts',name:tr("قطع غيار سيارات"),tag:tr("قوة واعتمادية"),bg:'#20252a',gold:'#e6a45f',title:tr("قطع غيار أصلية"),sub:tr("للسيارات • جودة وأداء"),offer:tr("اسأل عن القطعة")},
+ {id:'market',name:tr("سوبرماركت"),tag:tr("متنوع وحيوي"),bg:'#24301d',gold:'#d6d978',title:tr("كل احتياجاتك"),sub:tr("منتجات يومية • أسعار مناسبة"),offer:tr("تسوق بسهولة")},
+ {id:'office',name:tr("مكاتب ومؤسسات"),tag:tr("رسمي وأنيق"),bg:'#202633',gold:'#b9c8df',title:tr("حلول أعمال متكاملة"),sub:tr("احتراف • ثقة • إنجاز"),offer:tr("يسعدنا تواصلكم")}
+];
+export const TEMPLATE_VARIANTS=TEMPLATES.flatMap(t=>[
+ {...t,id:t.id+'-classic',tag:tr("كلاسيكي · ")+t.tag},
+ {...t,id:t.id+'-light',tag:tr("فاتح وأنيق · ")+t.tag,bg:'#f2eadb',gold:'#79552d'},
+ {...t,id:t.id+'-modern',tag:tr("عصري وجريء · ")+t.tag,bg:'#101c2c',gold:'#55c7d2'},
+]);
+export const PAPER_TEMPLATES=[
+ {id:'business-card',name:tr("كرت أعمال"),tag:tr("أفقي · 9 × 5 سم"),w:9,h:5,bg:'#f5f0e6',gold:'#735437',items:[
+ {id:'pc-accent',type:'shape',shapeKind:'rectangle',x:65,y:65,width:14,height:370,fill:'#b89a70',stroke:'#b89a70',strokeWidth:0},
+ {id:'pc-brand',type:'text',text:tr("اسم الشركة"),x:90,y:65,width:720,fontSize:62,align:'center',fill:'#735437',bold:true},
+ {id:'pc-role',type:'text',text:tr("الاسم الكامل · المسمى الوظيفي"),x:90,y:155,width:720,fontSize:28,align:'center',fill:'#333333'},
+ {id:'pc-contact',type:'text',text:tr("الهاتف:  +968 0000 0000"),x:90,y:245,width:720,fontSize:25,align:'center',fill:'#333333'},
+ {id:'pc-web',type:'text',text:tr("البريد الإلكتروني  ·  الموقع الإلكتروني"),x:90,y:315,width:720,fontSize:22,align:'center',fill:'#735437'},
+ {id:'pc-line',type:'shape',shapeKind:'line',x:180,y:220,width:540,height:1,fill:'#b89a70',stroke:'#b89a70',strokeWidth:2}
+ ]},
+ {id:'invoice',name:tr("فاتورة"),tag:tr("A4 عمودي · 21 × 29.7 سم"),w:21,h:29.7,bg:'#ffffff',gold:'#183b56',items:[
+ {id:'inv-title',type:'text',text:tr("فاتورة ضريبية"),x:70,y:65,width:760,fontSize:58,align:'right',fill:'#183b56',bold:true},
+ {id:'inv-company',type:'text',text:tr("اسم المؤسسة | العنوان | الهاتف"),x:70,y:145,width:760,fontSize:25,align:'right',fill:'#333333'},
+ {id:'inv-no',type:'text',text:tr("رقم الفاتورة: 0001     التاريخ:  /  /"),x:70,y:230,width:760,fontSize:24,align:'right',fill:'#333333'},
+ {id:'inv-client',type:'text',text:tr("العميل: ........................................"),x:70,y:300,width:760,fontSize:25,align:'right',fill:'#333333'},
+ {id:'inv-band',type:'shape',shapeKind:'rectangle',x:65,y:395,width:770,height:58,fill:'#183b56',stroke:'#183b56',strokeWidth:1},
+ {id:'inv-head',type:'text',text:tr("الوصف                         الكمية              السعر              الإجمالي"),x:70,y:405,width:760,fontSize:22,align:'right',fill:'#ffffff',bold:true},
+ {id:'inv-sep1',type:'shape',shapeKind:'line',x:65,y:515,width:770,height:1,fill:'#cbd5df',stroke:'#cbd5df',strokeWidth:2},
+ {id:'inv-sep2',type:'shape',shapeKind:'line',x:65,y:585,width:770,height:1,fill:'#cbd5df',stroke:'#cbd5df',strokeWidth:2},
+ {id:'inv-total-box',type:'shape',shapeKind:'rectangle',x:440,y:650,width:395,height:90,fill:'#eef3f7',stroke:'#d5e0e8',strokeWidth:2},
+ {id:'inv-row1',type:'text',text:tr("خدمة أو منتج                 1                  0.00                0.00"),x:70,y:480,width:760,fontSize:21,align:'right',fill:'#333333'},
+ {id:'inv-row2',type:'text',text:'.................................................................',x:70,y:545,width:760,fontSize:21,align:'right',fill:'#777777'},
+ {id:'inv-total',type:'text',text:tr("الإجمالي:  0.00 ر.ع"),x:70,y:680,width:760,fontSize:34,align:'left',fill:'#183b56',bold:true},
+ {id:'inv-thanks',type:'text',text:tr("شكراً لثقتكم بنا"),x:70,y:1120,width:760,fontSize:30,align:'center',fill:'#183b56',bold:true}
+ ]},
+ {id:'letterhead',name:tr("ورقة رسمية"),tag:tr("A4 عمودي · 21 × 29.7 سم"),w:21,h:29.7,bg:'#ffffff',gold:'#244b42',items:[
+ {id:'lh-accent',type:'shape',shapeKind:'rectangle',x:65,y:65,width:12,height:105,fill:'#244b42',stroke:'#244b42',strokeWidth:0},
+ {id:'lh-brand',type:'text',text:tr("اسم المؤسسة"),x:70,y:65,width:760,fontSize:54,align:'right',fill:'#244b42',bold:true},
+ {id:'lh-sub',type:'text',text:tr("الشعار التعريفي · العنوان · وسائل التواصل"),x:70,y:135,width:760,fontSize:22,align:'right',fill:'#555555'},
+ {id:'lh-rule',type:'shape',shapeKind:'line',x:65,y:195,width:770,height:1,fill:'#244b42',stroke:'#244b42',strokeWidth:4},
+ {id:'lh-date',type:'text',text:tr("التاريخ:  /  /                         الرقم: ................"),x:70,y:245,width:760,fontSize:23,align:'right',fill:'#333333'},
+ {id:'lh-greeting',type:'text',text:tr("السادة / ................................ المحترمون"),x:70,y:355,width:760,fontSize:28,align:'right',fill:'#222222',bold:true},
+ {id:'lh-body',type:'text',text:tr("الموضوع: ........................................\n\nيسرّنا أن نتقدم إليكم بهذا الخطاب، ونأمل أن يحظى باهتمامكم.\n\nوتفضلوا بقبول فائق الاحترام والتقدير."),x:70,y:440,width:760,fontSize:25,align:'right',fill:'#333333'},
+ {id:'lh-sign',type:'text',text:tr("الاسم والتوقيع\n........................"),x:70,y:900,width:760,fontSize:24,align:'left',fill:'#333333'}
+ ]},
+ {id:'label',name:tr("ملصق منتج"),tag:tr("مربع · 10 × 10 سم"),w:10,h:10,bg:'#f4ead7',gold:'#8b4d32',items:[
+ {id:'lb-frame',type:'shape',shapeKind:'rectangle',x:55,y:55,width:790,height:790,fill:'#f4ead7',stroke:'#8b4d32',strokeWidth:7,radius:24},
+ {id:'lb-brand',type:'text',text:tr("اسم العلامة"),x:100,y:180,width:700,fontSize:68,align:'center',fill:'#8b4d32',bold:true},
+ {id:'lb-product',type:'text',text:tr("اسم المنتج"),x:100,y:350,width:700,fontSize:48,align:'center',fill:'#3a3028',bold:true},
+ {id:'lb-desc',type:'text',text:tr("وصف مختصر ومميز للمنتج"),x:100,y:465,width:700,fontSize:27,align:'center',fill:'#594b40'},
+ {id:'lb-footer',type:'text',text:tr("الوزن الصافي · صنع في عُمان"),x:100,y:700,width:700,fontSize:23,align:'center',fill:'#8b4d32'}
+ ]},
+ {id:'menu',name:tr("قائمة طعام"),tag:tr("A4 عمودي · 21 × 29.7 سم"),w:21,h:29.7,bg:'#211b17',gold:'#e8bd79',items:[
+ {id:'mn-title',type:'text',text:tr("قائمة الطعام"),x:70,y:70,width:760,fontSize:66,align:'center',fill:'#e8bd79',bold:true},
+ {id:'mn-sub',type:'text',text:tr("أهلاً وسهلاً بكم"),x:70,y:155,width:760,fontSize:27,align:'center',fill:'#f7ead8'},
+ {id:'mn-rule1',type:'shape',shapeKind:'line',x:80,y:245,width:740,height:1,fill:'#9b7545',stroke:'#9b7545',strokeWidth:2},
+ {id:'mn-cat1',type:'text',text:tr("المقبلات"),x:80,y:275,width:740,fontSize:36,align:'right',fill:'#e8bd79',bold:true},
+ {id:'mn-items1',type:'text',text:tr("سلطة طازجة ........................ 1.500 ر.ع\nشوربة اليوم ........................ 1.200 ر.ع\nمقبلات مشكلة ..................... 2.500 ر.ع"),x:80,y:340,width:740,fontSize:25,align:'right',fill:'#ffffff'},
+ {id:'mn-rule2',type:'shape',shapeKind:'line',x:80,y:530,width:740,height:1,fill:'#9b7545',stroke:'#9b7545',strokeWidth:2},
+ {id:'mn-cat2',type:'text',text:tr("الأطباق الرئيسية"),x:80,y:560,width:740,fontSize:36,align:'right',fill:'#e8bd79',bold:true},
+ {id:'mn-items2',type:'text',text:tr("طبق اليوم .......................... 3.500 ر.ع\nمشاوي مشكلة ..................... 4.500 ر.ع\nطبق خاص ........................... 5.000 ر.ع"),x:80,y:625,width:740,fontSize:25,align:'right',fill:'#ffffff'},
+ {id:'mn-footer',type:'text',text:tr("نتمنى لكم وجبة شهية"),x:70,y:1080,width:760,fontSize:29,align:'center',fill:'#e8bd79',bold:true}
+ ]}
+];
+
+// Applying a template builds fresh items every time (deep copy), so
+// edits/resets on one application never mutate the library template.
+export function buildActivityTemplateItems(t) {
+  return [
+    {id:'brand',type:'text',text:t.title,x:110,y:65,width:680,fontSize:92,fontFamily:'Tahoma',align:'center',lineHeight:1.2,letterSpacing:0,fill:t.gold,bold:true},
+    {id:'sub',type:'text',text:t.sub,x:100,y:175,width:700,fontSize:32,fontFamily:'Tahoma',align:'center',lineHeight:1.25,letterSpacing:0,fill:'#fff1d1',bold:true},
+    {id:'offer',type:'text',text:t.offer,x:270,y:238,width:360,fontSize:23,fontFamily:'Tahoma',align:'center',lineHeight:1.2,letterSpacing:0,fill:t.gold,bold:true},
+  ];
+}
+export function buildPaperTemplateItems(t, company = {}) {
+  const next = JSON.parse(JSON.stringify(t.items));
+  const identity = {name:(company.name||'').trim()||tr("اسم الشركة"),address:(company.address||'').trim()||tr("العنوان"),phone:(company.phone||'').trim()||'+968 0000 0000',email:(company.email||'').trim()||tr("البريد الإلكتروني"),website:(company.website||'').trim()||tr("الموقع الإلكتروني")};
+  if (company.logo && ['business-card','invoice','letterhead','label'].includes(t.id)) {
+    const box = t.id==='business-card'?{x:735,y:65,width:100,height:100}:t.id==='invoice'?{x:720,y:55,width:110,height:110}:t.id==='letterhead'?{x:720,y:65,width:105,height:105}:{x:385,y:65,width:130,height:100};
+    next.push({id:'company-logo',type:'image',src:company.logo,...box,sourceWidth:company.logoWidth||1,sourceHeight:company.logoHeight||1});
+  }
+  next.forEach(item=>{
+    if(item.type!=='text')return;
+    if(item.id==='pc-brand'||item.id==='lh-brand'||item.id==='lb-brand')item.text=identity.name;
+    if(item.id==='pc-contact')item.text=tr("الهاتف: ")+identity.phone;
+    if(item.id==='pc-web')item.text=identity.email+'  ·  '+identity.website;
+    if(item.id==='inv-company')item.text=[identity.name,identity.address,identity.phone].filter(Boolean).join(' | ');
+    if(item.id==='lh-sub')item.text=[identity.address,identity.phone,identity.website].filter(Boolean).join(' · ');
+  });
+  return next;
+}
+// Board height (logical units, width 900) a paper template is applied on.
+export function paperTemplateCanvasHeight(t) {
+  return Math.max(300, Math.round(900 * t.h / t.w));
+}

@@ -35,7 +35,7 @@ const styled = { ...text, fontSize: 120, fontFamily: 'Cairo', align: 'left', lin
 const textReset = resetTextStyle(styled, '#e9b94f');
 assert.deepEqual(
   [textReset.fontSize, textReset.fontFamily, textReset.align, textReset.lineHeight, textReset.letterSpacing, textReset.fill, textReset.bold],
-  [120, 'Cairo', 'center', 1.2, 0, '#123456', true], 'text reset preserves size/font/colour');
+  [120, 'Cairo', 'left', 2.2, 0, '#123456', false], 'text reset preserves size/font/colour/align/lineHeight/bold (template layout)');
 assert.equal(textReset.text, styled.text, 'words kept');
 assert.equal(textReset.width, 340, 'box width kept');
 
@@ -50,6 +50,7 @@ assert.deepEqual([shapeReset.x, shapeReset.width], [5, 200], 'shape geometry kep
 // Layers: visible + unlocked, order/content kept.
 const layers = resetLayers([{ id: 'a', hidden: true, locked: true }, { id: 'b', hidden: false, locked: true }]);
 assert.deepEqual(layers.map(l => [l.id, l.hidden, l.locked]), [['a', false, false], ['b', false, false]], 'layers reset, order kept');
+assert.equal(resetLayers([{ id: 'p', type: 'image', frozen: true }])[0].frozen, true, 'layers reset keeps frozen image frozen');
 
 // Company vs location: distinct scopes.
 const company = { name: 'X', address: 'A', phone: '1', email: 'e', website: 'w', logo: 'data:,', locationUrl: 'u', latitude: '1', longitude: '2' };

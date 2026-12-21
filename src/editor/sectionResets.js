@@ -7,6 +7,18 @@
 // lives in printFields.js (resetFieldDefaults, incl. recommended size).
 
 export const DESIGN_COLOR_DEFAULTS = { background: '#171411', primary: '#e9b94f' };
+// Design-colours reset returns to the colours the design itself
+// started with (the applied template's bg/gold, recorded as the
+// baseline), never a generic dark/gold that would wash out a light
+// template (food menu, label, invoice...). No baseline recorded
+// (design predates baselines) falls back to the app defaults.
+export function resetDesignColorValues(baseline) {
+  if (baseline && typeof baseline.background === 'string' && baseline.background
+      && typeof baseline.primary === 'string' && baseline.primary) {
+    return { background: baseline.background, primary: baseline.primary };
+  }
+  return { ...DESIGN_COLOR_DEFAULTS };
+}
 export const EXPORT_QUALITY_DEFAULT = 'standard';
 export const ENHANCE_DEFAULTS = { factor: '2', look: 'natural' };
 export const COMPANY_DEFAULTS = { name: '', address: '', phone: '', email: '', website: '', logo: '', logoWidth: 0, logoHeight: 0, locationUrl: '', latitude: '', longitude: '' };
@@ -30,9 +42,12 @@ export function resetElementEffects(item) {
 export function textStyleDefaults(primaryColor) {
   // Spacing/alignment/effects only: font size, family and colour are
   // preserved, so a template title never shrinks or turns invisible.
+  // Alignment, line height and bold are the template's own layout
+  // (food-menu/invoice rows are right-aligned): preserved, or every
+  // reset would re-centre the menu. Only spacing/effects reset.
   return {
-    align: 'center', lineHeight: 1.2, letterSpacing: 0,
-    bold: true, stroke: '', strokeWidth: 0, shadowBlur: 0, shadowColor: '#000000',
+    letterSpacing: 0,
+    stroke: '', strokeWidth: 0, shadowBlur: 0, shadowColor: '#000000',
   };
 }
 export function resetTextStyle(item, primaryColor) {
@@ -52,7 +67,9 @@ export function resetShapeStyle(item, primaryColor) {
 
 // Layers (الطبقات): every layer visible and unlocked; order unchanged.
 export function resetLayers(items) {
-  return items.map(x => ({ ...x, hidden: false, locked: false, frozen: false }));
+  // Frozen images stay frozen: layers reset must not thaw a placed
+  // background photo (freeze is cleared only explicitly / by move mode).
+  return items.map(x => ({ ...x, hidden: false, locked: false }));
 }
 
 // Company data (بيانات الشركة): back to empty; design untouched.
