@@ -96,3 +96,8 @@ html[dir="ltr"] .divider-v{border-left:0;border-right:1px solid #3a342c}
 .template-card-wrap{display:flex;flex-direction:column;gap:6px;min-width:0}
 .template-card-wrap .template-card{flex:1;width:100%}
 .template-fresh-btn{min-height:44px;padding:6px 10px;font-size:12px;line-height:1.3;border-radius:8px;background:#28231c;border:1px solid #69502c;color:#e6bd67;font-weight:700}
+
+/* 0.4.4: refill company data beside company-data reset (Hilal proposal). */
+.company-data-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:10px}
+.company-data-actions button{min-height:44px;padding:6px 8px;font-size:12px;line-height:1.3;border-radius:8px}
+@media (max-width:380px){.company-data-actions{grid-template-columns:1fr}}

@@ -168,7 +168,12 @@ export function buildPaperTemplateItems(t, company = {}) {
 // user edits are preserved. The logo is added when missing and
 // refreshed to the last chosen logo when present.
 const COMPANY_TEXT_IDS=['pc-brand','pc-contact','pc-web','inv-company','lh-brand','lh-sub','lb-brand','lb-footer','mn-footer'];
-export function applyCompanyDataToPaperItems(t, items, company = {}) {
+// 0.4.4 (Hilal proposal): explicit «إعادة تعبئة بيانات القوالب»
+// button beside company-data reset. force=true refills company
+// texts/logo visibly even over manually edited company lines;
+// normal return keeps preserving manual writing (force=false).
+export function applyCompanyDataToPaperItems(t, items, company = {}, opts = {}) {
+  const force=!!opts.force;
   if (!t || !PAPER_TEMPLATES.some(x=>x.id===t.id) || !Array.isArray(items)) return items;
   const hasCompanyData=['name','address','phone','email','website']
     .some(k=>String(company[k]||'').trim()) || !!company.logo;
@@ -193,18 +198,22 @@ export function applyCompanyDataToPaperItems(t, items, company = {}) {
     // (e.g. card contact saved with phone only, before address).
     const missingFilled=['name','address','phone','email','website']
       .some(k=>String(company[k]||'').trim() && !cur.includes(String(company[k]).trim()));
-    if (cur && cur!==phText && cur!==baseText && !missingFilled) return item;
+    if (!force && cur && cur!==phText && cur!==baseText && !missingFilled) return item;
     if (cur===String(ref.text||'').trim()) return item;
     // A manually rewritten brand/contact that is neither the
     // placeholder nor its stamped baseline is the user's last
     // writing: keep it, unless it is a partial company line.
     const partialCompanyLine=/العنوان:|الهاتف:|البريد:|الموقع:/.test(cur);
-    if (cur && cur!==phText && cur!==baseText && !partialCompanyLine) return item;
+    if (!force && cur && cur!==phText && cur!==baseText && !partialCompanyLine) return item;
     changed=true;
     return {...item,text:ref.text,fontSize:Math.min(item.fontSize||ref.fontSize,ref.fontSize),textDefaults:ref.textDefaults};
   });
   const refLogo=refById.get('company-logo');
   if (refLogo && !next.some(x=>x.id==='company-logo')) { next.push({...refLogo}); changed=true; }
+  if (force) for (const id of COMPANY_TEXT_IDS) {
+    const ref=refById.get(id);
+    if (ref && !next.some(x=>x.id===id)) { next.push({...ref}); changed=true; }
+  }
   // 0.4.3 (Hilal: company name/address/phone appear over the
   // picture in some templates): a design saved before the logo
   // existed keeps full-width company text boxes, so the restored
