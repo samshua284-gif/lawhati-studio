@@ -56,7 +56,7 @@ check('tap pass-through', /listening=\{!frozen\}/.test(canvas), 'frozen image li
 check('body drag gate', /if\(!canDrag\|\|item\.locked\|\|frozen\)return;/.test(canvas), 'no body drag while frozen');
 check('patch gate', /if\(frozenActive\(items\.find\(x=>x\.id===id\),thawed\)\)return;/.test(canvas), 'no geometry patch while frozen');
 check('transformer gate', /canTransformItem\(sel\)&&!frozenActive\(sel,thawed\)/.test(canvas), 'no handles while frozen');
-check('mode press wiring', /setThawed\(thawForMode\(items,value\)\)/.test(canvas), 'mode buttons thaw/refreeze');
+check('mode press wiring', /setThawed\(thawForMode\(items,next\.mode\)\)/.test(canvas), 'mode buttons thaw/refreeze by resulting mode (0.2.94 toggle)');
 const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 check('freeze button + badge', app.includes('تجميد الصورة') && app.includes('إلغاء تجميد الصورة') && app.includes('مجمدة'),
   'properties toggle, explicit unfreeze, layers badge');

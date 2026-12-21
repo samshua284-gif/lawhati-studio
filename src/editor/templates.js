@@ -5,6 +5,7 @@
 // 13 activities x 3 styles = 39 activity designs + 5 paper templates
 // (business card, invoice, letterhead, product label, food menu).
 import { tr } from '../i18n.js';
+import { companyLine, isolateValue } from './companyLine.js';
 
 export const TEMPLATES=[
  {id:'fashion',name:tr("ملابس وأزياء"),tag:tr("أناقة وبساطة"),bg:'#171b24',gold:'#e7c66d',title:tr("عالم الأناقة"),sub:tr("أحدث صيحات الموضة • جودة تليق بك"),offer:tr("تشكيلات جديدة")},
@@ -99,10 +100,15 @@ export function buildPaperTemplateItems(t, company = {}) {
   next.forEach(item=>{
     if(item.type!=='text')return;
     if(item.id==='pc-brand'||item.id==='lh-brand'||item.id==='lb-brand')item.text=identity.name;
-    if(item.id==='pc-contact')item.text=tr("الهاتف: ")+identity.phone;
-    if(item.id==='pc-web')item.text=identity.email+'  ·  '+identity.website;
-    if(item.id==='inv-company')item.text=[identity.name,identity.address,identity.phone].filter(Boolean).join(' | ');
-    if(item.id==='lh-sub')item.text=[identity.address,identity.phone,identity.website].filter(Boolean).join(' · ');
+    // 0.2.94: every company field bidi-isolated behind its label,
+    // clear RTL order العنوان · الهاتف · البريد · الموقع, in every
+    // paper template (card/invoice/letterhead/label/menu).
+    const contact=[{label:tr("العنوان:"),value:identity.address},{label:tr("الهاتف:"),value:identity.phone},{label:tr("البريد:"),value:identity.email},{label:tr("الموقع:"),value:identity.website}];
+    if(item.id==='pc-contact')item.text=companyLine([contact[1]]);
+    if(item.id==='pc-web')item.text=companyLine([contact[2],contact[3]]);
+    if(item.id==='inv-company')item.text=isolateValue(identity.name)+' · '+companyLine(contact);
+    if(item.id==='lh-sub')item.text=companyLine(contact);
+    if((item.id==='lb-footer'||item.id==='mn-footer')&&(company.address||company.phone||company.email||company.website))item.text=companyLine(contact.filter(f=>String(f.value).trim()&&![tr("العنوان"),tr("البريد الإلكتروني"),tr("الموقع الإلكتروني"),'+968 0000 0000'].includes(String(f.value).trim())));
   });
   return next;
 }
