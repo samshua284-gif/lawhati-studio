@@ -1,15 +1,21 @@
-// 0.4.7, Hilal: «ايضا الكتابه تتحرك بدون مربع المقابض ارجو
-// تثبيتها في كل مواضع الكتابه في المحرر لاتتحرك الا بتحريك
-// المقابض» — writing was moving without its handles box. Every
-// text in the editor is now fixed in place: pressing/dragging its
-// body only selects it (handles box appears), it never moves the
-// writing. The writing moves only deliberately, once the handles
-// box is shown, by dragging the box border; the handles themselves
-// still resize/rotate exactly as before. Shapes keep dragging by
-// their whole body (0.4.6), frozen images stay tap-through, and
-// view-pan is untouched.
+// 0.5.8, Hilal: «مربع المقابض في الكلمات بعض احيان لايحرك
+// الكلمه من موضعها الا بتكبير وتصغير ارجو تطبيقه على كل
+// الاوضاع ان تتحرك الجمله بضغط داخل مربع الكلمات وسحبه في
+// كل الاتجاهات» — the sentence must move by pressing INSIDE
+// the words box and dragging, in every direction, orientation
+// and zoom, with no zoom change needed first. This supersedes
+// 0.4.7 (border-only move, body fixed): its capped border band
+// left the middle of a short/wide box dead, so the word often
+// would not move at all. Now any press inside the box (centre,
+// body or border) starts the custom drag and selects the text
+// in the same gesture; the handles themselves still resize/
+// rotate exactly as before. Shapes keep dragging by their
+// whole body (0.4.6, incl. shape-over-writing), frozen/locked
+// text never moves, and view-pan mode still pans the view.
 
-// Text body is never Konva-draggable, in any mode or template.
+// Text body is never Konva-draggable (custom touch path moves
+// it, as with shapes/photos — Konva drag was unreliable under
+// his finger); the custom path below does the moving.
 export const TEXT_BODY_DRAGGABLE = false;
 
 export function textBoxHeight(item, heightOverride) {
@@ -49,17 +55,43 @@ export function pointOnTextBorder(item, point, band, heightOverride) {
   return p.x < bx || p.x > width - bx || p.y < by || p.y > height - by;
 }
 
-// The one deliberate way writing moves: its handles box is shown
-// (it is the selected text, element-move mode, not locked/frozen)
-// and the press lands on the box border.
-export function canMoveTextByBorder(item, point, opts = {}) {
-  const { selectedId = null, panMode = false, band = 30, height = null, isFrozen = () => false } = opts;
-  if (!item || item.type !== 'text' || item.hidden || item.locked) return false;
-  if (panMode || selectedId !== item.id || isFrozen(item)) return false;
-  return pointOnTextBorder(item, point, band, height);
+// Is the press anywhere inside the words box (centre, body or
+// border), allowing a small finger pad outside the edges?
+export function pointInTextBox(item, point, pad = 0, heightOverride) {
+  if (!item || item.type !== 'text' || !point) return false;
+  const width = Math.max(1, Number(item.width) || 1);
+  const height = textBoxHeight(item, heightOverride);
+  const p = textLocalPoint(item, point);
+  const m = Math.max(0, Number(pad) || 0);
+  return p.x >= -m && p.x <= width + m && p.y >= -m && p.y <= height + m;
 }
 
-// Border drag: finger travel in screen px -> board units, clamped
+// Writing moves by pressing inside its box and dragging —
+// selected or not (the same gesture selects it), every zoom
+// and orientation. Only view-pan mode, locked, frozen or
+// hidden writing stays put.
+export function canMoveTextByBody(item, point, opts = {}) {
+  const { panMode = false, pad = 0, height = null, isFrozen = () => false } = opts;
+  if (!item || item.type !== 'text' || item.hidden || item.locked) return false;
+  if (panMode || isFrozen(item)) return false;
+  return pointInTextBox(item, point, pad, height);
+}
+
+// Topmost movable text whose box contains the press. Texts
+// render above images/shapes, so a press inside a words box
+// belongs to the writing even if another item is later in the
+// list (shape-over-writing is resolved by the caller).
+export function pickTextAtPoint(items, point, opts = {}) {
+  const { panMode = false, pad = 0, isFrozen = () => false } = opts;
+  if (panMode) return null;
+  let best = null;
+  for (const it of items || []) {
+    if (canMoveTextByBody(it, point, { panMode, pad, isFrozen })) best = it;
+  }
+  return best;
+}
+
+// Body drag: finger travel in screen px -> board units, clamped
 // so the whole writing stays inside the board in every direction.
 // Only x/y change; size, font, rotation and wording are untouched.
 export function dragTextPosition(start, current, orig, item, canvasWidth, canvasHeight, displayScale, heightOverride) {

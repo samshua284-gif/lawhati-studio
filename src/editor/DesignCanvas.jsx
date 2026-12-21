@@ -11,7 +11,7 @@ import {boundShapeBox,SHAPE_ANCHOR_SIZE,SHAPE_ANCHOR_HIT,shapePoints} from './sh
 import {konvaGradientProps,gradientSignature} from './shapeGradient.js';
 import {konvaShadowProps,shadowSignature} from './shadow.js';
 import {pickShapeDragTarget,dragShapePosition} from './shapeDrag.js';
-import {TEXT_BODY_DRAGGABLE,canMoveTextByBorder,dragTextPosition} from './textFixed.js';
+import {TEXT_BODY_DRAGGABLE,canMoveTextByBody,pickTextAtPoint,dragTextPosition} from './textFixed.js';
 import {resolveStagePress} from './selectionTransfer.js';
 
 // Near-white margin bands baked into the photo's own edges (a photo
@@ -338,30 +338,33 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
   window.addEventListener('mousemove',move);window.addEventListener('mouseup',end);
   return true;
  };
- // 0.4.7, Hilal: «الكتابه تتحرك بدون مربع المقابض ارجو تثبيتها
- // في كل مواضع الكتابه في المحرر لاتتحرك الا بتحريك المقابض» —
- // writing is fixed: its body only selects it. Once the handles
- // box is shown, dragging the box BORDER deliberately moves the
- // writing (custom touch path, clamped inside the board); the
- // handles themselves still resize/rotate via Konva, and the
- // Transformer back proxy drag is disabled for text so no press
- // inside the box can pull the writing.
- const startTextBorderDrag=e=>{
+ // 0.5.8, Hilal: «مربع المقابض في الكلمات بعض احيان لايحرك
+ // الكلمه من موضعها الا بتكبير وتصغير ارجو تطبيقه على كل
+ // الاوضاع ان تتحرك الجمله بضغط داخل مربع الكلمات وسحبه في
+ // كل الاتجاهات» — pressing anywhere INSIDE the words box
+ // (centre included, selected or not) and dragging moves the
+ // sentence in every direction, orientation and zoom, no zoom
+ // change first; the same gesture selects it. Custom touch
+ // path clamped inside the board; handles still resize/rotate
+ // via Konva (anchors excluded here), Transformer back proxy
+ // drag stays off for text so only this path moves it.
+ const startTextDrag=(e,forcedItem)=>{
   if(panMode)return false;
   const target=e.target;
   if(!target||target===target.getStage())return false;
   const tname=target.name?.()||'';
   if(target.getParent()?.className==='Transformer'&&tname!=='back')return false;
-  const item=items.find(it=>it.id===selected);
-  if(!item||item.type!=='text')return false;
   const stage=target.getStage();const rect=stage?.container()?.getBoundingClientRect();
   const p0=evtPoint(e);if(!rect||!(rect.width>0))return false;
   const displayScale=rect.width/effW;
   const point={x:(p0.x-rect.left)/displayScale,y:(p0.y-rect.top)/displayScale};
+  const item=forcedItem||pickTextAtPoint(items,point,{panMode,pad:4/displayScale,isFrozen:it=>frozenActive(it,thawed)});
+  if(!item||item.type!=='text')return false;
   const node=stage.findOne('#'+item.id);if(!node)return false;
   const height=node.height();
-  if(!canMoveTextByBorder(item,point,{selectedId:selected,panMode,band:18/displayScale,height,isFrozen:it=>frozenActive(it,thawed)}))return false;
+  if(!canMoveTextByBody(item,point,{panMode,pad:4/displayScale,height,isFrozen:it=>frozenActive(it,thawed)}))return false;
   e.cancelBubble=true;if(e.evt?.cancelable)e.evt.preventDefault();
+  setSelected(item.id);
   const orig={x:node.x(),y:node.y()};let moved=false,last=orig;
   const pt=ev=>{const t=ev.touches?.[0]||ev.changedTouches?.[0];return t?{x:t.clientX,y:t.clientY}:{x:ev.clientX,y:ev.clientY};};
   const move=ev=>{
@@ -395,6 +398,16 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
      const p0=evtPoint(e);const displayScale=rect.width/effW;
      const point={x:(p0.x-rect.left)/displayScale,y:(p0.y-rect.top)/displayScale};
      const onStage=!target||target===stage;
+     // 0.5.8: a press inside a words box drags the sentence in
+     // the same gesture (selecting it too), unless a shape over
+     // the writing owns the press (0.4.6) and the text is not
+     // the selected element.
+     const textHit=pickTextAtPoint(items,point,{panMode,pad:4/displayScale,isFrozen:it=>frozenActive(it,thawed)});
+     if(textHit){
+      const shapeTarget=pickShapeDragTarget(items,point,{selectedId:selected,targetId:target?.id?.(),canvasWidth:effW,canvasHeight:effH,isFrozen:it=>frozenActive(it,thawed)});
+      if(!(shapeTarget&&selected!==textHit.id)&&startTextDrag(e,textHit))return;
+      if(shapeTarget&&selected!==textHit.id&&startShapeDrag(e))return;
+     }
      const r=resolveStagePress({items,point,selectedId:selected,panMode,
       targetKind:tname==='back'?'back':onStage?'empty':'element',
       canvasWidth:effW,canvasHeight:effH,isFrozen:it=>frozenActive(it,thawed)});
@@ -410,7 +423,7 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
     }
    }
   }
-  if(startTextBorderDrag(e))return;if(startShapeDrag(e))return;startPan(e);};
+  if(startTextDrag(e))return;if(startShapeDrag(e))return;startPan(e);};
  const startWrapPan=e=>{if(!panMode)return;const w=wrapRef.current;panRef.current={startX:e.clientX,startY:e.clientY,left:w?w.scrollLeft:0,top:w?w.scrollTop:0,pageTop:window.scrollY||0,moved:false,onStage:false};};
  const movePan=e=>{const pan=panRef.current,w=wrapRef.current;if(!pan||!w)return;const dx=e.clientX-pan.startX,dy=e.clientY-pan.startY;if(Math.abs(dx)+Math.abs(dy)>4)pan.moved=true;const maxTop=w.scrollHeight-w.clientHeight;const next=dragCanvasScroll(pan,dx,dy,{maxLeft:w.scrollWidth-w.clientWidth,maxTop,rtl:getComputedStyle(w).direction==='rtl'});w.scrollLeft=next.left;w.scrollTop=next.top;if(maxTop<=0&&window.scrollTo)window.scrollTo(0,Math.max(0,(pan.pageTop||0)-dy));};
  const endPan=()=>{const pan=panRef.current;panRef.current=null;if(pan&&!pan.moved&&pan.onStage)setSelected(null);}; // 0.5.7: empty tap deselects in every mode (a moved drag still pans and keeps selection)
