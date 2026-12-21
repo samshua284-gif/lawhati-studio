@@ -34,7 +34,7 @@ import {PRINT_FIELDS,printFieldById,graduatedWidthRange,stepPrintWidth,clampPrin
 import {BACKGROUND_SWATCHES,normalizeBackground,applyBackgroundToItems} from './editor/boardBackground.js';
 import {DESIGN_COLOR_DEFAULTS,resetDesignColorValues,EXPORT_QUALITY_DEFAULT,ENHANCE_DEFAULTS,elementEffectDefaults,textStyleDefaults,shapeStyleDefaults,resetLayers,resetCompany,resetLocation} from './editor/sectionResets.js';
 import {storeEnhancedAsset,getEnhancedAsset,persistDesignHonest,loadInitialDesign,clearSavedDesign,DESIGN_SAVE_WARNING,persistTemplateSnapshot,loadTemplateSnapshot,clearTemplateSnapshot} from './editor/designStorage.js';
-import {makeTemplateSnapshot,isTemplateSnapshot,inferTemplateIdFromItems} from './editor/templateMemory.js';
+import {makeTemplateSnapshot,isTemplateSnapshot,inferTemplateIdFromItems,freshBaselineFor,isUneditedFresh} from './editor/templateMemory.js';
 import {saveBlobToDownloads} from './editor/downloadSave.js';
 import {baseProjectName,buildProjectPayload,cleanProjectName,orientationLabel,projectFileName,projectNameFromFile} from './editor/projectName.js';
 import {tr,getLang,setLang} from './i18n.js';
@@ -75,6 +75,8 @@ export default function App(){
  const resetGuardRef=useRef(new Set());
  const templateSaveTimerRef=useRef(null);
  const templateGenRef=useRef(0); // 0.3.8: stale saves cannot revive cleared memory
+ const freshBaselineRef=useRef(null); // 0.4.1: unedited fresh open never overwrites last written edit
+ const templateSaveChainRef=useRef(Promise.resolve()); // 0.4.1: template saves land in order
  const [company,setCompany]=useState(()=>{try{return JSON.parse(localStorage.getItem('lawhati-company'))||{name:'',address:'',phone:'',email:'',website:''}}catch{return {name:'',address:'',phone:'',email:'',website:''}}});
  const locationLink=()=>{const lat=String(company.latitude??'').trim(),lon=String(company.longitude??'').trim(),customUrl=String(company.locationUrl??'').trim(),address=String(company.address??'').trim();if(lat||lon){if(!lat||!lon)return '';const a=Number(lat),b=Number(lon);if(!Number.isFinite(a)||!Number.isFinite(b)||a < -90||a > 90||b < -180||b > 180)return '';return 'https://www.google.com/maps?q='+encodeURIComponent(a+','+b);}if(customUrl){try{const parsed=new URL(customUrl);if(!['http:','https:'].includes(parsed.protocol))return '';return parsed.href;}catch{return '';}}if(address)return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(address);return '';};
  const addLocationQr=()=>{const url=locationLink();if(!url){setNotice(tr("أدخل رابط الموقع أو العنوان أو الإحداثيات أولاً."));return;}const id='location-qr'+Date.now();const src='https://api.qrserver.com/v1/create-qr-code/?size=500x500&data='+encodeURIComponent(url);commit([...items,{id,type:'image',src,x:350,y:80,width:180,height:180,sourceWidth:500,sourceHeight:500,locationQr:true}]);setSelected(id);setTool('location');setNotice(tr("أُضيف رابط QR للموقع كصورة؛ يلزم اتصال بالإنترنت لتحميلها."));};
@@ -174,8 +176,14 @@ export default function App(){
   const mem=new Map(memoryItems.map(x=>[x.id,x]));
   return nextItems.map(x=>guard.has(x.id)&&mem.has(x.id)?copy(mem.get(x.id)):x);
  };
- const saveTemplateMemoryNow=async(id=activeTemplateRef.current,state=null,guard=resetGuardRef.current)=>{
-  if(!id)return null;
+ const saveTemplateMemoryNow=(id=activeTemplateRef.current,state=null,guard=resetGuardRef.current)=>{
+  if(!id)return Promise.resolve(null);
+  // 0.4.1: an unedited fresh design is not the last written edit;
+  // saving it would erase the written project a normal tap returns.
+  const probeItems=state?.items||itemsRef.current;
+  if(isUneditedFresh(freshBaselineRef.current,id,probeItems))return Promise.resolve(null);
+  if(freshBaselineRef.current?.templateId===id)freshBaselineRef.current=null; // edited after fresh: new last written
+  const run=async()=>{
   const gen=templateGenRef.current;
   let base=state||templateStateNow();
   if(guard.size&&!state?.writtenItems){
@@ -187,6 +195,9 @@ export default function App(){
   if(gen!==templateGenRef.current)return null; // 0.4.0: in-flight stale save must not revive cleared memory
   await persistTemplateSnapshot(snap).catch(()=>{});
   return snap;
+  };
+  templateSaveChainRef.current=templateSaveChainRef.current.then(run,run);
+  return templateSaveChainRef.current;
  };
  useEffect(()=>{
   if(!designReadyRef.current||!activeTemplateId)return;
@@ -253,6 +264,11 @@ export default function App(){
     // lost its orange background, signature and written lines).
     const tid=activeTemplateRef.current||inferTemplateIdFromItems(loaded,PAPER_TEMPLATES,TEMPLATE_VARIANTS);
     if(tid){
+     // 0.4.1: reopening after an unedited fresh open keeps the
+     // baseline guard, so a normal icon tap returns last written.
+     const tpl=[...PAPER_TEMPLATES,...TEMPLATE_VARIANTS].find(x=>x.id===tid);
+     if(tpl){const freshItems=PAPER_TEMPLATES.some(x=>x.id===tid)?buildPaperTemplateItems(tpl,{}):buildActivityTemplateItems(tpl);
+      if(JSON.stringify(freshItems)===JSON.stringify(loaded))freshBaselineRef.current=freshBaselineFor(tid,loaded);}
      if(!activeTemplateRef.current)setActiveTemplateId(tid);
      try{
       const snap=await loadTemplateSnapshot(tid);
@@ -315,7 +331,15 @@ export default function App(){
   // text keeps its written version in memory, see resetGuard).
   const leavingId=activeTemplateRef.current||inferTemplateIdFromItems(itemsRef.current,PAPER_TEMPLATES,TEMPLATE_VARIANTS);
   if(leavingId&&leavingId!==t.id)await saveTemplateMemoryNow(leavingId);
-  if(activeTemplateRef.current===t.id){setTool('text');setNotice(tr("أنت في قالب ")+t.name+tr(" وآخر تعديل مكتوب فيه محفوظ."),3000);return;}
+  if(activeTemplateRef.current===t.id){
+   // 0.4.1: normal icon tap after an unedited fresh open returns
+   // the last written project, not the fresh design.
+   if(isUneditedFresh(freshBaselineRef.current,t.id,itemsRef.current)){
+    const snap=await loadTemplateSnapshot(t.id).catch(()=>null);
+    if(isTemplateSnapshot(snap,t.id)){freshBaselineRef.current=null;restoreTemplateSnapshot(t,snap);return;}
+   }
+   setTool('text');setNotice(tr("أنت في قالب ")+t.name+tr(" وآخر تعديل مكتوب فيه محفوظ."),3000);return;
+  }
   const snap=await loadTemplateSnapshot(t.id).catch(()=>null);
   setActiveTemplateId(t.id);
   if(isTemplateSnapshot(snap,t.id)){restoreTemplateSnapshot(t,snap);return;}
@@ -342,7 +366,9 @@ export default function App(){
   templateGenRef.current++;
   if(templateSaveTimerRef.current){clearTimeout(templateSaveTimerRef.current);templateSaveTimerRef.current=null;}
   resetGuardRef.current=new Set();
-  await clearTemplateSnapshot(t.id).catch(()=>{});
+  // 0.4.1: fresh open does NOT clear the last written edit; the
+  // baseline guard stops autosave/leaving-save overwriting it
+  // until Hilal actually edits the fresh design.
   const isPaper=PAPER_TEMPLATES.some(x=>x.id===t.id);
   let next,printNext=print;
   if(isPaper){next=buildPaperTemplateItems(t,{});setDpiManual(false);printNext=normalizePrintFieldSettings({...print,kind:'paper',material:'Paper',width:t.w,height:t.h,printSizeW:t.w,printSizeH:t.h,finish:'Matte',dpi:300,dpiManual:false,frameGrow:1,frameWidth:900,orientationStates:undefined});setPrint(printNext);}
@@ -351,8 +377,8 @@ export default function App(){
   setBg(t.bg);setGold(t.gold);setColorBaseline({background:t.bg,primary:t.gold});
   setSelected(isPaper?(next[0]?.id||null):'brand');
   setActiveTemplateId(t.id);setTool('text');
-  await saveTemplateMemoryNow(t.id,{items:next,print:printNext,background:t.bg,primaryColor:t.gold,colorBaseline:{background:t.bg,primary:t.gold},selected:isPaper?(next[0]?.id||null):'brand',projectName:''},new Set());setProjectName('');
-  setNotice(tr("بدأ قالب ")+t.name+tr(" من جديد، ومُسح آخر تعديل محفوظ له."),3000);
+  freshBaselineRef.current=freshBaselineFor(t.id,next);setProjectName('');
+  setNotice(tr("بدأ قالب ")+t.name+tr(" من جديد؛ آخر تعديل مكتوب فيه محفوظ، واضغط أيقونة القالب لفتحه."),3000);
  };
  const restartCurrentTemplate=()=>restartTemplate([...PAPER_TEMPLATES,...TEMPLATE_VARIANTS].find(x=>x.id===activeTemplateRef.current)||[...PAPER_TEMPLATES,...TEMPLATE_VARIANTS].find(x=>x.id===inferTemplateIdFromItems(itemsRef.current,PAPER_TEMPLATES,TEMPLATE_VARIANTS)));
  const addText=()=>{const id='txt'+Date.now();commit([...items,stampTextBaseline({id,type:'text',text:tr("نص جديد"),x:280,y:120,width:340,fontSize:42,fontFamily:'Tahoma',align:'center',lineHeight:1.2,letterSpacing:0,fill:gold,bold:true},gold)]);setSelected(id);setTool('text');markExplicitFocus();setTimeout(()=>{const box=document.querySelector('[data-lawhati-text-content]');if(box){box.focus();box.select?.();}},60)};
@@ -581,7 +607,7 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
  const toggleEnhancePause=()=>{if(!enhanceLoading||enhanceControl.current.cancelled)return;const paused=!enhanceControl.current.paused;enhanceControl.current.paused=paused;setEnhancePaused(paused);setEnhanceStage(paused?tr("توقف التحسين مؤقتًا. اضغط «استئناف التحسين» للمتابعة من مكانه."):tr("استؤنف التحسين…"));if(Capacitor.isNativePlatform())NativeImageEnhancement.setPaused({paused}).catch(error=>console.warn('Could not pause native enhancement',error));};
  const stopEnhancement=()=>{if(!enhanceLoading||enhanceControl.current.cancelled)return;enhanceControl.current.cancelled=true;enhanceControl.current.paused=false;setEnhancePaused(false);setEnhanceStage(tr("جارٍ إيقاف التحسين…"));if(Capacitor.isNativePlatform())NativeImageEnhancement.cancel().catch(error=>console.warn('Could not cancel native enhancement',error));};
  const deleteActive=()=>{if(!active)return;if(active.locked){setNotice(tr("العنصر مقفل؛ ألغِ قفله أولاً لحذفه."));return;}commit(deleteSelectedItem(items,active.id));setSelected(null);setNotice(tr("حُذف العنصر المحدد. يمكنك التراجع بزر التراجع."));};
- const deleteWholeProject=async()=>{setDeleteProjectOpen(false);const tid=activeTemplateRef.current;setActiveTemplateId(null);resetGuardRef.current=new Set();setItems([]);setSelected(null);setHistory([]);setFuture([]);setProjectName('');try{await clearSavedDesign();if(tid)await clearTemplateSnapshot(tid);}catch{}setNotice(tr("حُذف المشروع كاملًا وصارت اللوحة فارغة. ملفاتك المحفوظة في التنزيلات لم تُمس."),3000);};
+ const deleteWholeProject=async()=>{setDeleteProjectOpen(false);const tid=activeTemplateRef.current;setActiveTemplateId(null);resetGuardRef.current=new Set();freshBaselineRef.current=null;setItems([]);setSelected(null);setHistory([]);setFuture([]);setProjectName('');try{await clearSavedDesign();if(tid)await clearTemplateSnapshot(tid);}catch{}setNotice(tr("حُذف المشروع كاملًا وصارت اللوحة فارغة. ملفاتك المحفوظة في التنزيلات لم تُمس."),3000);};
  const undo=()=>{if(!history.length)return;setFuture(v=>[snapshot(items),...v]);setItems(clampImages(history.at(-1)));setHistory(v=>v.slice(0,-1))};
  const redo=()=>{if(!future.length)return;setHistory(v=>[...v,snapshot(items)]);setItems(clampImages(future[0]));setFuture(v=>v.slice(1))};
  useEffect(()=>{const onKey=e=>{const target=e.target;const typing=target&&(target.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(target.tagName)||target.closest?.('input,textarea,select,[contenteditable]'));if(typing||modalRef.current)return;const mod=e.ctrlKey||e.metaKey;if(mod&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();return;}if(mod&&e.key.toLowerCase()==='y'){e.preventDefault();redo();return;}if(mod&&e.key.toLowerCase()==='s'){e.preventDefault();openSaveProject();return;}if(!active)return;if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();deleteActive();return;}if(mod&&e.key.toLowerCase()==='d'){e.preventDefault();duplicate();return;}const delta=e.shiftKey?10:1;const move={ArrowLeft:{x:-delta},ArrowRight:{x:delta},ArrowUp:{y:-delta},ArrowDown:{y:delta}}[e.key];if(move&&!active.locked){e.preventDefault();commit(items.map(x=>x.id===active.id?{...x,...(move.x!==undefined?{x:x.x+move.x}:{}),...(move.y!==undefined?{y:x.y+move.y}:{})}:x));}};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey);},[active,items,history,future]);
@@ -757,7 +783,7 @@ setNotice(r.action==='already'?tr("هذا النص بكلمات القالب ا�
  <p className="muted tiny">{tr("يُحفظ في التنزيلات باسم")} {projectFileName(saveNameDraft,boardOrientation(print))} {tr("— الاتجاه (")}{orientationLabel(boardOrientation(print))}{tr(") يُضاف تلقائيًا، واترك الاسم فارغًا ليُحفظ باسم lawhati-project.")}</p>
  <div className="dialog-actions"><button className="primary dialog-confirm" onClick={exportProject}><Save size={15}/> {tr("حفظ في التنزيلات")}</button><button className="dialog-cancel" onClick={()=>setSaveNameOpen(false)}>{tr("إلغاء")}</button></div></div></div>}
  {deleteProjectOpen&&<div className="modal-backdrop" onClick={()=>setDeleteProjectOpen(false)}><div className="print-modal" role="alertdialog" aria-modal="true" onClick={e=>e.stopPropagation()}><div className="modal-head"><div><span className="eyebrow">{tr("حذف المشروع")}</span><h2>{tr("حذف المشروع كاملًا؟")}</h2></div><button className="icon-btn" type="button" onClick={()=>setDeleteProjectOpen(false)}>×</button></div><p>{tr("سيُحذف التصميم الحالي بكل عناصره دفعة واحدة وتصير اللوحة فارغة، ولا يمكن التراجع عن هذا الحذف.")}</p><p className="muted tiny">{tr("ملفات المشاريع المحفوظة في التنزيلات لن تُحذف.")}</p><div className="dialog-actions"><button type="button" className="delete-project-btn dialog-confirm" data-lawhati-delete-project-confirm onClick={deleteWholeProject}><Trash2 size={15}/> {tr("نعم، حذف المشروع كاملًا")}</button><button type="button" className="dialog-cancel" onClick={()=>setDeleteProjectOpen(false)}>{tr("إلغاء")}</button></div></div></div>}
- {freshTemplateTarget&&<div className="modal-backdrop" onClick={()=>setFreshTemplateTarget(null)}><div className="print-modal" role="alertdialog" aria-modal="true" onClick={e=>e.stopPropagation()}><div className="modal-head"><div><span className="eyebrow">{tr("فتح من جديد")}</span><h2>{tr("فتح قالب ")+freshTemplateTarget.name+tr(" كمشروع جديد؟")}</h2></div><button className="icon-btn" type="button" onClick={()=>setFreshTemplateTarget(null)}>×</button></div><p>{tr("سيُمسح آخر تعديل محفوظ لهذا القالب وحده ويفتح القالب جديدًا كما هو أول مرة. تعديلات القوالب الأخرى وملفات التنزيلات لن تُمس.")}</p><div className="dialog-actions"><button type="button" className="dialog-confirm" data-lawhati-template-fresh-confirm onClick={()=>{const t=freshTemplateTarget;setFreshTemplateTarget(null);restartTemplate(t);}}>{tr("نعم، افتحه من جديد")}</button><button type="button" className="dialog-cancel" onClick={()=>setFreshTemplateTarget(null)}>{tr("إلغاء")}</button></div></div></div>}
+ {freshTemplateTarget&&<div className="modal-backdrop" onClick={()=>setFreshTemplateTarget(null)}><div className="print-modal" role="alertdialog" aria-modal="true" onClick={e=>e.stopPropagation()}><div className="modal-head"><div><span className="eyebrow">{tr("فتح من جديد")}</span><h2>{tr("فتح قالب ")+freshTemplateTarget.name+tr(" كمشروع جديد؟")}</h2></div><button className="icon-btn" type="button" onClick={()=>setFreshTemplateTarget(null)}>×</button></div><p>{tr("يفتح القالب جديدًا كما هو أول مرة، وآخر تعديل مكتوب فيه يبقى محفوظًا: اضغط أيقونة القالب لفتحه. إن عدّلت القالب الجديد صار تعديلك هو آخر تعديل محفوظ. تعديلات القوالب الأخرى وملفات التنزيلات لن تُمس.")}</p><div className="dialog-actions"><button type="button" className="dialog-confirm dialog-fresh-confirm" data-lawhati-template-fresh-confirm onClick={()=>{const t=freshTemplateTarget;setFreshTemplateTarget(null);restartTemplate(t);}}>{tr("نعم، افتحه من جديد")}</button><button type="button" className="dialog-cancel" onClick={()=>setFreshTemplateTarget(null)}>{tr("إلغاء")}</button></div></div></div>}
  {notice&&<div className="notice notice-toast" role="status" aria-live="polite">{notice}<button type="button" aria-label={tr("إغلاق الإشعار")} onClick={()=>setNotice('')}>×</button></div>}
  <footer className="footer">{tr("لوحتي © 2026")} <span>{tr("استوديو التصميم والطباعة")}</span><span>{tr("نسخة تطوير قابلة للاختبار")}</span></footer></div>
 }

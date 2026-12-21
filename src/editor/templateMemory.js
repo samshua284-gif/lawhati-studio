@@ -55,3 +55,13 @@ export function inferTemplateIdFromItems(items, paperTemplates, activityVariants
   }
   return null;
 }
+
+// Baseline of a just-opened fresh design, used to tell "still
+// unedited fresh" apart from "edited after fresh open".
+export function freshBaselineFor(templateId, items) {
+  return { templateId, json: JSON.stringify(items || []) };
+}
+export function isUneditedFresh(baseline, templateId, items) {
+  return !!baseline && baseline.templateId === templateId &&
+    baseline.json === JSON.stringify(items || []);
+}

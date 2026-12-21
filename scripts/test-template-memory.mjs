@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { makeTemplateSnapshot, isTemplateSnapshot, inferTemplateIdFromItems } from '../src/editor/templateMemory.js';
+import { makeTemplateSnapshot, isTemplateSnapshot, inferTemplateIdFromItems, freshBaselineFor, isUneditedFresh } from '../src/editor/templateMemory.js';
 import { persistTemplateSnapshot, loadTemplateSnapshot, clearTemplateSnapshot } from '../src/editor/designStorage.js';
 import { PAPER_TEMPLATES, TEMPLATE_VARIANTS, buildPaperTemplateItems } from '../src/editor/templates.js';
 import { estimatedTextLines } from '../src/editor/boardOrientation.js';
@@ -148,8 +148,8 @@ ok(i18n.includes('Start current template fresh'), 'restart button translated');
 // confirmation before clearing only that template, normal tap = last edit.
 ok((app.match(/data-lawhati-template-fresh(?!-confirm)/g) || []).length === 2, 'fresh-open button on both template grids (44 cards)');
 ok(app.includes('data-lawhati-template-fresh-confirm'), 'fresh-open confirmation dialog wired');
-ok(app.includes('setFreshTemplateTarget(t)'), 'fresh-open asks before clearing');
-ok(app.includes('restartTemplate(t)'), 'confirmed fresh-open clears that template only');
+ok(app.includes('setFreshTemplateTarget(t)'), 'fresh-open asks before opening fresh');
+ok(app.includes('restartTemplate(t)'), 'confirmed fresh-open opens that template fresh');
 ok(app.includes('const snap=await loadTemplateSnapshot(t.id)'), 'normal tap loads last edit snapshot');
 ok(!app.includes('const snap=fresh?null'), 'normal tap never skips last-edit restore');
 ok(i18n.includes('Open fresh') && i18n.includes('Yes, open it fresh'), 'fresh-open translated');
@@ -166,3 +166,42 @@ for (const t of PAPER_TEMPLATES) {
 assert.ok(app.includes('buildPaperTemplateItems(t,{})'), 'fresh-open builds placeholders, not company data');
 assert.ok(app.includes('in-flight stale save must not revive'), 'stale save cannot revive fresh template');
 console.log('PASS fresh-open truly fresh');
+
+// 0.4.1 (Hilal 12:53: fresh succeeds, but normal icon tap showed
+// fresh instead of last written): fresh open must not erase the
+// last written edit; normal tap returns it; editing after fresh
+// makes the new edit the last written one. All 44 templates.
+{
+  const deps2 = { idb: fakeIdb(), local: fakeLocal(), storage: null };
+  const saveIfEdited = async (baseline, id, items) => {
+    if (isUneditedFresh(baseline, id, items)) return false; // App guard
+    await persistTemplateSnapshot(makeTemplateSnapshot(id, { items }), deps2);
+    return true;
+  };
+  for (const t of [...PAPER_TEMPLATES, ...TEMPLATE_VARIANTS]) {
+    const isPaper = PAPER_TEMPLATES.some((x) => x.id === t.id);
+    const freshItems = isPaper ? buildPaperTemplateItems(t, {})
+      : [{ id: 'brand', type: 'text', text: t.title }, { id: 'sub', type: 'text', text: t.sub }, { id: 'offer', type: 'text', text: t.offer }];
+    const written = freshItems.map((x, i) => i === 0 ? { ...x, text: 'مكتوب أخير ' + t.id } : x);
+    // edit -> leave -> normal tap: last edit
+    await saveIfEdited(null, t.id, written);
+    let snap = await loadTemplateSnapshot(t.id, deps2);
+    assert.equal(snap.items[0].text, 'مكتوب أخير ' + t.id, t.id + ' normal tap returns last edit');
+    // fresh open (unedited) -> leave/tap icon: still last written
+    const baseline = freshBaselineFor(t.id, freshItems);
+    assert.equal(await saveIfEdited(baseline, t.id, freshItems), false, t.id + ' unedited fresh not saved over memory');
+    snap = await loadTemplateSnapshot(t.id, deps2);
+    assert.equal(snap.items[0].text, 'مكتوب أخير ' + t.id, t.id + ' icon tap after fresh returns last written');
+    // fresh -> edit -> leave -> normal tap: new last edit
+    const editedFresh = freshItems.map((x, i) => i === 0 ? { ...x, text: 'جديد مكتوب ' + t.id } : x);
+    assert.equal(isUneditedFresh(baseline, t.id, editedFresh), false, t.id + ' edited fresh detected');
+    await saveIfEdited(baseline, t.id, editedFresh);
+    snap = await loadTemplateSnapshot(t.id, deps2);
+    assert.equal(snap.items[0].text, 'جديد مكتوب ' + t.id, t.id + ' normal tap returns new last edit');
+  }
+  console.log('PASS 0.4.1 fresh vs last-written sequences, all 44 templates');
+  assert.ok(app.includes('isUneditedFresh(freshBaselineRef.current,id,probeItems)'), 'autosave/leaving-save guard wired');
+  assert.ok(app.includes('normal icon tap after an unedited fresh open returns'), 'same-template icon tap restores last written');
+  assert.ok(!app.includes('await clearTemplateSnapshot(t.id)'), 'fresh open no longer clears last written memory');
+  console.log('PASS 0.4.1 fresh guard wiring');
+}

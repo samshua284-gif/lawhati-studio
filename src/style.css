@@ -83,6 +83,8 @@ html[dir="ltr"] .divider-v{border-left:0;border-right:1px solid #3a342c}
 .dialog-actions button{min-height:44px;padding:6px 10px;font-size:12px;line-height:1.3;border-radius:8px;display:flex;align-items:center;justify-content:center;gap:5px;text-align:center}
 .dialog-actions .dialog-confirm{flex:1.3;min-height:48px}
 .dialog-actions .dialog-cancel{flex:.7;min-height:44px;padding:5px 8px}
+/* 0.4.1: fresh-open confirm light blue (Hilal order), dark readable text. */
+.dialog-actions .dialog-fresh-confirm{background:#bfe3ff;color:#12324d;border:1px solid #7fb8e8;font-weight:700}
 .print-modal .primary,.print-modal .secondary,.print-modal .print-cta{min-height:44px;padding:7px 10px;font-size:12px;line-height:1.3}
 
 /* 0.3.5: clear board background colour swatches in Design colors. */

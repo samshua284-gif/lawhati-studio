@@ -33,4 +33,11 @@ ok(!app.includes("display:'flex',gap:10,marginTop:14"), 'no oversized inline dia
 ok(!/dialog-(confirm|cancel)"[^>]*style=\{\{flex:1\}\}/.test(app), 'no inline flex:1 overriding cancel/confirm sizes');
 const modalRule = css.match(/\.print-modal \.primary[^{]*\{([^}]+)\}/)?.[1] || '';
 ok(/min-height:44px/.test(modalRule) && /font-size:12px/.test(modalRule), 'other modal action buttons shrunk too');
+
+const fresh = ruleFor('.dialog-actions .dialog-fresh-confirm');
+ok(fresh, 'fresh-open confirm rule exists');
+ok(/background:#bfe3ff/.test(fresh), 'fresh-open confirm is light blue (#bfe3ff)');
+ok(/color:#12324d/.test(fresh), 'fresh-open confirm text dark and readable (#12324d)');
+ok((app.match(/dialog-fresh-confirm/g) || []).length === 1, 'only fresh-open confirm is light blue');
+ok(app.includes('className="dialog-confirm dialog-fresh-confirm" data-lawhati-template-fresh-confirm'), 'fresh-open button wired to light-blue class');
 console.log(`dialog-buttons: ${pass} PASS`);
