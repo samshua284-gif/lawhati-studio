@@ -95,6 +95,42 @@ export function fieldTemplateCanvasHeight(t) {
 
 const R = (n) => Math.round(n);
 
+
+// 0.6.9, Hilal's PDF: offer text longer than its pill overflowed
+// to the right and the pill looked small/dark behind it. The pill
+// was fixed 280 wide while the word is editable. Now the pill
+// auto-sizes to the measured/estimated glyph width plus padding,
+// centred on the design (450), in the editor and PDF; saved
+// designs are repaired by fitFieldTemplatePanels. Glyph width is
+// deliberately overestimated (bold Arabic renders wider than the
+// plain advance), never underestimated, so text cannot overflow.
+export function estimatedOfferGlyphWidth(text, fontSize) {
+  let em = 0;
+  for (const ch of String(text || '')) {
+    if (/[\u064B-\u065F\u0670]/.test(ch)) continue; // diacritics: no advance
+    else if (ch === ' ' || '·.,:;|/\\-()'.includes(ch)) em += 0.34;
+    else if (/[\u0600-\u06FF]/.test(ch)) em += 0.58;
+    else em += 0.58;
+  }
+  return em * (Number(fontSize) || 27);
+}
+export function offerPillGeometry(offer) {
+  const desired = Number(offer?.pillBaseFontSize) || Number(offer?.fontSize) || 27;
+  const widthAt = (font) => Math.ceil(
+    estimatedOfferGlyphWidth(offer?.text, font) * 1.12 + Math.max(64, font * 2.4));
+  let fontSize = desired;
+  let width = Math.max(280, widthAt(fontSize));
+  // Very long words: shrink the offer font (remembering the
+  // desired size in pillBaseFontSize so shortening the word
+  // restores it) until pill + padding fit the design width.
+  while (width > 820 && fontSize > 14) { fontSize -= 1; width = Math.max(280, widthAt(fontSize)); }
+  width = Math.min(820, width);
+  if (width % 2) width += 1; // even width: exact design centre
+  const height = Math.max(52, R(fontSize * 1.2 + 20));
+  return { x: R(450 - width / 2), width, height, radius: R(height / 2),
+    fontSize, pillBaseFontSize: fontSize < desired ? desired : undefined };
+}
+
 // Fresh editable items every application (deep-built, library never
 // mutated). Company name/contact are inserted when present, like
 // the paper templates; placeholders otherwise. Texts carry their
@@ -166,9 +202,10 @@ export function buildFieldTemplateItems(t, company = {}) {
   text('sub', t.sub, 110, subY, 680, tall ? 36 : 31,
     { fontFamily: subFont, fill: body });
   if (modern) {
-    shape('pill', 'rectangle', 310, offerY - 8, 280, 52,
-      { fill: t.accent, stroke: t.accent, radius: 26 });
-    text('offer', t.offer, 310, offerY, 280, 27, { fill: '#ffffff' });
+    const g = offerPillGeometry({ text: t.offer, fontSize: 27 });
+    shape('pill', 'rectangle', g.x, offerY - R((g.height - g.fontSize * 1.2) / 2), g.width, g.height,
+      { fill: t.accent, stroke: t.accent, radius: g.radius });
+    text('offer', t.offer, g.x, offerY, g.width, g.fontSize, { fill: '#ffffff' });
   } else {
     text('offer', t.offer, 270, offerY, 360, 30, { fill: t.accent });
   }
@@ -201,13 +238,36 @@ export function buildFieldTemplateItems(t, company = {}) {
 // stars and centred rules follow the frame edges. Recognised by the
 // template element ids, so a design already saved with a short band
 // is repaired on load/growth without re-applying the template.
-// Texts, pill and user elements are untouched; returns the same
+// Texts (except the offer word's pill fit) and user elements are
+// untouched; returns the same
 // array when nothing needs to move.
 export function fitFieldTemplatePanels(items, canvasWidth, canvasHeight) {
   const W = Math.max(1, Number(canvasWidth) || 900);
   const CH = Math.max(1, Number(canvasHeight) || 300);
+  // 0.6.9: pill/offer pair geometry from the offer word itself.
+  const pillPatches = new Map();
+  for (const it of items || []) {
+    if (!it || it.type !== 'text' || typeof it.id !== 'string' || !it.id.endsWith('-offer')) continue;
+    const t = FIELD_TEMPLATES.find((x) => it.id === `${x.id}-offer`);
+    if (!t || t.style !== 'modern') continue;
+    if (!(items || []).some((x) => x && x.id === `${t.id}-pill`)) continue;
+    const g = offerPillGeometry(it);
+    pillPatches.set(`${t.id}-pill`, { x: g.x, y: R((Number(it.y) || 0) - (g.height - g.fontSize * 1.2) / 2),
+      width: g.width, height: g.height, radius: g.radius, fill: t.accent, stroke: t.accent });
+    pillPatches.set(it.id, { x: g.x, width: g.width, fontSize: g.fontSize,
+      pillBaseFontSize: g.pillBaseFontSize });
+  }
   let changed = false;
   const next = (items || []).map((it) => {
+    if (it && pillPatches.has(it.id)) {
+      const patch = pillPatches.get(it.id);
+      const same = Object.entries(patch).every(([k, v]) => v === undefined ? it[k] === undefined : it[k] === v);
+      if (same) return it;
+      changed = true;
+      const out = { ...it, ...patch };
+      if (patch.pillBaseFontSize === undefined) delete out.pillBaseFontSize;
+      return out;
+    }
     if (!it || it.type !== 'shape' || typeof it.id !== 'string') return it;
     const t = FIELD_TEMPLATES.find((x) => it.id.startsWith(`${x.id}-`));
     if (!t) return it;
