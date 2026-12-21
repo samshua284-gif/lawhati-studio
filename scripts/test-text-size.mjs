@@ -30,7 +30,7 @@ assert.ok(app.includes('min={TEXT_SIZE_MIN} max={TEXT_SIZE_MAX} step={TEXT_SIZE_
 assert.ok(app.includes('stepTextSize(active.fontSize,-2)'));
 assert.ok(app.includes('stepTextSize(active.fontSize,2)'));
 const canvas = readFileSync(new URL('../src/editor/DesignCanvas.jsx', import.meta.url), 'utf8');
-assert.ok(canvas.includes('fontSize:clampTextSize(n.fontSize()*n.scaleY())'));
+assert.ok(canvas.includes('finishTextTransform(st,')); // handle result clamped to slider range in textTransform
 const i18n = readFileSync(new URL('../src/i18n.js', import.meta.url), 'utf8');
 assert.ok(i18n.includes('"تصغير الخط": "Decrease font size"'));
 assert.ok(i18n.includes('"تكبير الخط": "Increase font size"'));

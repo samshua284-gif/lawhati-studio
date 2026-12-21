@@ -361,7 +361,7 @@ assert.match(canvas, /touchAction:'none'/,
   assert.ok(Math.abs(free.height / scale - 150) < 1e-9 && Math.abs(free.width / scale - 215) < 1e-9,
     'shape/text resize stays free');
 }
-assert.match(canvas, /keepRatio=\{false\}/, 'proxy keepRatio off: aspect locked in expandImageGeometry (0.2.33 anchor insets)');
+assert.match(canvas, /keepRatio=\{selectedItem\?\.type==='text'\}/, 'keepRatio only for text (0.2.82 corner proportional); image proxy keepRatio off: aspect locked in expandImageGeometry (0.2.33 anchor insets)');
 assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,effH,selectedAspect,expandCtx,effW\)/,
   'every handle aspect-locked for images');
 
@@ -514,7 +514,7 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,effH,selectedAspect
   // top handle flips the photo), default
   // anchor size/shape, no enabledAnchors restriction, and none of
   // the 0.2.23-0.2.25 custom-handle machinery remains.
-  assert.match(canvas, /<Transformer ref=\{trRef\} rotateEnabled rotateAnchorOffset=\{rotateOffset\} keepRatio=\{false\} borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill="#171411"/,
+  assert.match(canvas, /<Transformer ref=\{trRef\} rotateEnabled rotateAnchorOffset=\{rotateOffset\} keepRatio=\{selectedItem\?\.type==='text'\} borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill="#171411"/,
     'previous Transformer handles restored, rotate (long top) handle enabled');
   assert.doesNotMatch(canvas, /enabledAnchors|anchorSize=|startHandleDrag|handleDefs|hitSize|anchorVisual|liveGeom/,
     'no custom handles / enlarged hit areas / live-geom frame (0.2.23-0.2.25 removed)');
