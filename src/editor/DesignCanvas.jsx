@@ -13,6 +13,7 @@ import {konvaShadowProps,shadowSignature} from './shadow.js';
 import {pickShapeDragTarget,dragShapePosition} from './shapeDrag.js';
 import {TEXT_BODY_DRAGGABLE,canMoveTextByBody,pickTextAtPoint,dragTextPosition} from './textFixed.js';
 import {resolveStagePress} from './selectionTransfer.js';
+import {handlesBoxForBody,bodyForProxyCentre} from './imageDragSync.js';
 
 // Near-white margin bands baked into the photo's own edges (a photo
 // of a printed photo on white paper) are not part of the photo
@@ -61,7 +62,7 @@ function useImage(src) {
   return loaded.src===src?loaded.image:null;
 }
 function VectorShape({item,onPick,onPatch,canDrag,canvasHeight=300,canvasWidth=900,frozen=false}) {const common={id:item.id,x:item.x,y:item.y,width:item.width,height:item.height,fill:item.fill||'#e9b94f',...konvaGradientProps(item),stroke:item.stroke||undefined,strokeWidth:(item.shapeKind==='line'&&item.gradientStops&&!(item.strokeWidth>0))?4:(item.strokeWidth||0),...konvaShadowProps(item),opacity:item.opacity??1,rotation:item.rotation||0,locked:!!item.locked,frozen:!!item.frozen,listening:!frozen,draggable:false,onClick:onPick,onTap:onPick,onTransformEnd:e=>{const n=e.target;onPatch({x:n.x(),y:n.y(),width:Math.max(8,n.width()*n.scaleX()),height:Math.max(8,n.height()*n.scaleY()),rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}};if(item.shapeKind==='ellipse')return <Ellipse {...common} radiusX={item.width/2} radiusY={item.height/2}/>;if(item.shapeKind==='triangle')return <Line {...common} points={shapePoints(item)} closed/>;if(item.shapeKind==='star')return <Line {...common} points={shapePoints(item)} closed/>;if(item.shapeKind==='line')return <Line {...common} points={[0,0,item.width,item.height]} fill="none"/>;if(item.shapeKind==='arrow')return <Arrow {...common} points={[0,0,item.width,item.height]} pointerLength={14} pointerWidth={14}/>;return <Rect {...common} cornerRadius={item.radius||0}/>;}
-function Picture({item,selected,onPick,onPatch,canvasHeight=300,baseCanvasHeight,canvasWidth=900,scale=1,canDrag,frozen=false,onBodyDragStart,onBodyDrag}) {
+function Picture({item,selected,onPick,onPatch,canvasHeight=300,baseCanvasHeight,canvasWidth=900,scale=1,canDrag,frozen=false,onBodyDragStart,onBodyDrag,onBodyDragMove}) {
   const image=useImage(item.src);
   // Display position is clamped into the board frame, so even a design
   // saved by an older version with the image outside the frame shows it
@@ -149,7 +150,15 @@ function Picture({item,selected,onPick,onPatch,canvasHeight=300,baseCanvasHeight
       node.x(v.x+v.width/2);node.y(v.y+v.height/2);node.width(v.width);node.height(v.height);node.offsetX(v.width/2);node.offsetY(v.height/2);
       const f=imageCropFractions({...v,cropOffset:last.cropOffset,cropAspect:origAspect,sourceWidth:item.sourceWidth,sourceHeight:item.sourceHeight,contentTrim:item.contentTrim});
       if(fullRegion){node.cropX(fullRegion.x+f.fx0*fullRegion.width);node.cropY(fullRegion.y+f.fy0*fullRegion.height);node.cropWidth((f.fx1-f.fx0)*fullRegion.width);node.cropHeight((f.fy1-f.fy0)*fullRegion.height);}
-      node.rotation(origRotation);node.getLayer()?.batchDraw();
+      node.rotation(origRotation);
+      // 0.5.9: checkerboard and handles box follow the body in
+      // the same frame — never left behind empty (Hilal's video).
+      const checker=typeof stage?.findOne==='function'?stage.findOne('#'+item.id+'-checker'):null;
+      if(checker){checker.x(v.x+v.width/2);checker.y(v.y+v.height/2);checker.width(v.width);checker.height(v.height);checker.offsetX(v.width/2);checker.offsetY(v.height/2);}
+      const hit=typeof stage?.findOne==='function'?stage.findOne('#'+item.id+'-hit'):null;
+      if(hit){hit.x(v.x+v.width/2);hit.y(v.y+v.height/2);hit.width(v.width);hit.height(v.height);hit.offsetX(v.width/2);hit.offsetY(v.height/2);}
+      if(onBodyDragMove)onBodyDragMove(v,origRotation);
+      node.getLayer()?.batchDraw();
     };
     const end=ev=>{
       window.removeEventListener('touchmove',move);window.removeEventListener('touchend',end);
@@ -176,8 +185,13 @@ function Picture({item,selected,onPick,onPatch,canvasHeight=300,baseCanvasHeight
   // is a transparent PNG, so the logo checkerboard aid drew a
   // checker box behind the ink. Signature renders ink only,
   // in the editor and (already) in export.
+  // 0.5.9, Hilal: «التوقيع نفس الحاله يخرج من مربع المقابض ولا
+  // يمكن تحريكه بضغط داخله وسحبه» — signature ink is sparse on
+  // transparency, so a press inside its box missed the image node.
+  // An invisible hit rect fills the box: press inside and drag
+  // moves it all directions; handles follow via onBodyDragMove.
   const checkerPatternImage=!item.signature&&/^data:image\/png/i.test(item.src||'')?transparencyChecker():null;
-  return <>{checkerPatternImage&&<Rect name="lawhati-transparency-checker" x={pos.x+pos.width/2} y={pos.y+pos.height/2} offsetX={pos.width/2} offsetY={pos.height/2} width={pos.width} height={pos.height} rotation={item.rotation||0} fillPatternImage={checkerPatternImage} listening={false}/>}<KImage id={item.id} image={image} x={pos.x+pos.width/2} y={pos.y+pos.height/2} offsetX={pos.width/2} offsetY={pos.height/2} width={pos.width} height={pos.height} cropX={crop?crop.cropX:undefined} cropY={crop?crop.cropY:undefined} cropWidth={crop?crop.cropWidth:undefined} cropHeight={crop?crop.cropHeight:undefined} opacity={item.opacity??1} stroke={item.stroke||undefined} strokeWidth={item.strokeWidth||0} {...konvaShadowProps(item)} rotation={item.rotation||0} locked={!!item.locked} frozen={!!item.frozen} listening={!frozen} draggable={false} {...handlers}/></>;
+  return <>{item.signature&&<Rect id={item.id+'-hit'} x={pos.x+pos.width/2} y={pos.y+pos.height/2} offsetX={pos.width/2} offsetY={pos.height/2} width={pos.width} height={pos.height} rotation={item.rotation||0} fill="rgba(0,0,0,0)" listening={!frozen} {...handlers}/>}{checkerPatternImage&&<Rect id={item.id+'-checker'} name="lawhati-transparency-checker" x={pos.x+pos.width/2} y={pos.y+pos.height/2} offsetX={pos.width/2} offsetY={pos.height/2} width={pos.width} height={pos.height} rotation={item.rotation||0} fillPatternImage={checkerPatternImage} listening={false}/>}<KImage id={item.id} image={image} x={pos.x+pos.width/2} y={pos.y+pos.height/2} offsetX={pos.width/2} offsetY={pos.height/2} width={pos.width} height={pos.height} cropX={crop?crop.cropX:undefined} cropY={crop?crop.cropY:undefined} cropWidth={crop?crop.cropWidth:undefined} cropHeight={crop?crop.cropHeight:undefined} opacity={item.opacity??1} stroke={item.stroke||undefined} strokeWidth={item.strokeWidth||0} {...konvaShadowProps(item)} rotation={item.rotation||0} locked={!!item.locked} frozen={!!item.frozen} listening={!frozen} draggable={false} {...handlers}/></>;
 }
 export default function DesignCanvas({items,onCommit,selected,setSelected,background='#171411',canvasHeight=300,baseCanvasHeight,canvasWidth,frameGrow,onFrameGrow}) {
  const stageRef=useRef(null),trRef=useRef(null),textTransformRef=useRef(null),wrapRef=useRef(null),panRef=useRef(null),expandRef=useRef(null),[frame,setFrame]=useState({w:900,h:520}),[localGrow,setLocalGrow]=useState(1),[localGrowW,setLocalGrowW]=useState(900),[mode,setMode]=useState('move'),[thawed,setThawed]=useState(()=>new Set());const lastSelectedRef=useRef(null);
@@ -438,6 +452,18 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
  // photo filling the frame keeps the handle inside it.
  const selectedProxy=selectedVisible?proxyBoxForVisible(selectedVisible,scale,effH,selectedItem.rotation||0,effW):null;
  const rotateOffset=selectedProxy?rotateAnchorOffsetForBody(selectedVisible,selectedProxy,scale,effH,selectedItem.rotation||0,effW):50;
+ // 0.5.9: move the Transformer proxy (and redraw the handles
+ // layer) to the live drag body in the same frame.
+ const syncImageHandles=(id,body,rotation=0)=>{
+  const stage=stageRef.current;if(!stage)return;
+  const proxyNode=stage.findOne('#'+id+'-proxy');if(!proxyNode)return;
+  const box=handlesBoxForBody(body,scale,effH,rotation,effW);
+  proxyNode.x(box.centreX);proxyNode.y(box.centreY);
+  proxyNode.width(box.width);proxyNode.height(box.height);
+  proxyNode.offsetX(box.width/2);proxyNode.offsetY(box.height/2);
+  proxyNode.rotation(rotation);
+  trRef.current?.forceUpdate?.();trRef.current?.getLayer()?.batchDraw();
+ };
  const proxyHandlers={
   onTransformStart:()=>{
    if(!selectedGeom||selectedItem.locked)return;
@@ -449,6 +475,23 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
     region={x:node.cropX()-v.fx0*rw,y:node.cropY()-v.fy0*rh,width:rw,height:rh};
    }
    expandRef.current={id:selectedItem.id,startBody:{x:selectedGeom.x,y:selectedGeom.y,width:selectedGeom.width,height:selectedGeom.height},startGeom:virtualFromBody(selectedGeom,selectedGeom.cropOffset,selectedAspect),cropAspect:selectedAspect,cropOffset:selectedGeom.cropOffset,region,pending:null,rotation:selectedItem.rotation||0,proxyInsets:proxyBoxForVisible(v,scale,effH,selectedItem.rotation||0,effW).insets};
+  },
+  onDragMove:e=>{
+   // 0.5.9: dragging the handles box itself (Transformer back
+   // rect) carries the photo with it in the same frame.
+   if(!selectedGeom||selectedItem.locked)return;
+   const body=bodyForProxyCentre(e.target.x(),e.target.y(),selectedGeom.width,selectedGeom.height,effW,effH);
+   const node=stageRef.current?.findOne('#'+selectedItem.id);
+   if(node){node.x(body.x+body.width/2);node.y(body.y+body.height/2);node.getLayer()?.batchDraw();}
+   const checker=stageRef.current?.findOne('#'+selectedItem.id+'-checker');
+   if(checker){checker.x(body.x+body.width/2);checker.y(body.y+body.height/2);}
+   syncImageHandles(selectedItem.id,body,selectedItem.rotation||0);
+   expandRef.current={...(expandRef.current||{}),dragBody:body};
+  },
+  onDragEnd:()=>{
+   const body=expandRef.current?.dragBody;
+   if(expandRef.current)expandRef.current.dragBody=undefined;
+   if(body)patch(selectedItem.id,{x:body.x,y:body.y});
   },
   onTransformEnd:e=>{
    const ctx=expandRef.current;expandRef.current=null;
@@ -527,7 +570,7 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
      (Hilal: «الصوره تتحرك والاطار يختفي»). */}
  <Layer><Rect width={effW} height={effH} fill={background} listening={false}/></Layer>
  <Layer clipX={FRAME_INSET} clipY={FRAME_INSET} clipWidth={effW-2*FRAME_INSET} clipHeight={effH-2*FRAME_INSET}>
- {orderFrameFillBehind(items,effH).filter(it=>!it.hidden).map(it=>it.type==='image'?<Picture key={it.id+'|'+shadowSignature(it)} item={it} selected={selected===it.id} canvasHeight={effH} baseCanvasHeight={baseH} canvasWidth={effW} scale={scale} canDrag={!panMode} frozen={frozenActive(it,thawed)} onBodyDragStart={frameDragStart} onBodyDrag={frameDragMove} onPick={()=>setSelected(it.id)} onPatch={(p,opts)=>patch(it.id,p,opts)}/>:it.type==='shape'?<VectorShape key={it.id+'|'+gradientSignature(it)+'|'+shadowSignature(it)} item={it} canvasHeight={effH} canvasWidth={effW} canDrag={!panMode} frozen={frozenActive(it,thawed)} onPick={()=>setSelected(it.id)} onPatch={p=>patch(it.id,p)}/>:<Text key={it.id+'|'+shadowSignature(it)} id={it.id} x={it.x} y={it.y} width={it.width} scaleX={1} scaleY={1} text={it.text} fontSize={it.fontSize} fontFamily={it.fontFamily||'Tahoma'} fontStyle={it.bold?'bold':'normal'} lineHeight={it.lineHeight||1.2} letterSpacing={effectiveLetterSpacing(it)} fill={it.fill} opacity={it.opacity??1} stroke={it.stroke||undefined} strokeWidth={it.strokeWidth||0} {...konvaShadowProps(it)} rotation={it.rotation||0} locked={!!it.locked} align={it.align||'center'} draggable={TEXT_BODY_DRAGGABLE} onClick={()=>setSelected(it.id)} onTap={()=>setSelected(it.id)} onTransformStart={e=>{const n=e.target;textTransformRef.current=startTextTransform(it,{x:it.x*scale,y:it.y*scale,width:(it.width||340)*scale,height:Math.max(1,n.height())*scale,rotation:(it.rotation||0)*Math.PI/180},scale,{x:n.scaleX(),y:n.scaleY()});}} onTransform={()=>{const st=textTransformRef.current;if(st&&st.id===it.id)st.anchor=st.anchor||trRef.current?.getActiveAnchor?.();}} onTransformEnd={e=>{const n=e.target;const st=textTransformRef.current&&textTransformRef.current.id===it.id?textTransformRef.current:startTextTransform(it,null,scale);const anchor=st.anchor||trRef.current?.getActiveAnchor?.();textTransformRef.current=null;const p=commitTextTransform(st,anchor,n.scaleX(),n.scaleY(),{x:n.x(),y:n.y(),rotation:n.rotation()});n.scaleX(1);n.scaleY(1);patch(it.id,p);}}/>)}
+ {orderFrameFillBehind(items,effH).filter(it=>!it.hidden).map(it=>it.type==='image'?<Picture key={it.id+'|'+shadowSignature(it)} item={it} selected={selected===it.id} canvasHeight={effH} baseCanvasHeight={baseH} canvasWidth={effW} scale={scale} canDrag={!panMode} frozen={frozenActive(it,thawed)} onBodyDragStart={frameDragStart} onBodyDrag={frameDragMove} onBodyDragMove={(body,rotation)=>syncImageHandles(it.id,body,rotation)} onPick={()=>setSelected(it.id)} onPatch={(p,opts)=>patch(it.id,p,opts)}/>:it.type==='shape'?<VectorShape key={it.id+'|'+gradientSignature(it)+'|'+shadowSignature(it)} item={it} canvasHeight={effH} canvasWidth={effW} canDrag={!panMode} frozen={frozenActive(it,thawed)} onPick={()=>setSelected(it.id)} onPatch={p=>patch(it.id,p)}/>:<Text key={it.id+'|'+shadowSignature(it)} id={it.id} x={it.x} y={it.y} width={it.width} scaleX={1} scaleY={1} text={it.text} fontSize={it.fontSize} fontFamily={it.fontFamily||'Tahoma'} fontStyle={it.bold?'bold':'normal'} lineHeight={it.lineHeight||1.2} letterSpacing={effectiveLetterSpacing(it)} fill={it.fill} opacity={it.opacity??1} stroke={it.stroke||undefined} strokeWidth={it.strokeWidth||0} {...konvaShadowProps(it)} rotation={it.rotation||0} locked={!!it.locked} align={it.align||'center'} draggable={TEXT_BODY_DRAGGABLE} onClick={()=>setSelected(it.id)} onTap={()=>setSelected(it.id)} onTransformStart={e=>{const n=e.target;textTransformRef.current=startTextTransform(it,{x:it.x*scale,y:it.y*scale,width:(it.width||340)*scale,height:Math.max(1,n.height())*scale,rotation:(it.rotation||0)*Math.PI/180},scale,{x:n.scaleX(),y:n.scaleY()});}} onTransform={()=>{const st=textTransformRef.current;if(st&&st.id===it.id)st.anchor=st.anchor||trRef.current?.getActiveAnchor?.();}} onTransformEnd={e=>{const n=e.target;const st=textTransformRef.current&&textTransformRef.current.id===it.id?textTransformRef.current:startTextTransform(it,null,scale);const anchor=st.anchor||trRef.current?.getActiveAnchor?.();textTransformRef.current=null;const p=commitTextTransform(st,anchor,n.scaleX(),n.scaleY(),{x:n.x(),y:n.y(),rotation:n.rotation()});n.scaleX(1);n.scaleY(1);patch(it.id,p);}}/>)}
  </Layer>
  <Layer><Rect id="lawhati-editor-frame" x={FRAME_INSET} y={FRAME_INSET} width={effW-2*FRAME_INSET} height={effH-2*FRAME_INSET} stroke="#e9b94f" strokeWidth={5} cornerRadius={15} listening={false}/></Layer>
  <Layer>
