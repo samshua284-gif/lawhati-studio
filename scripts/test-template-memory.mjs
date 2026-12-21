@@ -159,7 +159,7 @@ console.log(`\n${pass} PASS`);
 // 0.4.2 (Hilal: only product label restored last filled company
 // data): fresh paper templates carry filled company data + logo,
 // while the design itself is fresh. Full audit in test-company-data.
-assert.ok(!app.includes('buildPaperTemplateItems(t,{})'), 'fresh-open builds with company data');
+assert.ok(app.includes('buildPaperTemplateItems(t,{})'), '0.4.3 fresh-open placeholders, no last filled company data');
 assert.ok(app.includes('applyCompanyDataToPaperItems'), 'normal restore applies company data');
 assert.ok(app.includes('in-flight stale save must not revive'), 'stale save cannot revive fresh template');
 console.log('PASS fresh-open truly fresh');

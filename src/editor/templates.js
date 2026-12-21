@@ -127,7 +127,9 @@ export function buildPaperTemplateItems(t, company = {}) {
   const identity = {name:field(company.name,tr("اسم الشركة")),address:field(company.address,tr("العنوان")),phone:field(company.phone,'+968 0000 0000'),email:field(company.email,tr("البريد الإلكتروني")),website:field(company.website,tr("الموقع الإلكتروني"))};
   if (company.logo && ['business-card','invoice','letterhead','label','menu'].includes(t.id)) {
     const box = t.id==='business-card'?{x:735,y:65,width:100,height:100}:t.id==='invoice'?{x:720,y:55,width:110,height:110}:t.id==='letterhead'?{x:720,y:65,width:105,height:105}:t.id==='menu'?{x:760,y:60,width:90,height:90}:{x:385,y:65,width:130,height:100};
-    next.push({id:'company-logo',type:'image',src:company.logo,...box,sourceWidth:company.logoWidth||1,sourceHeight:company.logoHeight||1});
+    const logoItem={id:'company-logo',type:'image',src:company.logo,...box,sourceWidth:company.logoWidth||1,sourceHeight:company.logoHeight||1};
+    const firstText=next.findIndex(x=>x.type==='text');
+    if(firstText>=0)next.splice(firstText,0,logoItem);else next.push(logoItem);
   }
   // 0.2.95: with a logo at the top corner the brand/contact text
   // boxes stop before it, and long company values shrink to fit
@@ -203,6 +205,39 @@ export function applyCompanyDataToPaperItems(t, items, company = {}) {
   });
   const refLogo=refById.get('company-logo');
   if (refLogo && !next.some(x=>x.id==='company-logo')) { next.push({...refLogo}); changed=true; }
+  // 0.4.3 (Hilal: company name/address/phone appear over the
+  // picture in some templates): a design saved before the logo
+  // existed keeps full-width company text boxes, so the restored
+  // logo landed on the company line. Repair geometry: company
+  // texts that overlap the logo take the reference box (stopping
+  // before the logo), a logo overlapping company texts returns to
+  // its reference box, and the logo sits behind the texts.
+  if (refLogo) {
+    const rectOf=x=>({x:x.x||0,y:x.y||0,w:x.width||0,h:x.type==='text'?(x.fontSize||20)*(x.lineHeight||1.2)*Math.max(1,String(x.text||'').split('\n').length):(x.height||0)});
+    const overlaps=(a,b)=>a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;
+    let logo=next.find(x=>x.id==='company-logo');
+    const GEOMETRY_IDS=[...COMPANY_TEXT_IDS,'pc-role','inv-title','mn-title','mn-sub'];
+    const companyTexts=next.filter(x=>x.type==='text'&&GEOMETRY_IDS.includes(x.id));
+    if (logo && companyTexts.some(x=>overlaps(rectOf(logo),rectOf(x))) &&
+        (logo.x!==refLogo.x||logo.y!==refLogo.y||logo.width!==refLogo.width||logo.height!==refLogo.height)) {
+      // Only move the logo itself if it is not already in its
+      // reference place; otherwise shrink the text boxes below.
+      const atRef=logo.x===refLogo.x&&logo.y===refLogo.y&&logo.width===refLogo.width&&logo.height===refLogo.height;
+      if (!atRef) { logo={...logo,x:refLogo.x,y:refLogo.y,width:refLogo.width,height:refLogo.height};
+        next[next.findIndex(x=>x.id==='company-logo')]=logo; changed=true; }
+    }
+    for (let i=0;i<next.length;i++) {
+      const item=next[i];
+      if (item.type!=='text'||!GEOMETRY_IDS.includes(item.id)) continue;
+      const ref=refById.get(item.id);
+      if (ref && overlaps(rectOf(logo),rectOf(item)) && (item.x!==ref.x||item.width!==ref.width)) {
+        next[i]={...item,x:ref.x,width:ref.width}; changed=true;
+      }
+    }
+    const li=next.findIndex(x=>x.id==='company-logo');
+    const ft=next.findIndex(x=>x.type==='text');
+    if (li>ft && ft>=0) { const [logoItem]=next.splice(li,1); next.splice(ft,0,logoItem); changed=true; }
+  }
   return changed?next:items;
 }
 // Board height (logical units, width 900) a paper template is applied on.

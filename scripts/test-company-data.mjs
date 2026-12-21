@@ -44,15 +44,16 @@ ok(applyCompanyDataToPaperItems(card, plain, {})===plain, 'no company data leave
 
 const app = fs.readFileSync(new URL('../src/App.jsx', import.meta.url),'utf8');
 ok(app.includes('applyCompanyDataToPaperItems(t,copy(snap.items),company)'), 'normal tap restore wired');
-ok((app.match(/buildPaperTemplateItems\(t,company\)/g)||[]).length>=2, 'fresh + normal paper build with company');
-ok(!app.includes('buildPaperTemplateItems(t,{})'), 'no placeholder fresh-open remains');
+ok(app.includes('buildPaperTemplateItems(t,{})'), '0.4.3 fresh open placeholders, no last filled company data');
+ok(app.includes('applyCompanyDataToPaperItems(t,copy(itemsRef.current),company)'), 'icon tap after unfilled fresh returns company data');
 console.log(`\n${pass} PASS`);
 console.log('PASS company data all paper templates');
 
 // Clarification 13:06: fresh open not filled -> icon tap returns
 // last filled company data, every paper template.
 for (const t of PAPER_TEMPLATES) {
-  const freshUnfilled = buildPaperTemplateItems(t, company); // fresh design, company filled
+  const freshUnfilled = buildPaperTemplateItems(t, {}); // 0.4.3 fresh: placeholders, no company data
+  ok(!freshUnfilled.some(x=>x.id==='company-logo') && !fields.some(f=>freshUnfilled.filter(x=>x.type==='text').map(x=>x.text).join(' ').includes(f)), `${t.id} fresh open has no last filled company data/logo`);
   const baseline = freshBaselineFor(t.id, freshUnfilled);
   ok(isUneditedFresh(baseline, t.id, freshUnfilled), `${t.id} fresh unfilled recognised`);
   const lastWritten = buildPaperTemplateItems(t, {}); // old snapshot placeholders

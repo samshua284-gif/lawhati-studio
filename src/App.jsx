@@ -32,7 +32,7 @@ import {installFocusGuard,markExplicitFocus} from './editor/focusGuard.js';
 import {layerSelect,layerLabelKey} from './editor/layerSelect.js';
 import {PRINT_FIELDS,printFieldById,graduatedWidthRange,stepPrintWidth,clampPrintWidth,switchPrintField,normalizePrintFieldSettings,syncCurrentFieldSettings,resetFieldDefaults} from './editor/printFields.js';
 import {BACKGROUND_SWATCHES,normalizeBackground,applyBackgroundToItems} from './editor/boardBackground.js';
-import {DESIGN_COLOR_DEFAULTS,resetDesignColorValues,EXPORT_QUALITY_DEFAULT,ENHANCE_DEFAULTS,elementEffectDefaults,textStyleDefaults,shapeStyleDefaults,resetLayers,resetCompany,resetLocation} from './editor/sectionResets.js';
+import {DESIGN_COLOR_DEFAULTS,resetDesignColorValues,EXPORT_QUALITY_DEFAULT,resetExportQuality,ENHANCE_DEFAULTS,elementEffectDefaults,textStyleDefaults,shapeStyleDefaults,resetLayers,resetCompany,resetLocation} from './editor/sectionResets.js';
 import {storeEnhancedAsset,getEnhancedAsset,persistDesignHonest,loadInitialDesign,clearSavedDesign,DESIGN_SAVE_WARNING,persistTemplateSnapshot,loadTemplateSnapshot,clearTemplateSnapshot} from './editor/designStorage.js';
 import {makeTemplateSnapshot,isTemplateSnapshot,inferTemplateIdFromItems,freshBaselineFor,isUneditedFresh} from './editor/templateMemory.js';
 import {saveBlobToDownloads} from './editor/downloadSave.js';
@@ -267,8 +267,9 @@ export default function App(){
      // 0.4.1: reopening after an unedited fresh open keeps the
      // baseline guard, so a normal icon tap returns last written.
      const tpl=[...PAPER_TEMPLATES,...TEMPLATE_VARIANTS].find(x=>x.id===tid);
-     if(tpl){loaded=clampImages(applyCompanyDataToPaperItems(tpl,loaded,company));setItems(loaded);itemsRef.current=loaded;const freshItems=PAPER_TEMPLATES.some(x=>x.id===tid)?buildPaperTemplateItems(tpl,company):buildActivityTemplateItems(tpl);
-      if(JSON.stringify(freshItems)===JSON.stringify(loaded))freshBaselineRef.current=freshBaselineFor(tid,loaded);}
+     if(tpl){const freshItems=PAPER_TEMPLATES.some(x=>x.id===tid)?buildPaperTemplateItems(tpl,{}):buildActivityTemplateItems(tpl);
+      if(JSON.stringify(freshItems)===JSON.stringify(loaded))freshBaselineRef.current=freshBaselineFor(tid,loaded);
+      else{loaded=clampImages(applyCompanyDataToPaperItems(tpl,loaded,company));setItems(loaded);itemsRef.current=loaded;}}
      if(!activeTemplateRef.current)setActiveTemplateId(tid);
      try{
       const snap=await loadTemplateSnapshot(tid);
@@ -283,7 +284,7 @@ export default function App(){
        setSelected(snap.selected||snap.items[0]?.id||null);
        await persistTemplateSnapshot({...snap,resetGuardIds:[]}).catch(()=>{});
        setNotice(tr("رجع آخر تعديل مكتوب لهذا القالب كما تركته."),3000);
-      }else if(!snap&&loaded.length){
+      }else if(!snap&&loaded.length&&!isUneditedFresh(freshBaselineRef.current,tid,loaded)){
        await saveTemplateMemoryNow(tid,{items:loaded,print,background:bg,primaryColor:gold,colorBaseline,selected:loaded[0]?.id||null,projectName},new Set());
       }
      }catch{}
@@ -337,6 +338,11 @@ export default function App(){
    if(isUneditedFresh(freshBaselineRef.current,t.id,itemsRef.current)){
     const snap=await loadTemplateSnapshot(t.id).catch(()=>null);
     if(isTemplateSnapshot(snap,t.id)){freshBaselineRef.current=null;restoreTemplateSnapshot(t,snap);return;}
+    // 0.4.3: no snapshot yet — icon tap after unfilled fresh
+    // returns the last filled company data into the fresh design.
+    freshBaselineRef.current=null;
+    commit(applyCompanyDataToPaperItems(t,copy(itemsRef.current),company));
+    setTool('text');setNotice(tr("رجعت آخر بيانات شركة معبّأة إلى قالب ")+t.name+tr("."),3000);return;
    }
    setTool('text');setNotice(tr("أنت في قالب ")+t.name+tr(" وآخر تعديل مكتوب فيه محفوظ."),3000);return;
   }
@@ -371,7 +377,7 @@ export default function App(){
   // until Hilal actually edits the fresh design.
   const isPaper=PAPER_TEMPLATES.some(x=>x.id===t.id);
   let next,printNext=print;
-  if(isPaper){next=buildPaperTemplateItems(t,company);setDpiManual(false);printNext=normalizePrintFieldSettings({...print,kind:'paper',material:'Paper',width:t.w,height:t.h,printSizeW:t.w,printSizeH:t.h,finish:'Matte',dpi:300,dpiManual:false,frameGrow:1,frameWidth:900,orientationStates:undefined});setPrint(printNext);}
+  if(isPaper){next=buildPaperTemplateItems(t,{});setDpiManual(false);printNext=normalizePrintFieldSettings({...print,kind:'paper',material:'Paper',width:t.w,height:t.h,printSizeW:t.w,printSizeH:t.h,finish:'Matte',dpi:300,dpiManual:false,frameGrow:1,frameWidth:900,orientationStates:undefined});setPrint(printNext);}
   else next=buildActivityTemplateItems(t);
   commit(next);itemsRef.current=next;
   setBg(t.bg);setGold(t.gold);setColorBaseline({background:t.bg,primary:t.gold});
@@ -751,7 +757,7 @@ setNotice(r.action==='already'?tr("هذا النص بكلمات القالب ا�
  return <div className="app-shell"><header className="topbar"><div className="brand"><div className="brand-mark">{tr("ل")}</div><div><b>{tr("لوحتي")}</b><small>{tr("استوديو التصميم والطباعة")}</small></div></div><div className="top-actions"><span className={online?"connection online":"connection offline"}>{online?tr("متصل بالإنترنت"):tr("وضع عدم الاتصال")}</span><span className="save-state"><Check size={14}/> {tr("حفظ تلقائي على الجهاز")}</span><button type="button" className="lang-btn" aria-label={tr("اللغة")} onClick={()=>{setLang(getLang()==='en'?'ar':'en');if(designReadyRef.current)saveDesignNow(itemsRef.current);setTimeout(()=>location.reload(),350);}}>{getLang()==='en'?'العربية':'English'}</button><button className="primary" onClick={openPrintModal}><Printer size={17}/> {tr("تجهيز للطباعة")}</button></div></header>
  <main className="workspace"><aside className="rail">{tools.map(([id,I,label])=><button key={id} className={tool===id?'selected':''} onClick={()=>setTool(id)}><I/><span>{label}</span></button>)}<button className={tool==='location'?'selected':''} onClick={()=>setTool('location')}><MapPin/><span>{tr("الموقع")}</span></button></aside>
  <section className="editor-area"><div className="editor-heading"><div><span className="eyebrow">{tr("محرر التصميم")}</span><h1>{tr("صمّم لافتتك بحرية")}</h1><div className="muted tiny">{tr("المشروع:")} {projectName||'lawhati-project'} - {orientationLabel(boardOrientation(print))}</div></div><div className="history"><span className="muted tiny">{tr("حدد العنصر ثم اضغط «حذف العنصر» · Ctrl+D تكرار · الأسهم تحريك")}</span><button onClick={undo} disabled={!history.length}><Undo2/></button><button onClick={redo} disabled={!future.length}><Redo2/></button>{active&&<button type="button" className="delete-element-btn" onClick={deleteActive}><Trash2 size={15}/> {tr("حذف العنصر")}</button>}<button onClick={openSaveProject}><Save/> {tr("حفظ المشروع")}</button><button onClick={()=>projectFile.current?.click()}><Copy/> {tr("فتح مشروع")}</button><button type="button" className="delete-project-btn" data-lawhati-delete-project onClick={()=>setDeleteProjectOpen(true)}><Trash2 size={15}/> {tr("حذف المشروع")}</button><input ref={projectFile} hidden type="file" accept="application/json,.json" onChange={e=>{importProject(e.target.files?.[0]);e.target.value=''}}/><button onClick={exportPng}><Download/> PNG</button><button onClick={exportSvg}><Download/> SVG</button><button onClick={exportPdf}><Printer/> {tr("PDF للطباعة")}</button></div></div>
- <div className="quality-bar"><label>{tr("جودة تصدير المعاينة")}</label><select value={quality} onChange={e=>setQuality(e.target.value)}><option value="quick">{tr("سريعة · 1×")}</option><option value="standard">{tr("عادية · 2×")}</option><option value="high">{tr("عالية · 3×")}</option></select><small>{tr("كلما زادت الجودة زاد حجم الملف واستهلاك الذاكرة.")}</small><button type="button" className="text-btn" onClick={()=>{setQuality(EXPORT_QUALITY_DEFAULT);setNotice(tr("أعيد ضبط جودة تصدير المعاينة وحدها إلى العادية."));}}>{tr("إعادة الضبط الافتراضي للجودة")}</button></div><div className="canvas-stage"><DesignCanvas items={items} onCommit={commit} selected={selected} setSelected={setSelected} background={bg} canvasHeight={canvasHeight} baseCanvasHeight={baseCanvasHeight} canvasWidth={canvasWidth} frameGrow={frameGrow} onFrameGrow={onFrameGrow}/><div className="canvas-caption"><span>{tr("حدد العنصر واسحبه، واستخدم مقابض التحويل لتغيير الحجم والتدوير")}</span><span>{Math.round(effectiveWidthCm*10)/10} × {Math.round(effectiveHeightCm*10)/10} {tr("سم")}</span></div></div>
+ <div className="quality-bar"><label>{tr("جودة تصدير المعاينة")}</label><select value={quality} onChange={e=>setQuality(e.target.value)}><option value="quick">{tr("سريعة · 1×")}</option><option value="standard">{tr("عادية · 2×")}</option><option value="high">{tr("عالية · 3×")}</option></select><small>{tr("كلما زادت الجودة زاد حجم الملف واستهلاك الذاكرة.")}</small><button type="button" className="text-btn" onClick={()=>{const r=resetExportQuality(quality);setQuality(r.quality);safeSet('lawhati-quality',r.quality);setNotice(r.changed?tr("أعيد ضبط جودة تصدير المعاينة وحدها إلى العادية 2×."):tr("جودة تصدير المعاينة على الافتراضي أصلًا: العادية 2×."),4000);}}>{tr("إعادة الضبط الافتراضي للجودة")}</button></div><div className="canvas-stage"><DesignCanvas items={items} onCommit={commit} selected={selected} setSelected={setSelected} background={bg} canvasHeight={canvasHeight} baseCanvasHeight={baseCanvasHeight} canvasWidth={canvasWidth} frameGrow={frameGrow} onFrameGrow={onFrameGrow}/><div className="canvas-caption"><span>{tr("حدد العنصر واسحبه، واستخدم مقابض التحويل لتغيير الحجم والتدوير")}</span><span>{Math.round(effectiveWidthCm*10)/10} × {Math.round(effectiveHeightCm*10)/10} {tr("سم")}</span></div></div>
  <div className="quick-bar"><button onClick={openSaveProject}><Save/> {tr("حفظ المشروع")}</button><button onClick={()=>projectFile.current?.click()}><Copy/> {tr("فتح مشروع محفوظ")}</button><button type="button" className="delete-project-btn" data-lawhati-delete-project onClick={()=>setDeleteProjectOpen(true)}><Trash2 size={15}/> {tr("حذف المشروع")}</button><button onClick={addText}><Type/> {tr("إضافة نص")}</button><button onClick={()=>file.current?.click()}><ImagePlus/> {tr("رفع صورة أو شعار")}</button><button onClick={openPrintModal}><Ruler/> {tr("إعداد الطباعة")}</button><input ref={file} hidden type="file" accept="image/*" onChange={e=>{addImage(e.target.files?.[0]);e.target.value=''}}/></div></section>
  <aside className="properties"><div className="panel-title"><div><span className="eyebrow">{tr("لوحة التحكم")}</span><h2>{tr("خصائص التصميم")}</h2></div><Sparkles className="spark"/></div>
  <section className="property-section"><h3>{tr("حالة الاتصال")}</h3><p className="muted tiny">{online?tr("أنت متصل: يمكن استخدام الخدمات السحابية عند تفعيلها."):tr("أنت غير متصل: التحرير والحفظ المحلي والتصدير متاحة؛ الخدمات السحابية غير متاحة.")}</p><h3>{tr("مجالات الطباعة")}</h3><div className="category-grid">{CATS.map(c=><button key={c.id} className={print.kind===c.id?'category active':'category'} onClick={()=>choose(c)}><c.icon size={17}/>{c.label}</button>)}</div><p className="muted tiny">{tr("لكل مجال إعداداته المناسبة المحفوظة: تبديل المجال يطبّق خامة ذلك المجال وتشطيبه ودقته وهوامش قصه، ولا يغيّر مقاس تصميمك أو نصوصك فجأة.")}</p>{graduatedWidthControl}</section>

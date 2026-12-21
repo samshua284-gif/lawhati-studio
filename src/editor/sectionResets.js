@@ -20,6 +20,14 @@ export function resetDesignColorValues(baseline) {
   return { ...DESIGN_COLOR_DEFAULTS };
 }
 export const EXPORT_QUALITY_DEFAULT = 'standard';
+// 0.4.3 (Hilal: «الضبط الافتراضي للجوده لايعمل»): pressing reset
+// while already at the default looked dead. The reset now reports
+// whether it changed anything so the notice can say plainly that
+// quality is already standard 2x, and the caller persists it at
+// once instead of relying on the state effect alone.
+export function resetExportQuality(current) {
+  return { quality: EXPORT_QUALITY_DEFAULT, changed: current !== EXPORT_QUALITY_DEFAULT };
+}
 export const ENHANCE_DEFAULTS = { factor: '2', look: 'natural' };
 export const COMPANY_DEFAULTS = { name: '', address: '', phone: '', email: '', website: '', logo: '', logoWidth: 0, logoHeight: 0, locationUrl: '', latitude: '', longitude: '' };
 
