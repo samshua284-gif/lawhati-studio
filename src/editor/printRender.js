@@ -54,7 +54,14 @@ export function designContentBounds(items, canvasWidth, canvasHeight, options = 
     }
     if (it.type === 'text') {
       ox = bx; oy = by;
-      const measured = Number(it.measuredTextWidth);
+      // 0.6.6, Hilal's fabric PDF at width 125: title right edge
+      // still cropped after 0.6.5. Konva getTextWidth understates
+      // bold Arabic with shadda/diacritics, so the measured width
+      // is deliberately OVERestimated (never underestimated):
+      // +18% plus half a font size, before glyph padding below.
+      const rawMeasured = Number(it.measuredTextWidth);
+      const measured = rawMeasured > 0
+        ? rawMeasured * 1.18 + (Number(it.fontSize) || 24) * 0.5 : 0;
       if (measured > 0 && measured !== w) {
         // 0.6.5: measured glyphs wider than the box (wide Arabic
         // title) must EXPAND the bounds around the alignment
@@ -73,9 +80,9 @@ export function designContentBounds(items, canvasWidth, canvasHeight, options = 
     // diacritics/bold strokes render past the measured advance),
     // so bounds never sit tight on the glyphs themselves.
     const glyphPadX = it.type === 'text' && Number(it.measuredTextWidth) > 0
-      ? Math.max(10, (Number(it.fontSize) || 24) * 0.3) : 0;
+      ? Math.max(28, (Number(it.fontSize) || 24) * 0.7) : 0;
     const glyphPadY = it.type === 'text' && Number(it.measuredTextWidth) > 0
-      ? Math.max(8, (Number(it.fontSize) || 24) * 0.22) : 0;
+      ? Math.max(16, (Number(it.fontSize) || 24) * 0.4) : 0;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const [px, py] of [[bx, by], [bx + bw, by], [bx, by + bh], [bx + bw, by + bh]]) {
       const dx = px - ox, dy = py - oy;
@@ -156,17 +163,26 @@ export function designContentBounds(items, canvasWidth, canvasHeight, options = 
       const b = boxOf(it);
       if (b) { u.y0 = Math.min(u.y0, b.y0); u.y1 = Math.max(u.y1, b.y1); }
     }
-    const padX = Math.max(20, (u.x1 - u.x0) * 0.04);
-    const padY = Math.max(16, (u.y1 - u.y0) * 0.03);
+    const padX = Math.max(36, (u.x1 - u.x0) * 0.08);
+    const padY = Math.max(24, (u.y1 - u.y0) * 0.05);
     u.x0 -= padX; u.x1 += padX; u.y0 -= padY; u.y1 += padY;
   }
   let minX = u ? u.x0 : Infinity, minY = u ? u.y0 : Infinity;
   let maxX = u ? u.x1 : -Infinity, maxY = u ? u.y1 : -Infinity;
   if (!Number.isFinite(minX)) return null;
-  minX = Math.max(0, minX); minY = Math.max(0, minY);
-  maxX = Math.min(cw, maxX); maxY = Math.min(ch, maxY);
+  // 0.6.6: field-template bounds are NOT clamped to the canvas.
+  // Clamping an over-wide title asymmetrically shifted the
+  // fitted design right and cropped its right edge (width 125).
+  // Unclamped bounds + the 92% placement cap below keep a
+  // generous margin on both sides; the board background still
+  // paints the full page in the strip renderer.
+  if (!hasFieldTemplate) {
+    minX = Math.max(0, minX); minY = Math.max(0, minY);
+    maxX = Math.min(cw, maxX); maxY = Math.min(ch, maxY);
+  }
   if (!(maxX > minX) || !(maxY > minY)) return null;
-  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY,
+    ...(hasFieldTemplate ? { safeMargin: 0.92 } : {}) };
 }
 
 export function planDesignPlacement({ canvasWidth, canvasHeight, plan, bounds } = {}) {
@@ -182,7 +198,14 @@ export function planDesignPlacement({ canvasWidth, canvasHeight, plan, bounds } 
   // the destination is the trim exactly: no band, no clipping.
   const b = bounds && bounds.width > 0 && bounds.height > 0
     ? bounds : { x: 0, y: 0, width: cw, height: ch };
-  const scale = Math.min(trimWidthPx / b.width, trimHeightPx / b.height);
+  // 0.6.6 decisive safe margin: field-template content is capped
+  // at 92% of the trim on both axes (>=4% margin each side),
+  // centred horizontally and vertically, all orientations/sizes.
+  // Non-field designs keep the exact-fit behaviour.
+  const cap = Number(b.safeMargin) > 0 && Number(b.safeMargin) < 1
+    ? Number(b.safeMargin) : 1;
+  const scale = Math.min(cap * trimWidthPx / b.width,
+    cap * trimHeightPx / b.height);
   const destWidth = cw * scale;
   const destHeight = ch * scale;
   return {

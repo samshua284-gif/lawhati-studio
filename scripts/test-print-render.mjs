@@ -144,9 +144,10 @@ console.log(`print render ok: Hilal 100x33.33+3mm ${plan.pixelWidth}x${plan.pixe
     { id: 'sig', type: 'image', signature: true, x: 120, y: 1850, width: 380, height: 140 },
   ];
   const b3 = designContentBounds(items3, 2250, 4050);
-  // Left = signature 120; right = ellipse centre 950+260+shadow 14;
-  // top = photo 100; bottom = signature 1990 (ellipse 1970+14).
-  assert.deepEqual([b3.x, b3.y, b3.width, b3.height], [120, 100, 1267, 1890],
+  // Left = signature 120; right = text centre 1150 + overestimated
+  // glyphs (420*1.18+45)/2 + pad 63 = 1483.3 (0.6.6, never
+  // underestimate Arabic); top = photo 100; bottom = sig 1990.
+  assert.deepEqual([b3.x, b3.y, Math.round(b3.width*10)/10, b3.height], [120, 100, 1363.3, 1890],
     `auto-fit bounds exclude empty frame: ${JSON.stringify(b3)}`);
   const pl3 = planDesignPlacement({ canvasWidth: 2250, canvasHeight: 4050, plan: plan3, bounds: b3 });
   const trimL = pl3.bleedPxX, trimR = pl3.bleedPxX + pl3.trimWidthPx;
@@ -213,7 +214,7 @@ console.log(`print render ok: Hilal 100x33.33+3mm ${plan.pixelWidth}x${plan.pixe
   // Landscape grown canvas 2250x1250, frame rect 1600x1150 cream.
   const frameL = { id: 'frame', type: 'shape', shapeKind: 'rectangle', x: 80, y: 40, width: 1600, height: 1150, fill: '#f7f1e3' };
   const bL = designContentBounds(mk(frameL, content), 2250, 1250, { background: '#f7f1e3' });
-  assert.deepEqual([bL.x, bL.y, bL.width, bL.height], [520, 150, 828, 940],
+  assert.deepEqual([bL.x, bL.y, Math.round(bL.width*10)/10, bL.height], [520, 150, 890.4, 940], // 0.6.6 glyph overestimate
     `landscape bounds exclude background frame: ${JSON.stringify(bL)}`);
   const planL = planPrintPdf({ widthCm: 22.5, heightCm: 12.5, bleedMm: 3 });
   const plL = planDesignPlacement({ canvasWidth: 2250, canvasHeight: 1250, plan: planL, bounds: bL });
@@ -259,13 +260,13 @@ console.log(`print render ok: Hilal 100x33.33+3mm ${plan.pixelWidth}x${plan.pixe
   assert.equal(plan5.pixelWidth, 4472); assert.equal(plan5.pixelHeight, 4472);
   assert.equal(plan5.effectiveDpi, 113);
   const b5 = designContentBounds(items5, 900, 900, { background: '#111827' });
-  assert.equal(b5.y, 0, 'bounds include top band Y range');
-  assert.ok(b5.height < 720, `bounds exclude empty workspace/dot below (${b5.height})`);
+  assert.ok(b5.y <= 0, 'bounds include top band Y range + padding');
+  assert.ok(b5.height < 760, `bounds exclude empty workspace/dot below (${b5.height})`);
   const pl5 = planDesignPlacement({ canvasWidth: 900, canvasHeight: 900, plan: plan5, bounds: b5 });
   // Title glyphs (x 20..880 in editor units) inside page with margin.
   const tL = editorPointToPdf(pl5, 20, 270), tR = editorPointToPdf(pl5, 880, 270);
-  assert.ok(tL.x > 4472 * 0.015, `title left margin ${Math.round(tL.x)}px, not cropped`);
-  assert.ok(4472 - tR.x > 4472 * 0.015, `title right margin ${Math.round(4472 - tR.x)}px, not cropped`);
+  assert.ok(tL.x >= 4472 * 0.04, `title left margin ${Math.round(tL.x)}px >= 4%, not cropped`);
+  assert.ok(4472 - tR.x >= 4472 * 0.04, `title right margin ${Math.round(4472 - tR.x)}px >= 4%, not cropped`);
   assert.ok(Math.abs(tL.x - (4472 - tR.x)) < 1, 'title centred horizontally');
   // Union (band+content) centred vertically: no top-half design.
   const a5 = editorPointToPdf(pl5, b5.x, b5.y);
@@ -276,7 +277,22 @@ console.log(`print render ok: Hilal 100x33.33+3mm ${plan.pixelWidth}x${plan.pixe
   // Band paints across the full page width: strip slice covers
   // the whole page width and starts at the band (srcY 0).
   const slice5 = stripDesignSlice(pl5, { y: 0, height: 4472 });
-  assert.equal(slice5.destX, 0); assert.equal(slice5.destWidth, 4472);
+  // 0.6.6: fitted content capped at 92% of trim; board background
+  // paints the full page around it in the strip renderer.
+  assert.ok((c5.x - a5.x) <= 4472 * 0.92 + 0.01, 'fitted content <= 92% trim width');
+  assert.ok(a5.x >= 4472 * 0.04 - 0.01 && 4472 - c5.x >= 4472 * 0.04 - 0.01, '>=4% margin each side');
+  assert.ok(slice5.destX >= 0 && slice5.destX + slice5.destWidth <= 4472);
   assert.ok(slice5.srcY <= 0.01, `slice starts at band top srcY ${slice5.srcY}`);
+  // Hilal width 125 (2026-12-21 22:12): same design, 125x125cm page.
+  const plan125 = planPrintPdf({ widthCm: 125, heightCm: 125, bleedMm: 0 });
+  const pl125 = planDesignPlacement({ canvasWidth: 900, canvasHeight: 900, plan: plan125, bounds: b5 });
+  const t125L = editorPointToPdf(pl125, 20, 270), t125R = editorPointToPdf(pl125, 880, 270);
+  assert.ok(t125L.x >= plan125.pixelWidth * 0.04, `width125 title left margin ${Math.round(t125L.x)}px >= 4%`);
+  assert.ok(plan125.pixelWidth - t125R.x >= plan125.pixelWidth * 0.04, `width125 title right margin ${Math.round(plan125.pixelWidth - t125R.x)}px >= 4%`);
+  const a125 = editorPointToPdf(pl125, b5.x, b5.y);
+  const c125 = editorPointToPdf(pl125, b5.x + b5.width, b5.y + b5.height);
+  assert.ok((c125.x - a125.x) <= plan125.pixelWidth * 0.92 + 0.01, 'width125 fitted <= 92% trim');
+  assert.ok(Math.abs(a125.y - (plan125.pixelHeight - c125.y)) < 1, 'width125 vertically centred');
+  console.log(`print field width125 ok: title margins ${Math.round(t125L.x)}/${Math.round(plan125.pixelWidth - t125R.x)}px of ${plan125.pixelWidth}, centred`);
   console.log(`print field square ok: bounds ${Math.round(b5.width)}x${Math.round(b5.height)}, title margins ${Math.round(tL.x)}px both sides, centred top gap ${Math.round(a5.y)}px, band full page width`);
 }

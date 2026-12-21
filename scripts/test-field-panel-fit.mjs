@@ -10,7 +10,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight, fi
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.6.5');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.6.6');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -107,16 +107,17 @@ for (const t of FIELD_TEMPLATES) {
   // 0.6.5: bounds = content + safe padding + band Y range (band
   // paints full page width at the top of the fitted area), still
   // excluding the empty workspace and corner dot below.
-  assert.ok(bounds.width < 900, `fabric bounds tight to content+padding, not grown panel width (${bounds.width})`);
-  assert.ok(bounds.height < 760, `fabric bounds exclude empty workspace below (${bounds.height})`);
-  assert.equal(bounds.y, 0, 'fabric bounds include top band Y range');
+  assert.ok(bounds.width < 1150, `fabric bounds content+overestimated glyphs+padding, not grown panel width (${bounds.width})`);
+  assert.ok(bounds.height < 820, `fabric bounds exclude empty workspace below (${bounds.height})`);
+  assert.ok(bounds.y <= 0, 'fabric bounds include top band Y range');
 }
 for (const t of FIELD_TEMPLATES) {
   const H = fieldTemplateCanvasHeight(t);
   const grown = fitFieldTemplatePanels(buildFieldTemplateItems(t, {}), 1350, Math.round(H * 1.5));
   const bounds = designContentBounds(grown, 1350, Math.round(H * 1.5), { background: t.bg });
-  assert.ok(bounds && bounds.width <= 1350 && bounds.height <= Math.round(H * 1.5),
-    `${t.id}: bounds within grown frame, band Y included, dot/workspace excluded`);
+  assert.ok(bounds && bounds.width <= 1650 && bounds.height <= Math.round(H * 1.5) + 200,
+    `${t.id}: bounds content-sized (glyph overestimate may pass frame), band Y included, dot/workspace excluded`);
+  assert.equal(bounds.safeMargin, 0.92, `${t.id}: 92% safe-margin cap`);
   for (const [wCm, hCm] of [[21, 29.7], [29.7, 21], [100, 100]]) {
     const plan = planPrintPdf({ widthCm: wCm, heightCm: hCm, bleedMm: 3 });
     const pl = planDesignPlacement({ canvasWidth: 1350, canvasHeight: Math.round(H * 1.5), plan, bounds });
@@ -125,7 +126,7 @@ for (const t of FIELD_TEMPLATES) {
     assert.ok(a.x >= pl.bleedPxX - 0.01 && b.x <= pl.bleedPxX + pl.trimWidthPx + 0.01, `${t.id} ${wCm}x${hCm}: in trim x`);
     assert.ok(a.y >= pl.bleedPxY - 0.01 && b.y <= pl.bleedPxY + pl.trimHeightPx + 0.01, `${t.id} ${wCm}x${hCm}: in trim y`);
     const fillX = (b.x - a.x) / pl.trimWidthPx, fillY = (b.y - a.y) / pl.trimHeightPx;
-    assert.ok(Math.max(fillX, fillY) > 0.999, `${t.id} ${wCm}x${hCm}: fills page one axis (${fillX},${fillY})`);
+    assert.ok(Math.max(fillX, fillY) <= 0.9201 && Math.max(fillX, fillY) > 0.919, `${t.id} ${wCm}x${hCm}: fitted capped at 92% trim (${fillX},${fillY})`);
     assert.ok(Math.abs((a.x - pl.bleedPxX) - (pl.bleedPxX + pl.trimWidthPx - b.x)) < 0.01, `${t.id}: centred x`);
     assert.ok(Math.abs((a.y - pl.bleedPxY) - (pl.bleedPxY + pl.trimHeightPx - b.y)) < 0.01, `${t.id}: centred y`);
   }
