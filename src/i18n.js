@@ -393,6 +393,7 @@ export const STRINGS={
  "إعادة الضبط الافتراضي للعنصر": "Reset This Element to Defaults",
  "يعيد دوران هذا العنصر وحده إلى صفر وشفافيته كاملة وظله وحدوده إلى الأصل، ولا يحذفه ولا يغيّر محتواه أو موضعه أو مقاسه أو العناصر الأخرى. وهو غير إعادة ضبط مجال الطباعة.": "Returns only this element's rotation to zero, full opacity, and its shadow and border to the original; it does not delete it or change its content, position, size, or other elements. It is separate from the print-category reset.",
  "أعيد ضبط العنصر المحدد وحده: الدوران صفر والشفافية كاملة والظل والحدود كما كانت أصلاً؛ محتواه وموضعه ومقاسه والعناصر الأخرى كما هي.": "Only the selected element was reset: rotation zero, full opacity, shadow and border as they originally were; its content, position, size and the other elements are unchanged.",
+ "العنصر على الضبط الافتراضي أصلًا: الدوران صفر والشفافية كاملة وبلا ظل وحدوده كما كانت أصلاً.": "The element is already at its defaults: zero rotation, full opacity, no shadow, and its original border.",
  "إعادة الضبط الافتراضي لتنسيق النص": "Reset Text Formatting to Defaults",
  "يعيد الخط والمقاس واللون والمحاذاة والمؤثرات إلى الأصلي، ويبقي كلمات النص وموضعه كما هي.": "Returns the font, size, colour, alignment and effects to the original, keeping the text's words and position unchanged.",
  "أعيد ضبط تنسيق هذا النص وحده إلى الأصلي؛ كلماته وموضعه كما هي.": "Only this text's formatting was reset to the original; its words and position are unchanged.",

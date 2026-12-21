@@ -17,13 +17,13 @@ assert.equal(reset.rotation, 0, 'rotation back to 0');
 assert.equal(reset.opacity, 1, 'opacity back to 100%');
 assert.equal(reset.shadowBlur, 0, 'shadow strength back to 0');
 assert.equal(reset.shadowColor, '#000000', 'shadow colour default');
-assert.equal(reset.stroke, '#00ff00', 'text border colour preserved');
-assert.equal(reset.strokeWidth, 5, 'border width preserved');
+assert.equal(reset.stroke, '', '0.4.8: text border back to original (none)');
+assert.equal(reset.strokeWidth, 0, '0.4.8: border width back to original 0');
 assert.equal(reset.text, text.text, 'content untouched');
 assert.deepEqual([reset.x, reset.y, reset.width], [120, 80, 340], 'position/size untouched');
 assert.equal(other.rotation, 20, 'other element untouched');
-assert.equal(elementEffectDefaults(other).stroke, undefined, 'shape border untouched by effects reset');
-assert.equal(elementEffectDefaults(other).strokeWidth, undefined, 'shape border width untouched');
+assert.equal(elementEffectDefaults(other).stroke, other.stroke || '', 'unknown legacy shape border identity kept');
+assert.equal(elementEffectDefaults(other).strokeWidth, other.strokeWidth || 0, 'unknown legacy shape border width kept');
 assert.equal(elementEffectDefaults({ type: 'image' }).opacity, 1, 'image opacity default');
 // persistence round-trip
 const reloaded = JSON.parse(JSON.stringify([reset, other]));

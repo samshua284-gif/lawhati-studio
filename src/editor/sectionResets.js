@@ -5,6 +5,7 @@
 // deliberately no global reset: no function here deletes an element, wipes
 // the design, or touches another section's variables. Print-field reset
 // lives in printFields.js (resetFieldDefaults, incl. recommended size).
+import { PAPER_TEMPLATES } from './templates.js';
 
 export const DESIGN_COLOR_DEFAULTS = { background: '#171411', primary: '#e9b94f' };
 // Design-colours reset returns to the colours the design itself
@@ -34,15 +35,57 @@ export const COMPANY_DEFAULTS = { name: '', address: '', phone: '', email: '', w
 // Element effects (ترتيب ومحاذاة + المؤثرات والمظهر): rotation back to 0,
 // opacity 100%, shadow off with default colour, border to the type's own
 // default. Content, position and size are never touched.
+// 0.4.8 (Hilal: «اعتقد اعادة الضبط الافتراضي للعنصر لاتعمل في كل
+// المواضع»): the border controls sit in this same section and the
+// label promised «الظل والحدود كما كانت أصلاً», yet the border was
+// never reset, a locked element silently refused while a success
+// notice showed, and an already-default element looked dead. The
+// border now returns to THIS element's own original: the template
+// library's border for a known template element, the creation
+// default for an added shape/text/image. An unknown legacy shape
+// keeps its current border — a generic border would damage the
+// design's identity (0.2.92 brown-rectangle lesson). Fill, font and
+// size are never touched.
+export function originalElementBorder(item) {
+  if (!item) return { stroke: '', strokeWidth: 0 };
+  const stamped = item.effectDefaults;
+  if (stamped && typeof stamped === 'object'
+      && (stamped.stroke !== undefined || stamped.strokeWidth !== undefined))
+    return { stroke: stamped.stroke || '', strokeWidth: Number(stamped.strokeWidth) || 0 };
+  for (const t of PAPER_TEMPLATES) {
+    const f = t.items.find(x => x.id === item.id && x.type === item.type);
+    if (f) return { stroke: f.stroke || '', strokeWidth: Number(f.strokeWidth) || 0 };
+  }
+  if (item.type === 'shape')
+    return /^shape\d+$/.test(String(item.id || ''))
+      ? { stroke: '#f5dfaa', strokeWidth: 2 }
+      : { stroke: item.stroke || '', strokeWidth: Number(item.strokeWidth) || 0 };
+  return { stroke: '', strokeWidth: 0 };
+}
 export function elementEffectDefaults(item) {
-  // Safe scope (0.2.92 field fault: pressing every reset turned the
-  // template into a big brown rectangle and texts vanished): effects
-  // only. Fill, border colour/width, font and size are the design's
-  // own identity and are NEVER reset to a generic default.
-  return { rotation: 0, opacity: 1, shadowBlur: 0, shadowColor: '#000000' };
+  return {
+    rotation: 0, opacity: 1, shadowBlur: 0, shadowColor: '#000000',
+    ...originalElementBorder(item),
+  };
 }
 export function resetElementEffects(item) {
   return { ...item, ...elementEffectDefaults(item) };
+}
+// Changed/already plan so the notice is honest in every position:
+// pressing reset on an already-default element says so plainly
+// instead of looking dead or claiming a change that never happened.
+export function elementResetPlan(item) {
+  const patch = elementEffectDefaults(item);
+  const current = {
+    rotation: Number(item?.rotation) || 0,
+    opacity: item?.opacity ?? 1,
+    shadowBlur: Number(item?.shadowBlur) || 0,
+    shadowColor: item?.shadowColor || '#000000',
+    stroke: item?.stroke || '',
+    strokeWidth: Number(item?.strokeWidth) || 0,
+  };
+  const changed = Object.keys(patch).some(k => current[k] !== patch[k]);
+  return { patch, changed };
 }
 
 // Text style (تحرير النص المحدد): back to the new-text defaults, keeping
