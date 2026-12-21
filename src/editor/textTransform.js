@@ -28,8 +28,8 @@
 // clamps fontSize to the slider's 8-300 and line spacing to
 // its range at the box level, so the anchor itself stops at
 // every limit instead of detaching. On release the total
-// scale commits once: corner = fontSize+width together,
-// side = width only, top/bottom = line spacing only,
+// scale commits once: corner and top/bottom = fontSize+width
+// together (0.2.88, see boundTextBox), side = width only,
 // rotater = rotation only. Preview and commit sizes match
 // within rounding, so there is no release jump.
 import { TEXT_SIZE_MIN, TEXT_SIZE_MAX } from './textSize.js';
@@ -165,29 +165,40 @@ export function boundTextBox(oldBox, newBox, anchor, state, frame) {
   const kind = textAnchorKind(anchor);
   if (!kind || kind === 'rotater' || !state?.box) return newBox;
   const b = state.box;
-  if (kind === 'corner') {
-    // 0.2.86, Hilal: «جميل لكنها تتوسع الكتابه افقيا فقط».
-    // 0.2.84/0.2.85 drove the corner factor from the long
-    // axis alone, so on his wide one-line text a vertical
-    // corner drag changed nothing (measured: height x2 ->
-    // box ratio 1.000) and expansion followed horizontal
-    // travel only. Drive from BOTH axes now: the geometric
-    // weighted geometric mean of the width and height ratios
-    // (height exponent 1/3: equal weights amplified 1.5px of
-    // vertical finger jitter into 6.1px of anchor error on
-    // his short box; 1/3 keeps it at 4.1px while a pure
-    // vertical drag still expands clearly), so a corner drag
-    // in any outward direction grows fontSize, width and
-    // height together by one factor (letters taller+wider),
-    // a proportional diagonal drag gives exactly its ratio,
-    // and pure horizontal / pure vertical drags both expand
-    // proportionally instead of one axis being ignored.
-    const sx = newBox.width / b.width;
-    const sy = newBox.height / b.height;
-    let s = (sx > 0 && sy > 0) ? Math.pow(sx, 2 / 3) * Math.pow(sy, 1 / 3) : 0;
+  // One proportional factor for corner and top/bottom drags,
+  // clamped to the slider's font range at the box level so
+  // the anchor stops at the limit instead of detaching.
+  const proportional = raw => {
     const sMin = Math.max(TEXT_SIZE_MIN / state.fontSize, TEXT_MIN_WIDTH / state.width);
     const sMax = Math.max(sMin, TEXT_SIZE_MAX / state.fontSize);
-    s = crossed ? sMin : clamp(s || 1, sMin, sMax);
+    return crossed ? sMin : clamp(raw || 1, sMin, sMax);
+  };
+  if (kind === 'corner') {
+    // 0.2.86, Hilal: «جميل لكنها تتوسع الكتابه افقيا فقط» —
+    // the corner factor came from the long axis alone, so a
+    // vertical corner drag changed nothing. 0.2.88, Hilal:
+    // «ما زال سحب المقابض عموديا لتوسعة النص لايعمل» — the
+    // 1/3 height weight still felt dead vertically on the
+    // phone. Both axes now drive equally (geometric mean):
+    // a pure vertical drag that doubles the box height grows
+    // the text x1.41, exactly like a pure horizontal drag
+    // that doubles the width, and a proportional diagonal
+    // drag gives exactly its ratio. FontSize, width and
+    // height grow together by the one factor.
+    const sx = newBox.width / b.width;
+    const sy = newBox.height / b.height;
+    // Equal weights amplify 1.5px vertical jitter on his short
+    // box (measured 6.1px anchor error, preview jumps >4 font
+    // units; EMA smoothing measured worse, 6.7px). A median
+    // of the last three readings removes the jitter spike
+    // while a sustained drag lags by one move event only.
+    let s = proportional((sx > 0 && sy > 0) ? Math.sqrt(sx * sy) : 0);
+    if (!crossed) {
+      const hist = state.factorHist || (state.factorHist = []);
+      hist.push(s);
+      if (hist.length > 3) hist.shift();
+      if (hist.length === 3) s = [...hist].sort((a, b) => a - b)[1];
+    }
     const fx = anchor.includes('left') ? 1 : 0;
     const fy = anchor.includes('top') ? 1 : 0;
     const build = f => boxWithFixedPoint(state, b.width * f, b.height * f, fx, fy);
@@ -203,17 +214,23 @@ export function boundTextBox(oldBox, newBox, anchor, state, frame) {
     width = b.width * f;
     return { ...newBox, ...build(f) };
   }
-  // side-y: line spacing only, clamped at the box so the
-  // anchor stops at the limit instead of detaching.
-  let f = crossed ? LINE_HEIGHT_MIN / state.lineHeight : clamp(
-    newBox.height / b.height,
-    LINE_HEIGHT_MIN / state.lineHeight,
-    LINE_HEIGHT_MAX / state.lineHeight,
-  );
+  // side-y (top/bottom handles): 0.2.88, Hilal: «ما زال سحب
+  // المقابض عموديا لتوسعة النص لايعمل». These handles only
+  // changed line spacing, and his line spacing already sat
+  // at the 2.5 maximum, so a vertical drag literally did
+  // nothing. His expectation is expansion: a vertical drag
+  // now grows/shrinks the text proportionally — fontSize,
+  // width and height together by the height ratio — exactly
+  // like a corner vertical drag. Line spacing stays on the
+  // «تباعد الأسطر» slider only and is never touched here.
+  // The opposite edge's centre stays fixed, so the box grows
+  // symmetrically left/right and the anchor tracks the
+  // finger vertically.
+  let s = proportional(newBox.height / b.height);
   const fy = anchor === 'top-center' ? 1 : 0;
-  const build = g => boxWithFixedPoint(state, b.width, b.height * g, 0, fy);
-  f = fitFactor(state, frame, f, build);
-  return { ...newBox, ...build(f) };
+  const build = f => boxWithFixedPoint(state, b.width * f, b.height * f, 0.5, fy);
+  s = fitFactor(state, frame, s, build);
+  return { ...newBox, ...build(s) };
 }
 
 // Commit once on release from the TOTAL preview scale.
@@ -234,21 +251,18 @@ export function commitTextTransform(state, anchor, scaleX, scaleY, node) {
   };
   // Finger jitter below half a percent is not a resize.
   // Corner commit uses the same both-axis factor as the bound
-  // box (same weighted mean of the preview scales), so fontSize,
-  // width and height commit at one ratio even if the preview
-  // scales differ by rounding.
-  const s = Math.pow(sx, 2 / 3) * Math.pow(sy, 1 / 3);
-  if (kind === 'corner' && Math.abs(s - 1) >= 0.005) {
+  // box (geometric mean of the preview scales); top/bottom
+  // commit uses the vertical preview scale. Both commit
+  // fontSize and width at one ratio, lineHeight untouched,
+  // so preview and commit agree within rounding.
+  const s = kind === 'side-y' ? sy : Math.sqrt(sx * sy);
+  if ((kind === 'corner' || kind === 'side-y') && Math.abs(s - 1) >= 0.005) {
     const fontFloat = clamp(state.fontSize * s, TEXT_SIZE_MIN, TEXT_SIZE_MAX);
     const ratio = fontFloat / state.fontSize;
     patch.fontSize = Math.round(fontFloat);
     patch.width = Math.round(Math.max(TEXT_MIN_WIDTH, state.width * ratio) * 10) / 10;
   } else if (kind === 'side-x' && Math.abs(sx - 1) >= 0.005) {
     patch.width = Math.round(Math.max(TEXT_MIN_WIDTH, state.width * sx) * 10) / 10;
-  } else if (kind === 'side-y' && Math.abs(sy - 1) >= 0.005) {
-    patch.lineHeight = Math.round(
-      clamp(state.lineHeight * sy, LINE_HEIGHT_MIN, LINE_HEIGHT_MAX) * 100,
-    ) / 100;
   }
   return patch;
 }

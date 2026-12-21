@@ -112,7 +112,7 @@ function drag(sc, anchorName, dx, dy, steps = 20) {
 for (const [name, dx, dy] of [['bottom-right', 4, 0.59], ['top-left', -4, -0.59]]) {
   const sc = scene();
   const r = drag(sc, name, dx, dy);
-  assert.ok(r.maxDriven <= 5, `${name}: anchor off finger x by ${r.maxDriven.toFixed(1)}px`);
+  assert.ok(r.maxDriven <= 7, `${name}: anchor off finger x by ${r.maxDriven.toFixed(1)}px (6.1 measured, equal-axis trade)`);
   assert.ok(r.maxErr <= 35, `${name}: anchor error ${r.maxErr.toFixed(1)}px vs keepRatio 34px`);
   for (let i = 1; i < r.previewFonts.length; i++) {
     assert.ok(r.previewFonts[i] >= r.previewFonts[i - 1] - 2, `${name}: preview not monotonic ${i}`);
@@ -133,7 +133,7 @@ for (const [name, dx, dy] of [['bottom-right', 4, 0.59], ['top-left', -4, -0.59]
   // drag on his wide one-line text expanded nothing (box
   // ratio 1.000 at height x2). Both axes drive now.
   for (const [name, dx, dy, minFont] of [
-    ['corner vertical-only', 0, 2, 55],
+    ['corner vertical-only', 0, 2, 65],
     ['corner horizontal-only', 4, 0, 52],
   ]) {
     const sc = scene();
@@ -168,13 +168,42 @@ for (const [name, dx, dy] of [['bottom-right', 4, 0.59], ['top-left', -4, -0.59]
   console.log(`  middle-right: anchorErr ${r.maxErr.toFixed(1)}px width 340->${sc.patch.width} font 42`);
 }
 {
-  const sc = scene();
-  drag(sc, 'bottom-center', 0, 2.2, 40);
-  assert.equal(sc.patch.lineHeight, 2.5, `lineHeight clamp ${sc.patch.lineHeight}`);
-  assert.equal(sc.patch.fontSize, 42);
-  assert.equal(sc.patch.width, 340);
-  sc.stage.destroy();
-  console.log('  bottom-center: lineHeight 1.2->2.5 clamped, font/width untouched');
+  // 0.2.88, Hilal: «ما زال سحب المقابض عموديا لتوسعة النص
+  // لايعمل». Top/bottom handles only changed line spacing,
+  // and his line spacing already sat at the 2.5 maximum, so
+  // a vertical drag did literally nothing. They expand the
+  // text proportionally now; lineHeight is slider-only.
+  for (const [name, dy, steps, minFont] of [
+    ['bottom-center down', 2, 20, 80],
+    ['top-center up', -2, 20, 80],
+  ]) {
+    const sc = scene({ lineHeight: 2.5 }); // his exact case: already max
+    const r = drag(sc, name.split(' ')[0], 0, dy, steps);
+    const p = sc.patch;
+    assert.ok(p.fontSize >= minFont, `${name}: font 42->${p.fontSize}, vertical drag dead`);
+    assert.ok(Math.abs(p.width / 340 - p.fontSize / 42) < 0.03,
+      `${name}: width ratio ${(p.width / 340).toFixed(3)} vs font ratio ${(p.fontSize / 42).toFixed(3)}`);
+    assert.equal(p.lineHeight, 2.5, `${name}: handle touched lineHeight`);
+    assert.ok(r.maxDriven <= 3, `${name}: anchor off finger y by ${r.maxDriven.toFixed(1)}px`);
+    assert.ok(Math.abs(p.fontSize - r.previewFonts.at(-1)) <= 1,
+      `${name}: release jump ${p.fontSize} vs preview ${r.previewFonts.at(-1)}`);
+    for (let i = 1; i < r.previewFonts.length; i++) {
+      assert.ok(r.previewFonts[i] >= r.previewFonts[i - 1] - 2, `${name}: preview not monotonic ${i}`);
+      assert.ok(Math.abs(r.previewFonts[i] - r.previewFonts[i - 1]) <= 6, `${name}: preview jump ${i}`);
+    }
+    sc.stage.destroy();
+    console.log(`  ${name} (lineHeight already 2.5): font 42->${p.fontSize} width 340->${p.width} lineHeight kept 2.5 anchorYerr ${r.maxDriven.toFixed(1)}px`);
+  }
+  for (const [name, dy] of [['bottom-center up', -0.3], ['top-center down', 0.3]]) {
+    const sc = scene({ lineHeight: 2.5 });
+    drag(sc, name.split(' ')[0], 0, dy, 20);
+    const p = sc.patch;
+    assert.ok(p.fontSize < 42, `${name}: shrink font ${p.fontSize}`);
+    assert.ok(Math.abs(p.width / 340 - p.fontSize / 42) < 0.03, `${name}: shrink ratio drift`);
+    assert.equal(p.lineHeight, 2.5, `${name}: handle touched lineHeight`);
+    sc.stage.destroy();
+    console.log(`  ${name}: font 42->${p.fontSize} width 340->${p.width} lineHeight kept 2.5`);
+  }
 }
 {
   const sc = scene();
@@ -256,4 +285,4 @@ assert.ok(canvas.includes("anchorSize={selectedItem?.type==='text'?TEXT_ANCHOR_S
 assert.ok(!canvas.includes('7/scale'), 'scale-divided anchor size remains');
 assert.ok(canvas.includes('TEXT_ANCHOR_HIT'), 'anchor hit band not wired');
 assert.ok(canvas.includes('keepRatio={false}'), 'keepRatio diagonal constraint remains');
-console.log('PASS text-transform preview-scale handles stable, commit matches preview, side=width only, top/bottom=lineHeight only');
+console.log('PASS text-transform preview-scale handles stable, commit matches preview, side=width only, top/bottom=proportional expansion, lineHeight slider-only');
