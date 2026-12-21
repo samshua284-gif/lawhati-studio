@@ -15,12 +15,15 @@ const STYLE_NAMES = {
 // activeTemplateId is persisted (lawhati-active-template) so the name
 // survives closing and reopening the app; when it is missing (older
 // saved design) the template is inferred from the design items.
-export function resolveTemplateDisplay({ activeTemplateId, items, paperTemplates, activityVariants, inferTemplateId } = {}) {
+export function resolveTemplateDisplay({ activeTemplateId, items, paperTemplates, activityVariants, fieldTemplates, inferTemplateId } = {}) {
   const paper = paperTemplates || [];
   const variants = activityVariants || [];
+  const field = fieldTemplates || [];
   const id = activeTemplateId
-    || (typeof inferTemplateId === 'function' ? inferTemplateId(items, paper, variants) : null);
+    || (typeof inferTemplateId === 'function' ? inferTemplateId(items, paper, variants, field) : null);
   if (id) {
+    const f = field.find((t) => t.id === id);
+    if (f) return { id, kind: 'field', name: f.name };
     const p = paper.find((t) => t.id === id);
     if (p) return { id, kind: 'paper', name: p.name };
     const v = variants.find((t) => t.id === id);

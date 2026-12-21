@@ -141,12 +141,12 @@ for (const needle of ['lawhati-active-template', 'saveTemplateMemoryNow', 'loadT
   'يرجع عند الرجوع إليه أو إعادة فتح التطبيق', 'data-lawhati-template-restart', 'designReadyPromiseRef', 'adoptingDesignRef', 'await designReadyPromiseRef.current', 'templateGenRef']) {
   ok(app.includes(needle), 'App wiring: ' + needle);
 }
-ok((app.match(/openTemplate\(t,/g) || []).length === 2, 'both template kinds open through memory');
+ok((app.match(/openTemplate\(t,/g) || []).length === 3, 'all template kinds open through memory (activity+paper+field)');
 const i18n = fs.readFileSync(new URL('../src/i18n.js', import.meta.url), 'utf8');
 ok(i18n.includes('Start current template fresh'), 'restart button translated');
 // 0.3.9: per-card «فتح من جديد» on paper + activity grids (all 44),
 // confirmation before clearing only that template, normal tap = last edit.
-ok((app.match(/data-lawhati-template-fresh(?!-confirm)/g) || []).length === 2, 'fresh-open button on both template grids (44 cards)');
+ok((app.match(/data-lawhati-template-fresh(?!-confirm)/g) || []).length === 3, 'fresh-open button on all template grids (44 + field cards)');
 ok(app.includes('data-lawhati-template-fresh-confirm'), 'fresh-open confirmation dialog wired');
 ok(app.includes('setFreshTemplateTarget(t)'), 'fresh-open asks before opening fresh');
 ok(app.includes('restartTemplate(t)'), 'confirmed fresh-open opens that template fresh');

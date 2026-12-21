@@ -36,9 +36,15 @@ export function isTemplateSnapshot(record, templateId) {
 // upgrade so the design Hilal already has (e.g. his edited menu) is
 // adopted as that template's last edit instead of being overwritten
 // by a fresh template when he taps it.
-export function inferTemplateIdFromItems(items, paperTemplates, activityVariants) {
+export function inferTemplateIdFromItems(items, paperTemplates, activityVariants, fieldTemplates) {
   if (!Array.isArray(items) || !items.length) return null;
   const ids = new Set(items.map((x) => x?.id));
+  // 0.6.3 field templates carry unique element ids prefixed with
+  // the template id; two or more identify the design's template.
+  for (const t of fieldTemplates || []) {
+    const own = [...ids].filter((id) => typeof id === 'string' && id.startsWith(`${t.id}-`));
+    if (own.length >= 2) return t.id;
+  }
   for (const t of paperTemplates || []) {
     const own = (t.items || []).map((x) => x.id);
     // Paper templates have unique element ids; two or more of them

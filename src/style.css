@@ -174,3 +174,4 @@ html[dir="ltr"] .divider-v{border-left:0;border-right:1px solid #3a342c}
 @media (max-width:380px){.company-data-actions{grid-template-columns:1fr}}
 
 .template-name{margin-top:6px;font-size:13px;color:#c9bfa9}.template-name b{color:#f0c35b;font-size:15px}
+.template-field-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.template-field-tabs button{flex:1 1 30%;min-height:40px}.template-field-tabs button.selected{border-color:#e9b94f;color:#e9b94f}

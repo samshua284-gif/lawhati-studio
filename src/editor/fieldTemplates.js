@@ -1,0 +1,189 @@
+// Field-specific templates (0.6.3, Hilal 2026-12-21: «لكن اريد
+// أحدث موضات وايضا اضافة اشياء قديمه كلاسيكيه»). Until now the
+// print fields only changed print settings; the same 44 templates
+// showed for every field. Now each of the five print fields carries
+// its own templates: two latest-fashion modern designs (bold
+// minimal, dark/gold, gradient, neon accent, large typography) and
+// two classic old/vintage designs (ornate double frames, heritage
+// colours, traditional Naskh typography feel). Offline only:
+// bundled fonts (Alexandria/Cairo modern, Noto Naskh Arabic
+// classic), shapes and gradients already in the editor, no assets.
+import { tr } from '../i18n.js';
+import { stampTextDefaults } from './templates.js';
+import { estimatedTextLines } from './boardOrientation.js';
+import { companyLine } from './companyLine.js';
+
+export const FIELD_TEMPLATES = [
+  // لافتات ولوحات — shop signage, large landscape.
+  { id: 'field-sign-modern-neon', field: 'sign', style: 'modern', layout: 0, w: 300, h: 100,
+    name: tr('لافتة نيون عصرية'), tag: tr('أحدث موضة · داكن ونيون'), bg: '#0b1020', gold: '#22d3ee', accent: '#f472b6',
+    title: tr('اسم المحل'), sub: tr('اكتب نشاطك التجاري هنا'), offer: tr('عروض مميزة') },
+  { id: 'field-sign-modern-gold', field: 'sign', style: 'modern', layout: 1, w: 300, h: 100,
+    name: tr('لافتة ذهبية داكنة'), tag: tr('أحدث موضة · أسود وذهبي'), bg: '#111111', gold: '#e7c66d', accent: '#b45309',
+    title: tr('اسم المحل'), sub: tr('اكتب نشاطك التجاري هنا'), offer: tr('تشكيلات جديدة') },
+  { id: 'field-sign-classic-heritage', field: 'sign', style: 'classic', layout: 0, w: 300, h: 100,
+    name: tr('لافتة تراثية مزخرفة'), tag: tr('كلاسيكي قديم · إطار مزدوج'), bg: '#2b1d12', gold: '#d6b477', accent: '#8b5e34',
+    title: tr('اسم المحل'), sub: tr('اكتب نشاطك التجاري هنا'), offer: tr('أهلاً وسهلاً') },
+  { id: 'field-sign-classic-light', field: 'sign', style: 'classic', layout: 1, w: 300, h: 100,
+    name: tr('لافتة كلاسيكية فاتحة'), tag: tr('كلاسيكي قديم · عاجي وبني'), bg: '#f2eadb', gold: '#79552d', accent: '#a16207',
+    title: tr('اسم المحل'), sub: tr('اكتب نشاطك التجاري هنا'), offer: tr('تواصل معنا') },
+  // بنرات وإعلانات — banners, large landscape.
+  { id: 'field-banner-modern-gradient', field: 'banner', style: 'modern', layout: 0, w: 300, h: 100,
+    name: tr('بنر تدرج جريء'), tag: tr('أحدث موضة · تدرج لوني'), bg: '#1e1b4b', gold: '#f0abfc', accent: '#22d3ee',
+    title: tr('عنوان الإعلان'), sub: tr('اكتب تفاصيل العرض هنا'), offer: tr('عروض مميزة') },
+  { id: 'field-banner-modern-minimal', field: 'banner', style: 'modern', layout: 1, w: 300, h: 100,
+    name: tr('بنر بسيط كبير'), tag: tr('أحدث موضة · خط كبير بسيط'), bg: '#f8fafc', gold: '#0f172a', accent: '#f59e0b',
+    title: tr('عنوان الإعلان'), sub: tr('اكتب تفاصيل العرض هنا'), offer: tr('تشكيلات جديدة') },
+  { id: 'field-banner-classic-festive', field: 'banner', style: 'classic', layout: 0, w: 300, h: 100,
+    name: tr('بنر احتفالي قديم'), tag: tr('كلاسيكي قديم · ألوان تراثية'), bg: '#450a0a', gold: '#fbbf24', accent: '#b45309',
+    title: tr('عنوان الإعلان'), sub: tr('اكتب تفاصيل العرض هنا'), offer: tr('أهلاً وسهلاً') },
+  { id: 'field-banner-classic-frame', field: 'banner', style: 'classic', layout: 1, w: 300, h: 100,
+    name: tr('بنر تراثي بإطار'), tag: tr('كلاسيكي قديم · إطار مزخرف'), bg: '#fef3c7', gold: '#92400e', accent: '#b45309',
+    title: tr('عنوان الإعلان'), sub: tr('اكتب تفاصيل العرض هنا'), offer: tr('تواصل معنا') },
+  // أقمشة وملابس — fabric, square-ish.
+  { id: 'field-fabric-modern-minimal', field: 'fabric', style: 'modern', layout: 0, w: 100, h: 100,
+    name: tr('قماش عصري بسيط'), tag: tr('أحدث موضة · بسيط وجريء'), bg: '#111827', gold: '#f9fafb', accent: '#38bdf8',
+    title: tr('اسم العلامة'), sub: tr('اكتب وصف التصميم هنا'), offer: tr('تشكيلات جديدة') },
+  { id: 'field-fabric-modern-gradient', field: 'fabric', style: 'modern', layout: 1, w: 100, h: 100,
+    name: tr('قماش تدرج حديث'), tag: tr('أحدث موضة · تدرج ونيون'), bg: '#312e81', gold: '#e0e7ff', accent: '#f472b6',
+    title: tr('اسم العلامة'), sub: tr('اكتب وصف التصميم هنا'), offer: tr('عروض مميزة') },
+  { id: 'field-fabric-classic-embroidered', field: 'fabric', style: 'classic', layout: 0, w: 100, h: 100,
+    name: tr('قماش مطرز تراثي'), tag: tr('كلاسيكي قديم · زخرفة تراثية'), bg: '#3f2d20', gold: '#e7c66d', accent: '#b45309',
+    title: tr('اسم العلامة'), sub: tr('اكتب وصف التصميم هنا'), offer: tr('أهلاً وسهلاً') },
+  { id: 'field-fabric-classic-ornate', field: 'fabric', style: 'classic', layout: 1, w: 100, h: 100,
+    name: tr('قماش كلاسيكي مزخرف'), tag: tr('كلاسيكي قديم · إطار مزدوج'), bg: '#f5efe0', gold: '#7c4a21', accent: '#a16207',
+    title: tr('اسم العلامة'), sub: tr('اكتب وصف التصميم هنا'), offer: tr('تواصل معنا') },
+  // استيكر وملصقات — stickers, small square.
+  { id: 'field-sticker-modern-neon', field: 'sticker', style: 'modern', layout: 0, w: 10, h: 10,
+    name: tr('ملصق نيون عصري'), tag: tr('أحدث موضة · داكن ونيون'), bg: '#0f172a', gold: '#22d3ee', accent: '#f472b6',
+    title: tr('اسم المنتج'), sub: tr('وصف مختصر ومميز للمنتج'), offer: tr('عروض مميزة') },
+  { id: 'field-sticker-modern-gradient', field: 'sticker', style: 'modern', layout: 1, w: 10, h: 10,
+    name: tr('ملصق تدرج عصري'), tag: tr('أحدث موضة · تدرج جريء'), bg: '#581c87', gold: '#fae8ff', accent: '#fb923c',
+    title: tr('اسم المنتج'), sub: tr('وصف مختصر ومميز للمنتج'), offer: tr('تشكيلات جديدة') },
+  { id: 'field-sticker-classic-stamp', field: 'sticker', style: 'classic', layout: 0, w: 10, h: 10,
+    name: tr('ملصق ختم قديم'), tag: tr('كلاسيكي قديم · ختم تراثي'), bg: '#f4ead7', gold: '#8b4d32', accent: '#b45309',
+    title: tr('اسم المنتج'), sub: tr('وصف مختصر ومميز للمنتج'), offer: tr('أهلاً وسهلاً') },
+  { id: 'field-sticker-classic-frame', field: 'sticker', style: 'classic', layout: 1, w: 10, h: 10,
+    name: tr('ملصق تراثي بإطار'), tag: tr('كلاسيكي قديم · إطار مزدوج'), bg: '#292018', gold: '#d6b477', accent: '#8b5e34',
+    title: tr('اسم المنتج'), sub: tr('وصف مختصر ومميز للمنتج'), offer: tr('تواصل معنا') },
+  // مطبوعات ورقية — paper, A4.
+  { id: 'field-paper-modern-flyer', field: 'paper', style: 'modern', layout: 0, w: 21, h: 29.7,
+    name: tr('منشور عصري جريء'), tag: tr('أحدث موضة · A4 عمودي'), bg: '#0f172a', gold: '#facc15', accent: '#38bdf8',
+    title: tr('عنوان الإعلان'), sub: tr('اكتب تفاصيل العرض هنا'), offer: tr('عروض مميزة') },
+  { id: 'field-paper-modern-ad', field: 'paper', style: 'modern', layout: 1, w: 21, h: 29.7,
+    name: tr('إعلان ورقي حديث'), tag: tr('أحدث موضة · بسيط وفاتح'), bg: '#f8fafc', gold: '#111827', accent: '#f59e0b',
+    title: tr('عنوان الإعلان'), sub: tr('اكتب تفاصيل العرض هنا'), offer: tr('تشكيلات جديدة') },
+  { id: 'field-paper-classic-certificate', field: 'paper', style: 'classic', layout: 0, w: 29.7, h: 21,
+    name: tr('شهادة كلاسيكية'), tag: tr('كلاسيكي قديم · A4 أفقي'), bg: '#fdf8ec', gold: '#8a6d3b', accent: '#b45309',
+    title: tr('شهادة تقدير'), sub: tr('تُمنح هذه الشهادة إلى'), offer: tr('الاسم والتوقيع') },
+  { id: 'field-paper-classic-invite', field: 'paper', style: 'classic', layout: 1, w: 21, h: 29.7,
+    name: tr('دعوة تراثية قديمة'), tag: tr('كلاسيكي قديم · إطار مزخرف'), bg: '#f7efe0', gold: '#7c4a21', accent: '#a16207',
+    title: tr('دعوة كريمة'), sub: tr('يسرّنا دعوتكم لحضور'), offer: tr('أهلاً وسهلاً') },
+];
+
+export function fieldTemplatesFor(fieldId) {
+  return FIELD_TEMPLATES.filter((t) => t.field === fieldId);
+}
+export function fieldTemplateById(id) {
+  return FIELD_TEMPLATES.find((t) => t.id === id) || null;
+}
+// Board height (logical units, width 900) the template applies on,
+// same rule as the editor: max(300, 900*h/w).
+export function fieldTemplateCanvasHeight(t) {
+  return Math.max(300, Math.round(900 * t.h / t.w));
+}
+
+const R = (n) => Math.round(n);
+
+// Fresh editable items every application (deep-built, library never
+// mutated). Company name/contact are inserted when present, like
+// the paper templates; placeholders otherwise. Texts carry their
+// stamped defaults so «إعادة ضبط» restores the template words.
+export function buildFieldTemplateItems(t, company = {}) {
+  const H = fieldTemplateCanvasHeight(t);
+  const modern = t.style === 'modern';
+  const font = modern ? 'Alexandria' : 'Noto Naskh Arabic';
+  const subFont = modern ? 'Cairo' : 'Noto Naskh Arabic';
+  const dark = !['#f2eadb', '#f8fafc', '#fef3c7', '#f5efe0', '#f4ead7', '#fdf8ec', '#f7efe0'].includes(t.bg);
+  const body = dark ? '#fff7e6' : '#333333';
+  const id = (part) => `${t.id}-${part}`;
+  const items = [];
+  const shape = (part, shapeKind, x, y, width, height, extra = {}) => {
+    items.push({ id: id(part), type: 'shape', shapeKind, x: R(x), y: R(y),
+      width: R(width), height: R(height), fill: t.gold, stroke: t.gold, strokeWidth: 0, ...extra });
+  };
+  const text = (part, value, x, y, width, fontSize, extra = {}) => {
+    const item = { id: id(part), type: 'text', text: value, x: R(x), y: R(y), width: R(width),
+      fontSize: R(fontSize), fontFamily: font, align: 'center', lineHeight: 1.2,
+      letterSpacing: 0, fill: t.gold, bold: true, ...extra };
+    let guard = 0;
+    while (estimatedTextLines(item) > 1 && item.fontSize > 14 && guard++ < 80) item.fontSize -= 1;
+    items.push(item);
+    return item;
+  };
+
+  const tall = H >= 600;
+  const hasContact = !!(String(company.phone || '').trim() || String(company.website || '').trim());
+  const titleSize = tall ? 92 : 84;
+  const titleY = tall ? H * 0.30 : hasContact ? 42 : modern && t.layout === 0 ? H * 0.25 : H * 0.18;
+  const subY = titleY + titleSize * 1.35;
+  const offerY = hasContact && !tall ? H - 108 : Math.min(H - 64, subY + (tall ? 120 : 58));
+
+  if (modern) {
+    // Latest fashion: gradient panel, neon accent bar/circle,
+    // large bold typography, offer pill.
+    if (t.layout === 0) {
+      shape('panel', 'rectangle', 0, 0, 900, H * 0.16, {
+        fill: t.accent, stroke: t.accent,
+        gradientStops: [0, t.accent, 1, t.gold], gradientPreset: 'custom', gradientDirection: 'horizontal' });
+      shape('bar', 'rectangle', 350, H * 0.16 + 14, 200, 8, { fill: t.accent, stroke: t.accent, radius: 4 });
+      shape('dot', 'ellipse', 790, H - 92, 64, 64, { fill: t.accent, stroke: t.accent, opacity: 0.85 });
+    } else {
+      shape('panel', 'rectangle', 0, H * 0.84, 900, H * 0.16, {
+        fill: t.accent, stroke: t.accent,
+        gradientStops: [0, t.gold, 1, t.accent], gradientPreset: 'custom', gradientDirection: 'horizontal' });
+      shape('bar', 'rectangle', 60, H * 0.12, 120, 10, { fill: t.accent, stroke: t.accent, radius: 5 });
+      shape('dot', 'ellipse', 46, H * 0.12 + 34, 44, 44, { fill: t.gold, stroke: t.gold, opacity: 0.9 });
+    }
+  } else {
+    // Classic old: ornate double frame, corner stars, rule lines,
+    // heritage colours and Naskh typography.
+    const m = tall ? 42 : 22;
+    shape('frame-outer', 'rectangle', m, m, 900 - 2 * m, H - 2 * m,
+      { fill: 'transparent', stroke: t.gold, strokeWidth: 5 });
+    shape('frame-inner', 'rectangle', m + 16, m + 16, 900 - 2 * m - 32, H - 2 * m - 32,
+      { fill: 'transparent', stroke: t.accent, strokeWidth: 2 });
+    for (const [part, cx, cy] of [['star-tl', m, m], ['star-tr', 900 - m, m],
+        ['star-bl', m, H - m], ['star-br', 900 - m, H - m]])
+      shape(part, 'star', cx - 17, cy - 17, 34, 34, { fill: t.accent, stroke: t.accent });
+    shape('rule-top', 'line', 300, titleY - 34, 300, 1, { fill: t.accent, stroke: t.accent, strokeWidth: 3 });
+    shape('rule-bottom', 'line', 300, offerY - 26, 300, 1, { fill: t.accent, stroke: t.accent, strokeWidth: 3 });
+  }
+
+  const companyName = String(company.name || '').trim();
+  const title = companyName && t.field !== 'paper' ? companyName : t.title;
+  text('title', title, 90, titleY, 720, titleSize);
+  text('sub', t.sub, 110, subY, 680, tall ? 36 : 31,
+    { fontFamily: subFont, fill: body });
+  if (modern) {
+    shape('pill', 'rectangle', 310, offerY - 8, 280, 52,
+      { fill: t.accent, stroke: t.accent, radius: 26 });
+    text('offer', t.offer, 310, offerY, 280, 27, { fill: '#ffffff' });
+  } else {
+    text('offer', t.offer, 270, offerY, 360, 30, { fill: t.accent });
+  }
+  // Contact line from saved company data (all fields), else a
+  // generic editable line on tall boards only.
+  const contact = companyLine([
+    { label: tr('الهاتف:'), value: String(company.phone || '').trim() },
+    { label: tr('الموقع:'), value: String(company.website || '').trim() },
+  ].filter((f) => f.value));
+  if (contact) {
+    text('contact', contact, 110, tall ? offerY + 110 : H - 40, 680, tall ? 24 : 20,
+      { fontFamily: subFont, fill: body, bold: false });
+  } else if (tall) {
+    text('detail', tr('اكتب التفاصيل هنا'), 160, offerY + 110, 580, 28,
+      { fontFamily: subFont, fill: body, bold: false });
+  }
+  return items.map(stampTextDefaults);
+}
