@@ -221,7 +221,7 @@ for (const [boardH, img] of [[300, { x: 120, y: 40, width: 660, height: 220 }], 
 // Every bypass path closed in App: undo/redo/import/retouch/load clamp.
 assert.match(app, /setItems\(clampImages\(history\.at\(-1\)\)\)/, 'undo clamps');
 assert.match(app, /setItems\(clampImages\(future\[0\]\)\)/, 'redo clamps');
-assert.match(app, /setItems\(clampImages\(p\.items,/, 'import clamps with imported board height');
+assert.match(app, /setItems\(clampImages\(removeStrayPlaceholderTexts\(p\.items,company\)\.items,/, 'import clamps with imported board height');
 assert.match(app, /setItems\(clampedNext\)/, 'retouch result clamps');
 assert.match(app, /useEffect\(\(\)=>\{setItems\(cur=>\{const next=clampImages\(cur\);/, 'load/board-height change returns outside image inside');
 

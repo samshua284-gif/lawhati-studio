@@ -84,6 +84,19 @@ export const PAPER_TEMPLATES=[
 
 // Applying a template builds fresh items every time (deep copy), so
 // edits/resets on one application never mutate the library template.
+// 0.2.96: every template text carries its own original style, so
+// «إعادة ضبط» restores that text's template size/font/colour.
+export function stampTextDefaults(item) {
+  if (!item || item.type !== 'text') return item;
+  const d = {};
+  for (const k of ['fontSize','fontFamily','align','fill','bold','lineHeight'])
+    if (item[k] !== undefined) d[k] = item[k];
+  if (d.fontFamily === undefined) d.fontFamily = 'Tahoma';
+  if (d.align === undefined) d.align = 'center';
+  if (d.bold === undefined) d.bold = false;
+  if (d.lineHeight === undefined) d.lineHeight = 1.2;
+  return { ...item, textDefaults: d };
+}
 export function buildActivityTemplateItems(t) {
   const items = [
     {id:'brand',type:'text',text:t.title,x:110,y:65,width:680,fontSize:92,fontFamily:'Tahoma',align:'center',lineHeight:1.2,letterSpacing:0,fill:t.gold,bold:true},
@@ -96,7 +109,7 @@ export function buildActivityTemplateItems(t) {
     let guard = 0;
     while (estimatedTextLines(item) > 1 && item.fontSize > 14 && guard++ < 80) item.fontSize -= 1;
   }
-  return items;
+  return items.map(stampTextDefaults);
 }
 export function buildPaperTemplateItems(t, company = {}) {
   const next = JSON.parse(JSON.stringify(t.items));
@@ -138,7 +151,7 @@ export function buildPaperTemplateItems(t, company = {}) {
     if(['pc-brand','lh-brand','lb-brand'].includes(item.id))fitFont(item,1);
     if(['lh-sub','inv-company','pc-contact','pc-web','lb-footer','mn-footer'].includes(item.id))fitFont(item,2);
   });
-  return next;
+  return next.map(stampTextDefaults);
 }
 // Board height (logical units, width 900) a paper template is applied on.
 export function paperTemplateCanvasHeight(t) {
