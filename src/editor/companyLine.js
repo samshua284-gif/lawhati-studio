@@ -16,5 +16,5 @@ export function companyLine(fields) {
   return fields
     .filter(f => f && String(f.value ?? '').trim())
     .map(f => `${f.label} ${isolateValue(f.value)}`)
-    .join(' · ');
+    .join('  ·  '); // 0.3.8 wider gap: address/phone segments looked overlapped
 }

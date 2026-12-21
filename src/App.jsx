@@ -74,6 +74,7 @@ export default function App(){
  const setActiveTemplateId=id=>{activeTemplateRef.current=id;setActiveTemplateIdState(id);try{id?localStorage.setItem('lawhati-active-template',id):localStorage.removeItem('lawhati-active-template');}catch{}};
  const resetGuardRef=useRef(new Set());
  const templateSaveTimerRef=useRef(null);
+ const templateGenRef=useRef(0); // 0.3.8: stale saves cannot revive cleared memory
  const [company,setCompany]=useState(()=>{try{return JSON.parse(localStorage.getItem('lawhati-company'))||{name:'',address:'',phone:'',email:'',website:''}}catch{return {name:'',address:'',phone:'',email:'',website:''}}});
  const locationLink=()=>{const lat=String(company.latitude??'').trim(),lon=String(company.longitude??'').trim(),customUrl=String(company.locationUrl??'').trim(),address=String(company.address??'').trim();if(lat||lon){if(!lat||!lon)return '';const a=Number(lat),b=Number(lon);if(!Number.isFinite(a)||!Number.isFinite(b)||a < -90||a > 90||b < -180||b > 180)return '';return 'https://www.google.com/maps?q='+encodeURIComponent(a+','+b);}if(customUrl){try{const parsed=new URL(customUrl);if(!['http:','https:'].includes(parsed.protocol))return '';return parsed.href;}catch{return '';}}if(address)return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(address);return '';};
  const addLocationQr=()=>{const url=locationLink();if(!url){setNotice(tr("أدخل رابط الموقع أو العنوان أو الإحداثيات أولاً."));return;}const id='location-qr'+Date.now();const src='https://api.qrserver.com/v1/create-qr-code/?size=500x500&data='+encodeURIComponent(url);commit([...items,{id,type:'image',src,x:350,y:80,width:180,height:180,sourceWidth:500,sourceHeight:500,locationQr:true}]);setSelected(id);setTool('location');setNotice(tr("أُضيف رابط QR للموقع كصورة؛ يلزم اتصال بالإنترنت لتحميلها."));};
@@ -145,6 +146,9 @@ export default function App(){
  // Nothing is written until the saved design has been loaded, so the
  // slim first paint can never overwrite the complete saved design.
  const designReadyRef=useRef(false),designEditedBeforeReadyRef=useRef(false),designLoadStartedRef=useRef(false),initialItemsRef=useRef(items),saveTimerRef=useRef(null),saveWarningRef=useRef(false);
+ const designReadyPromiseRef=useRef(null),designReadyResolveRef=useRef(null),adoptingDesignRef=useRef(false);
+ if(!designReadyPromiseRef.current)designReadyPromiseRef.current=new Promise(r=>{designReadyResolveRef.current=r;});
+ const markDesignReady=()=>{designReadyRef.current=true;designReadyResolveRef.current?.();};
  const saveDesignNow=next=>{
   persistDesignHonest(next).then(result=>{
    if(!result.ok){saveWarningRef.current=true;setNotice(result.warning||DESIGN_SAVE_WARNING,0);}
@@ -152,7 +156,7 @@ export default function App(){
   }).catch(()=>{saveWarningRef.current=true;setNotice(DESIGN_SAVE_WARNING,0);});
  };
  useEffect(()=>{
-  if(!designReadyRef.current){if(items!==initialItemsRef.current)designEditedBeforeReadyRef.current=true;return;}
+  if(!designReadyRef.current){if(items!==initialItemsRef.current&&!adoptingDesignRef.current)designEditedBeforeReadyRef.current=true;return;}
   if(saveTimerRef.current)clearTimeout(saveTimerRef.current);
   saveTimerRef.current=setTimeout(()=>{saveTimerRef.current=null;saveDesignNow(itemsRef.current);},500);
   return()=>{if(saveTimerRef.current){clearTimeout(saveTimerRef.current);saveTimerRef.current=null;}};
@@ -172,11 +176,13 @@ export default function App(){
  };
  const saveTemplateMemoryNow=async(id=activeTemplateRef.current,state=null,guard=resetGuardRef.current)=>{
   if(!id)return null;
+  const gen=templateGenRef.current;
   let base=state||templateStateNow();
   if(guard.size&&!state?.writtenItems){
    const existing=await loadTemplateSnapshot(id).catch(()=>null);
    if(existing)base={...base,items:mergedWrittenItems(base.items,guard,existing.items)};
   }
+  if(gen!==templateGenRef.current)return null; // fresh start/delete superseded this save
   const snap={...makeTemplateSnapshot(id,base),resetGuardIds:[...guard]};
   await persistTemplateSnapshot(snap).catch(()=>{});
   return snap;
@@ -234,21 +240,25 @@ export default function App(){
  useEffect(()=>{
   if(designLoadStartedRef.current)return;
   designLoadStartedRef.current=true;
-  loadInitialDesign(initialItemsRef.current).then(result=>{
-   designReadyRef.current=true;
-   if(designEditedBeforeReadyRef.current){saveDesignNow(itemsRef.current);}
+  loadInitialDesign(initialItemsRef.current).then(async result=>{
+   if(designEditedBeforeReadyRef.current){markDesignReady();saveDesignNow(itemsRef.current);}
    else{
+    adoptingDesignRef.current=true;
     const loaded=clampImages(removeStrayPlaceholderTexts(result.items,company).items);
-    setItems(loaded);
-    // Reopening the app returns the active template's last written
-    // edit, even if a text was reset before closing.
+    setItems(loaded);itemsRef.current=loaded;
+    // 0.3.8: adoption completes BEFORE the design is ready and
+    // before any template tap can run, so a tap during load can
+    // never fresh-overwrite the saved edited design (Hilal's menu
+    // lost its orange background, signature and written lines).
     const tid=activeTemplateRef.current||inferTemplateIdFromItems(loaded,PAPER_TEMPLATES,TEMPLATE_VARIANTS);
     if(tid){
      if(!activeTemplateRef.current)setActiveTemplateId(tid);
-     loadTemplateSnapshot(tid).then(async snap=>{
+     try{
+      const snap=await loadTemplateSnapshot(tid);
       if(isTemplateSnapshot(snap,tid)&&(snap.resetGuardIds||[]).length){
        resetGuardRef.current=new Set();
-       setItems(clampImages(removeStrayPlaceholderTexts(copy(snap.items),company).items));
+       const restored=clampImages(removeStrayPlaceholderTexts(copy(snap.items),company).items);
+       setItems(restored);itemsRef.current=restored;
        if(snap.print){setPrint(normalizePrintFieldSettings({...initial,...snap.print}));setDpiManual(!!snap.print.dpiManual);}
        if(snap.background)setBg(snap.background);
        if(snap.primaryColor)setGold(snap.primaryColor);
@@ -256,16 +266,16 @@ export default function App(){
        setSelected(snap.selected||snap.items[0]?.id||null);
        await persistTemplateSnapshot({...snap,resetGuardIds:[]}).catch(()=>{});
        setNotice(tr("رجع آخر تعديل مكتوب لهذا القالب كما تركته."),3000);
-      }else if(!snap){
-       // Adopt the design already on the phone as this template's
-       // last written edit (upgrade path), never overwrite it fresh.
+      }else if(!snap&&loaded.length){
        await saveTemplateMemoryNow(tid,{items:loaded,print,background:bg,primaryColor:gold,colorBaseline,selected:loaded[0]?.id||null,projectName},new Set());
       }
-     }).catch(()=>{});
+     }catch{}
     }
+    adoptingDesignRef.current=false;
+    markDesignReady();
    }
    if(result.warning){saveWarningRef.current=result.warning===DESIGN_SAVE_WARNING;setNotice(result.warning,0);}
-  }).catch(()=>{designReadyRef.current=true;saveWarningRef.current=true;setNotice(DESIGN_SAVE_WARNING,0);});
+  }).catch(()=>{adoptingDesignRef.current=false;markDesignReady();saveWarningRef.current=true;setNotice(DESIGN_SAVE_WARNING,0);});
  },[]);
  const onFrameGrow=(next,nextW)=>{const g=Math.min(4,Math.max(1,Math.round(Number(next)*100)/100));
   if(g>frameGrow&&itemsRef.current.some(it=>it.type==='image'&&it.frameContain))
@@ -291,9 +301,13 @@ export default function App(){
   setNotice(tr("رجع آخر تعديل مكتوب لقالب ")+t.name+tr(" كما تركته."),3000);
  };
  const openTemplate=async(t,fresh)=>{
+  // 0.3.8: never apply a template before the saved design has
+  // loaded and been adopted as its template's last edit.
+  if(!designReadyRef.current)await designReadyPromiseRef.current;
   // Leaving a template saves its last written edit first (a reset
   // text keeps its written version in memory, see resetGuard).
-  if(activeTemplateRef.current&&activeTemplateRef.current!==t.id)await saveTemplateMemoryNow(activeTemplateRef.current);
+  const leavingId=activeTemplateRef.current||inferTemplateIdFromItems(itemsRef.current,PAPER_TEMPLATES,TEMPLATE_VARIANTS);
+  if(leavingId&&leavingId!==t.id)await saveTemplateMemoryNow(leavingId);
   if(activeTemplateRef.current===t.id&&!fresh){setTool('text');setNotice(tr("أنت في قالب ")+t.name+tr(" وآخر تعديل مكتوب فيه محفوظ."),3000);return;}
   const snap=fresh?null:await loadTemplateSnapshot(t.id).catch(()=>null);
   setActiveTemplateId(t.id);
@@ -311,16 +325,25 @@ export default function App(){
  const applyTemplate=t=>openTemplate(t,()=>{commit(buildActivityTemplateItems(t));setBg(t.bg);setGold(t.gold);setColorBaseline({background:t.bg,primary:t.gold});setSelected('brand');setTool('text');setNotice(tr("تم تطبيق قالب ")+t.name+tr("؛ يمكنك تعديل النصوص والألوان والعناصر بحرية. آخر تعديل تكتبه سيُحفظ لهذا القالب."));});
  const applyPaperTemplate=t=>openTemplate(t,()=>{const next=buildPaperTemplateItems(t,company);commit(next);setDpiManual(false);setPrint(p=>normalizePrintFieldSettings({...p,kind:'paper',material:'Paper',width:t.w,height:t.h,printSizeW:t.w,printSizeH:t.h,finish:'Matte',dpi:300,dpiManual:false,frameGrow:1,frameWidth:900,orientationStates:undefined}));setBg(t.bg);setGold(t.gold);setColorBaseline({background:t.bg,primary:t.gold});setSelected(next[0]?.id||null);setTool('text');setNotice(tr("تم تطبيق قالب ")+t.name+tr(" بمقاسه الفعلي؛ جميع النصوص والأشكال قابلة للتعديل. آخر تعديل تكتبه سيُحفظ لهذا القالب."));});
  const restartCurrentTemplate=async()=>{
-  const t=[...PAPER_TEMPLATES,...TEMPLATE_VARIANTS].find(x=>x.id===activeTemplateRef.current);
+  const t=[...PAPER_TEMPLATES,...TEMPLATE_VARIANTS].find(x=>x.id===activeTemplateRef.current)
+    ||[...PAPER_TEMPLATES,...TEMPLATE_VARIANTS].find(x=>x.id===inferTemplateIdFromItems(itemsRef.current,PAPER_TEMPLATES,TEMPLATE_VARIANTS));
   if(!t)return;
-  await clearTemplateSnapshot(t.id).catch(()=>{});
+  // 0.3.8: fresh start truly clears memory+guard and stays fresh:
+  // cancel pending autosave, invalidate in-flight stale saves,
+  // clear stored snapshot, then persist the fresh state explicitly.
+  templateGenRef.current++;
+  if(templateSaveTimerRef.current){clearTimeout(templateSaveTimerRef.current);templateSaveTimerRef.current=null;}
   resetGuardRef.current=new Set();
+  await clearTemplateSnapshot(t.id).catch(()=>{});
   const isPaper=PAPER_TEMPLATES.some(x=>x.id===t.id);
-  // Reapply fresh without the memory restore path.
-  setActiveTemplateId(null);
-  if(isPaper){const next=buildPaperTemplateItems(t,company);commit(next);setDpiManual(false);setPrint(p=>normalizePrintFieldSettings({...p,kind:'paper',material:'Paper',width:t.w,height:t.h,printSizeW:t.w,printSizeH:t.h,finish:'Matte',dpi:300,dpiManual:false,frameGrow:1,frameWidth:900,orientationStates:undefined}));setBg(t.bg);setGold(t.gold);setColorBaseline({background:t.bg,primary:t.gold});setSelected(next[0]?.id||null);}
-  else{commit(buildActivityTemplateItems(t));setBg(t.bg);setGold(t.gold);setColorBaseline({background:t.bg,primary:t.gold});setSelected('brand');}
+  let next,printNext=print;
+  if(isPaper){next=buildPaperTemplateItems(t,company);setDpiManual(false);printNext=normalizePrintFieldSettings({...print,kind:'paper',material:'Paper',width:t.w,height:t.h,printSizeW:t.w,printSizeH:t.h,finish:'Matte',dpi:300,dpiManual:false,frameGrow:1,frameWidth:900,orientationStates:undefined});setPrint(printNext);}
+  else next=buildActivityTemplateItems(t);
+  commit(next);itemsRef.current=next;
+  setBg(t.bg);setGold(t.gold);setColorBaseline({background:t.bg,primary:t.gold});
+  setSelected(isPaper?(next[0]?.id||null):'brand');
   setActiveTemplateId(t.id);setTool('text');
+  await saveTemplateMemoryNow(t.id,{items:next,print:printNext,background:t.bg,primaryColor:t.gold,colorBaseline:{background:t.bg,primary:t.gold},selected:isPaper?(next[0]?.id||null):'brand',projectName},new Set());
   setNotice(tr("بدأ قالب ")+t.name+tr(" من جديد، ومُسح آخر تعديل محفوظ له."),3000);
  };
  const addText=()=>{const id='txt'+Date.now();commit([...items,stampTextBaseline({id,type:'text',text:tr("نص جديد"),x:280,y:120,width:340,fontSize:42,fontFamily:'Tahoma',align:'center',lineHeight:1.2,letterSpacing:0,fill:gold,bold:true},gold)]);setSelected(id);setTool('text');markExplicitFocus();setTimeout(()=>{const box=document.querySelector('[data-lawhati-text-content]');if(box){box.focus();box.select?.();}},60)};

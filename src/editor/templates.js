@@ -137,7 +137,7 @@ export function buildPaperTemplateItems(t, company = {}) {
   });
   const fitFont=(item,maxLines)=>{
     let guard=0;
-    while(estimatedTextLines(item)>maxLines && item.fontSize>14 && guard++<40) item.fontSize-=1;
+    while(estimatedTextLines(item)>maxLines && item.fontSize>13 && guard++<60) item.fontSize-=1;
   };
   next.forEach(item=>{
     if(item.type!=='text')return;
@@ -152,7 +152,7 @@ export function buildPaperTemplateItems(t, company = {}) {
     if(item.id==='lh-sub')item.text=companyLine(contact);
     if((item.id==='lb-footer'||item.id==='mn-footer')&&(company.address||company.phone||company.email||company.website))item.text=companyLine(contact.filter(f=>String(f.value).trim()&&![tr("العنوان"),tr("البريد الإلكتروني"),tr("الموقع الإلكتروني"),'+968 0000 0000'].includes(String(f.value).trim())));
     if(['pc-brand','lh-brand','lb-brand'].includes(item.id))fitFont(item,1);
-    if(['lh-sub','inv-company','pc-contact','pc-web','lb-footer','mn-footer'].includes(item.id))fitFont(item,2);
+    if(['lh-sub','inv-company','pc-contact','pc-web','lb-footer','mn-footer'].includes(item.id))fitFont(item,1);
   });
   return next.map(stampTextDefaults);
 }

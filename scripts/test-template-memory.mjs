@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { makeTemplateSnapshot, isTemplateSnapshot, inferTemplateIdFromItems } from '../src/editor/templateMemory.js';
 import { persistTemplateSnapshot, loadTemplateSnapshot, clearTemplateSnapshot } from '../src/editor/designStorage.js';
 import { PAPER_TEMPLATES, TEMPLATE_VARIANTS, buildPaperTemplateItems } from '../src/editor/templates.js';
+import { estimatedTextLines } from '../src/editor/boardOrientation.js';
 import { resetSelectedText } from '../src/editor/textReset.js';
 
 let pass = 0;
@@ -95,11 +96,49 @@ ok(inferTemplateIdFromItems(menuItems, PAPER_TEMPLATES, TEMPLATE_VARIANTS) === '
 ok(inferTemplateIdFromItems(cardItems, PAPER_TEMPLATES, TEMPLATE_VARIANTS) === 'business-card', 'existing card design inferred as business-card');
 ok(inferTemplateIdFromItems([], PAPER_TEMPLATES, TEMPLATE_VARIANTS) === null, 'blank design infers nothing');
 
+
+// 0.3.8 seeded OLD saved design (pre-memory upgrade): edited menu with
+// orange background + signature must be adopted, never fresh-overwritten.
+const oldMenu = buildPaperTemplateItems(menu, { address: 'مكان', phone: '+968 9000 0000', email: 'a@b.co' })
+  .map((x) => x.id === 'mn-items1' ? { ...x, text: 'صنف مكتوب ........................ 9.999 ر.ع' } : x);
+oldMenu.push({ id: 'signature123', type: 'image', signature: true, src: 'data:image/png;base64,AAAA', x: 80, y: 980, width: 260, height: 90 });
+ok(inferTemplateIdFromItems(oldMenu, PAPER_TEMPLATES, TEMPLATE_VARIANTS) === 'menu', 'seeded old menu inferred');
+await persistTemplateSnapshot(makeTemplateSnapshot('menu',
+  { items: oldMenu, print: { width: 21, height: 29.7 }, background: '#c85a10', primaryColor: '#e8bd79' }), deps);
+back = await loadTemplateSnapshot('menu', deps);
+ok(back.background === '#c85a10', 'adopted orange background restored');
+ok(back.items.some((x) => x.signature), 'adopted signature restored');
+ok(back.items.find((x) => x.id === 'mn-items1').text.includes('9.999'), 'adopted written lines restored');
+// Company footer fits one line, no overlap wrap.
+const footer = oldMenu.find((x) => x.id === 'mn-footer');
+ok(estimatedTextLines(footer) <= 1, 'company footer fits one line (font ' + footer.fontSize + ')');
+
+
+// 0.3.8: per-template memory across ALL 44 (paper + activity), and
+// fresh start clears only that template and stays fresh on return.
+for (const t of [...PAPER_TEMPLATES, ...TEMPLATE_VARIANTS]) {
+  const items = PAPER_TEMPLATES.includes(t) ? buildPaperTemplateItems(t, {}) : [{ id: 'brand', type: 'text', text: t.title }];
+  await persistTemplateSnapshot(makeTemplateSnapshot(t.id, { items, background: t.bg }), deps);
+}
+let allOk = true;
+for (const t of [...PAPER_TEMPLATES, ...TEMPLATE_VARIANTS]) {
+  const snap = await loadTemplateSnapshot(t.id, deps);
+  if (!isTemplateSnapshot(snap, t.id) || snap.background !== t.bg) allOk = false;
+}
+ok(allOk, 'last-edit memory verified across all 44 templates');
+await clearTemplateSnapshot('menu', deps);
+const freshMenu = buildPaperTemplateItems(menu, {});
+await persistTemplateSnapshot(makeTemplateSnapshot('menu', { items: freshMenu, background: menu.bg }), deps);
+back = await loadTemplateSnapshot('menu', deps);
+ok(back.background === menu.bg && !JSON.stringify(back.items).includes('9.999') && !back.items.some((x) => x.signature),
+  'fresh start stays fresh on return (no last writing revives)');
+ok((await loadTemplateSnapshot('business-card', deps)) !== null, 'fresh start leaves other templates memory intact');
+
 // App wiring.
 const app = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 for (const needle of ['lawhati-active-template', 'saveTemplateMemoryNow', 'loadTemplateSnapshot',
   'resetGuardRef', 'بدء القالب الحالي من جديد', 'رجع آخر تعديل مكتوب',
-  'يرجع عند الرجوع إليه أو إعادة فتح التطبيق', 'data-lawhati-template-restart']) {
+  'يرجع عند الرجوع إليه أو إعادة فتح التطبيق', 'data-lawhati-template-restart', 'designReadyPromiseRef', 'adoptingDesignRef', 'await designReadyPromiseRef.current', 'templateGenRef']) {
   ok(app.includes(needle), 'App wiring: ' + needle);
 }
 ok((app.match(/openTemplate\(t,/g) || []).length === 2, 'both template kinds open through memory');
