@@ -42,7 +42,7 @@ export function applyBackgroundToItems(items, background, canvasWidth = 900, can
     if (!isBoardCoverShape(it, canvasWidth, canvasHeight)) return it;
     if (normalizeBackground(it.fill, '') === bg && !it.gradientStops) return it;
     changed = true;
-    return { ...it, fill: bg, gradientStops: undefined, gradientStart: undefined, gradientEnd: undefined };
+    return { ...it, fill: bg, gradientStops: undefined, gradientStart: undefined, gradientEnd: undefined, gradientPreset: undefined, gradientDirection: undefined };
   });
   return changed ? next : items;
 }
