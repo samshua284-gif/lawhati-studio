@@ -1,0 +1,17 @@
+import fs from 'node:fs';
+import assert from 'node:assert';
+const notices=fs.readFileSync('THIRD_PARTY_NOTICES.md','utf8');
+assert.equal(notices,fs.readFileSync('public/THIRD_PARTY_NOTICES.md','utf8'));
+for(const s of ['BSD 3-Clause','Xintao Wang','do not endorse','MIT License','ISC License','Apache License','SIL OPEN FONT LICENSE','Real-ESRGAN','ONNX Runtime','Lucide','AndroidX','Cairo','Noto Naskh Arabic','Playfair Display'])assert(notices.includes(s),s);
+const css=fs.readFileSync('src/style.css','utf8');
+assert(!css.includes('fonts.googleapis')&&!css.includes('fonts.gstatic'),'online fonts');
+const faces=[...css.matchAll(/url\('\/fonts\/([^']+)'\)/g)].map(m=>m[1]);
+assert(faces.length>=70,'faces '+faces.length);
+for(const f of faces)assert(fs.existsSync('public/fonts/'+f),f);
+for(const fam of ['Cairo','Alexandria','Tajawal','IBM Plex Sans Arabic','Noto Naskh Arabic','Inter','Montserrat','Poppins','Roboto','Playfair Display','Lora'])assert(css.includes(`font-family:'${fam}'`),fam);
+assert(css.includes('U+0600-06FF'),'arabic range');
+const app=fs.readFileSync('src/App.jsx','utf8');
+assert(app.includes('data-lawhati-licences')&&app.includes('THIRD_PARTY_NOTICES.md'),'in-app licences');
+const readme=fs.readFileSync('README.md','utf8');
+assert(!readme.includes('لم يُتحقق منه بعد')&&readme.includes('BSD-3-Clause'),'readme');
+console.log('notices/offline fonts PASS',faces.length,'faces');

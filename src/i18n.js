@@ -2,6 +2,9 @@
 // tr() translates interface strings only; user design texts are variables
 // and are never passed through here, so they stay exactly as written.
 export const STRINGS={
+ "التراخيص": "Licences",
+ "تراخيص الطرف الثالث": "Third-party licences",
+ "جارٍ التحميل…": "Loading…",
  "لافتات ولوحات": "Signs and Boards",
  "حسب الخامة": "By Material",
  "ملابس وأزياء": "Clothing and Fashion",

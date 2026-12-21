@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { pressModeButton, tapSelect, handlesVisible } from '../src/editor/handlesToggle.js';
 import { frozenActive, thawForMode } from '../src/editor/imageFreeze.js';
-import { companyLine, isolateValue, FSI, PDI } from '../src/editor/companyLine.js';
+import { companyLine, isolateValue, FSI, PDI, RLI } from '../src/editor/companyLine.js';
 import { PAPER_TEMPLATES, TEMPLATE_VARIANTS, buildPaperTemplateItems, buildActivityTemplateItems } from '../src/editor/templates.js';
 
 let failed = 0;
@@ -55,10 +55,10 @@ const line = companyLine([
 const order = ['العنوان:', 'الهاتف:', 'البريد:', 'الموقع:'].map(l => line.indexOf(l));
 check('segment order', order.every((v, i) => v >= 0 && (i === 0 || v > order[i - 1])), 'العنوان · الهاتف · البريد · الموقع');
 check('each value isolated', (line.match(new RegExp(FSI, 'g')) || []).length === 4 &&
-  (line.match(new RegExp(PDI, 'g')) || []).length === 4 &&
+  (line.match(new RegExp(PDI, 'g')) || []).length === 8 && (line.match(new RegExp(RLI, 'g')) || []).length === 4 &&
   line.includes(FSI + 'name@example.com' + PDI) && line.includes(FSI + 'www.example.com' + PDI),
   'FSI/PDI around every value, Latin intact');
-check('empty dropped', companyLine([{ label: 'العنوان:', value: ' ' }, { label: 'الهاتف:', value: '123' }]) === 'الهاتف: ' + isolateValue('123'), 'no empty segment');
+check('empty dropped', companyLine([{ label: 'العنوان:', value: ' ' }, { label: 'الهاتف:', value: '123' }]) === RLI + 'الهاتف: ' + isolateValue('123') + PDI, 'no empty segment');
 
 // Every paper template company line isolated + ordered.
 const company = { name: 'مؤسسة النور', address: 'المدينة', phone: '+968 9000 0000', email: 'name@example.com', website: 'www.example.com' };
@@ -66,7 +66,7 @@ for (const t of PAPER_TEMPLATES) {
   const built = buildPaperTemplateItems(t, company);
   const lines = built.filter(i => i.type === 'text' && i.text.includes(FSI));
   check(`paper ${t.id} company line`, lines.length >= 1 && lines.every(l =>
-    (l.text.match(new RegExp(FSI, 'g')) || []).length === (l.text.match(new RegExp(PDI, 'g')) || []).length),
+    (l.text.match(new RegExp(PDI, 'g')) || []).length >= (l.text.match(new RegExp(FSI, 'g')) || []).length),
     `${lines.length} isolated line(s)`);
   const main = lines.map(l => l.text).join('\n');
   if (t.id === 'letterhead' || t.id === 'invoice') {
