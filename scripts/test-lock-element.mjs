@@ -19,7 +19,7 @@ check('patch gate', /const patch=\(id,p,opts\)=>\{if\(items\.find\(x=>x\.id===id
 check('body drag gate', /if\(!canDrag\|\|item\.locked\|\|frozen\)return;/.test(canvas),
   'finger drag on a locked photo body does nothing');
 check('text/shape drag gate', /draggable:false/.test(canvas) && /it\.locked/.test(readFileSync(new URL('../src/editor/shapeDrag.js', import.meta.url), 'utf8')) &&
-  /draggable=\{!panMode&&!it\.locked\}/.test(canvas), 'locked shape/text not draggable');
+  /draggable=\{TEXT_BODY_DRAGGABLE\}/.test(canvas) && /item\.locked/.test(readFileSync(new URL('../src/editor/textFixed.js', import.meta.url), 'utf8')), 'locked shape/text not draggable; text body fixed always (0.4.7)');
 
 // Touch simulation: finger drags the body and pulls a corner handle
 // and the rotate handle, through the same gates the canvas uses.

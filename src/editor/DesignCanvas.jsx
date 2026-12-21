@@ -10,6 +10,7 @@ import {pressModeButton} from './handlesToggle.js';
 import {boundShapeBox,SHAPE_ANCHOR_SIZE,SHAPE_ANCHOR_HIT} from './shapeTransform.js';
 import {konvaGradientProps} from './shapeGradient.js';
 import {pickShapeDragTarget,dragShapePosition} from './shapeDrag.js';
+import {TEXT_BODY_DRAGGABLE,canMoveTextByBorder,dragTextPosition} from './textFixed.js';
 
 // Near-white margin bands baked into the photo's own edges (a photo
 // of a printed photo on white paper) are not part of the photo
@@ -245,7 +246,7 @@ export default function DesignCanvas({items,onCommit,selected,setSelected,backgr
 // selection change or reset (react-konva skips unchanged props,
 // so scaleX={1} alone cannot clear a mutated node).
 if(!textTransformRef.current){let dirty=false;for(const it of items){if(it.type!=='text')continue;const n=stage.findOne('#'+it.id);if(n&&(Math.abs(n.scaleX()-1)>0.001||Math.abs(n.scaleY()-1)>0.001)){n.scaleX(1);n.scaleY(1);dirty=true;}}if(dirty)stage.batchDraw();}
-const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne('#'+selected+(sel?.type==='image'?'-proxy':''));trRef.current.nodes(node&&canTransformItem(sel)&&!frozenActive(sel,thawed)?[node]:[]);trRef.current.getLayer()?.batchDraw();},[selected,items,panMode,mode,zoom,effW,effH,scale,thawed]);
+const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne('#'+selected+(sel?.type==='image'?'-proxy':''));trRef.current.nodes(node&&canTransformItem(sel)&&!frozenActive(sel,thawed)?[node]:[]);const back=trRef.current.findOne('.back');if(back)back.draggable(sel?.type!=='text');trRef.current.getLayer()?.batchDraw();},[selected,items,panMode,mode,zoom,effW,effH,scale,thawed]);
  // Fit the whole board inside the preview frame in both directions
  // (0.2.11): a vertical board used to scale to screen width and stretch
  // far beyond the screen. Zoom enlarges from that fitted size.
@@ -335,7 +336,51 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
   window.addEventListener('mousemove',move);window.addEventListener('mouseup',end);
   return true;
  };
- const startStagePress=e=>{if(startShapeDrag(e))return;startPan(e);};
+ // 0.4.7, Hilal: «الكتابه تتحرك بدون مربع المقابض ارجو تثبيتها
+ // في كل مواضع الكتابه في المحرر لاتتحرك الا بتحريك المقابض» —
+ // writing is fixed: its body only selects it. Once the handles
+ // box is shown, dragging the box BORDER deliberately moves the
+ // writing (custom touch path, clamped inside the board); the
+ // handles themselves still resize/rotate via Konva, and the
+ // Transformer back proxy drag is disabled for text so no press
+ // inside the box can pull the writing.
+ const startTextBorderDrag=e=>{
+  if(panMode)return false;
+  const target=e.target;
+  if(!target||target===target.getStage())return false;
+  const tname=target.name?.()||'';
+  if(target.getParent()?.className==='Transformer'&&tname!=='back')return false;
+  const item=items.find(it=>it.id===selected);
+  if(!item||item.type!=='text')return false;
+  const stage=target.getStage();const rect=stage?.container()?.getBoundingClientRect();
+  const p0=evtPoint(e);if(!rect||!(rect.width>0))return false;
+  const displayScale=rect.width/effW;
+  const point={x:(p0.x-rect.left)/displayScale,y:(p0.y-rect.top)/displayScale};
+  const node=stage.findOne('#'+item.id);if(!node)return false;
+  const height=node.height();
+  if(!canMoveTextByBorder(item,point,{selectedId:selected,panMode,band:18/displayScale,height,isFrozen:it=>frozenActive(it,thawed)}))return false;
+  e.cancelBubble=true;if(e.evt?.cancelable)e.evt.preventDefault();
+  const orig={x:node.x(),y:node.y()};let moved=false,last=orig;
+  const pt=ev=>{const t=ev.touches?.[0]||ev.changedTouches?.[0];return t?{x:t.clientX,y:t.clientY}:{x:ev.clientX,y:ev.clientY};};
+  const move=ev=>{
+   if(ev.cancelable)ev.preventDefault();
+   last=dragTextPosition(p0,pt(ev),orig,item,effW,effH,displayScale,height);
+   if(Math.abs(last.x-orig.x)+Math.abs(last.y-orig.y)>0.5)moved=true;
+   node.x(last.x);node.y(last.y);node.getLayer()?.batchDraw();
+   trRef.current?.forceUpdate?.();trRef.current?.getLayer()?.batchDraw();
+  };
+  const end=()=>{
+   window.removeEventListener('touchmove',move);window.removeEventListener('touchend',end);
+   window.removeEventListener('touchcancel',end);window.removeEventListener('mousemove',move);
+   window.removeEventListener('mouseup',end);
+   if(moved)patch(item.id,{x:last.x,y:last.y});
+  };
+  window.addEventListener('touchmove',move,{passive:false});
+  window.addEventListener('touchend',end);window.addEventListener('touchcancel',end);
+  window.addEventListener('mousemove',move);window.addEventListener('mouseup',end);
+  return true;
+ };
+ const startStagePress=e=>{if(startTextBorderDrag(e))return;if(startShapeDrag(e))return;startPan(e);};
  const startWrapPan=e=>{if(!panMode)return;const w=wrapRef.current;panRef.current={startX:e.clientX,startY:e.clientY,left:w?w.scrollLeft:0,top:w?w.scrollTop:0,pageTop:window.scrollY||0,moved:false,onStage:false};};
  const movePan=e=>{const pan=panRef.current,w=wrapRef.current;if(!pan||!w)return;const dx=e.clientX-pan.startX,dy=e.clientY-pan.startY;if(Math.abs(dx)+Math.abs(dy)>4)pan.moved=true;const maxTop=w.scrollHeight-w.clientHeight;const next=dragCanvasScroll(pan,dx,dy,{maxLeft:w.scrollWidth-w.clientWidth,maxTop,rtl:getComputedStyle(w).direction==='rtl'});w.scrollLeft=next.left;w.scrollTop=next.top;if(maxTop<=0&&window.scrollTo)window.scrollTo(0,Math.max(0,(pan.pageTop||0)-dy));};
  const endPan=()=>{const pan=panRef.current;panRef.current=null;if(pan&&!pan.moved&&pan.onStage&&mode!=='move')setSelected(null);}; // 0.2.49: in element-move the photo handles must stay visible («احيان تختفي مقابض الصوره لتحريكها») — an empty-frame tap/scroll there never drops the selection
@@ -439,7 +484,7 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
      (Hilal: «الصوره تتحرك والاطار يختفي»). */}
  <Layer><Rect width={effW} height={effH} fill={background} listening={false}/></Layer>
  <Layer clipX={FRAME_INSET} clipY={FRAME_INSET} clipWidth={effW-2*FRAME_INSET} clipHeight={effH-2*FRAME_INSET}>
- {orderFrameFillBehind(items,effH).filter(it=>!it.hidden).map(it=>it.type==='image'?<Picture key={it.id} item={it} selected={selected===it.id} canvasHeight={effH} baseCanvasHeight={baseH} canvasWidth={effW} scale={scale} canDrag={!panMode} frozen={frozenActive(it,thawed)} onBodyDragStart={frameDragStart} onBodyDrag={frameDragMove} onPick={()=>setSelected(it.id)} onPatch={(p,opts)=>patch(it.id,p,opts)}/>:it.type==='shape'?<VectorShape key={it.id} item={it} canvasHeight={effH} canvasWidth={effW} canDrag={!panMode} frozen={frozenActive(it,thawed)} onPick={()=>setSelected(it.id)} onPatch={p=>patch(it.id,p)}/>:<Text key={it.id} id={it.id} x={it.x} y={it.y} width={it.width} scaleX={1} scaleY={1} text={it.text} fontSize={it.fontSize} fontFamily={it.fontFamily||'Tahoma'} fontStyle={it.bold?'bold':'normal'} lineHeight={it.lineHeight||1.2} letterSpacing={effectiveLetterSpacing(it)} fill={it.fill} opacity={it.opacity??1} stroke={it.stroke||undefined} strokeWidth={it.strokeWidth||0} shadowColor={it.shadowColor||'#000000'} shadowBlur={it.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((it.shadowBlur||0)/2)} shadowEnabled={(it.shadowBlur||0)>0} rotation={it.rotation||0} locked={!!it.locked} align={it.align||'center'} draggable={!panMode&&!it.locked} dragBoundFunc={pos=>({x:Math.max(0,Math.min(effW-(it.width||0),pos.x)),y:Math.max(0,Math.min(effH-(it.fontSize||0),pos.y))})} onClick={()=>setSelected(it.id)} onTap={()=>setSelected(it.id)} onDragEnd={e=>patch(it.id,{x:e.target.x(),y:e.target.y()})} onTransformStart={e=>{const n=e.target;textTransformRef.current=startTextTransform(it,{x:it.x*scale,y:it.y*scale,width:(it.width||340)*scale,height:Math.max(1,n.height())*scale,rotation:(it.rotation||0)*Math.PI/180},scale,{x:n.scaleX(),y:n.scaleY()});}} onTransform={()=>{const st=textTransformRef.current;if(st&&st.id===it.id)st.anchor=st.anchor||trRef.current?.getActiveAnchor?.();}} onTransformEnd={e=>{const n=e.target;const st=textTransformRef.current&&textTransformRef.current.id===it.id?textTransformRef.current:startTextTransform(it,null,scale);const anchor=st.anchor||trRef.current?.getActiveAnchor?.();textTransformRef.current=null;const p=commitTextTransform(st,anchor,n.scaleX(),n.scaleY(),{x:n.x(),y:n.y(),rotation:n.rotation()});n.scaleX(1);n.scaleY(1);patch(it.id,p);}}/>)}
+ {orderFrameFillBehind(items,effH).filter(it=>!it.hidden).map(it=>it.type==='image'?<Picture key={it.id} item={it} selected={selected===it.id} canvasHeight={effH} baseCanvasHeight={baseH} canvasWidth={effW} scale={scale} canDrag={!panMode} frozen={frozenActive(it,thawed)} onBodyDragStart={frameDragStart} onBodyDrag={frameDragMove} onPick={()=>setSelected(it.id)} onPatch={(p,opts)=>patch(it.id,p,opts)}/>:it.type==='shape'?<VectorShape key={it.id} item={it} canvasHeight={effH} canvasWidth={effW} canDrag={!panMode} frozen={frozenActive(it,thawed)} onPick={()=>setSelected(it.id)} onPatch={p=>patch(it.id,p)}/>:<Text key={it.id} id={it.id} x={it.x} y={it.y} width={it.width} scaleX={1} scaleY={1} text={it.text} fontSize={it.fontSize} fontFamily={it.fontFamily||'Tahoma'} fontStyle={it.bold?'bold':'normal'} lineHeight={it.lineHeight||1.2} letterSpacing={effectiveLetterSpacing(it)} fill={it.fill} opacity={it.opacity??1} stroke={it.stroke||undefined} strokeWidth={it.strokeWidth||0} shadowColor={it.shadowColor||'#000000'} shadowBlur={it.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((it.shadowBlur||0)/2)} shadowEnabled={(it.shadowBlur||0)>0} rotation={it.rotation||0} locked={!!it.locked} align={it.align||'center'} draggable={TEXT_BODY_DRAGGABLE} onClick={()=>setSelected(it.id)} onTap={()=>setSelected(it.id)} onTransformStart={e=>{const n=e.target;textTransformRef.current=startTextTransform(it,{x:it.x*scale,y:it.y*scale,width:(it.width||340)*scale,height:Math.max(1,n.height())*scale,rotation:(it.rotation||0)*Math.PI/180},scale,{x:n.scaleX(),y:n.scaleY()});}} onTransform={()=>{const st=textTransformRef.current;if(st&&st.id===it.id)st.anchor=st.anchor||trRef.current?.getActiveAnchor?.();}} onTransformEnd={e=>{const n=e.target;const st=textTransformRef.current&&textTransformRef.current.id===it.id?textTransformRef.current:startTextTransform(it,null,scale);const anchor=st.anchor||trRef.current?.getActiveAnchor?.();textTransformRef.current=null;const p=commitTextTransform(st,anchor,n.scaleX(),n.scaleY(),{x:n.x(),y:n.y(),rotation:n.rotation()});n.scaleX(1);n.scaleY(1);patch(it.id,p);}}/>)}
  </Layer>
  <Layer><Rect id="lawhati-editor-frame" x={FRAME_INSET} y={FRAME_INSET} width={effW-2*FRAME_INSET} height={effH-2*FRAME_INSET} stroke="#e9b94f" strokeWidth={5} cornerRadius={15} listening={false}/></Layer>
  <Layer>

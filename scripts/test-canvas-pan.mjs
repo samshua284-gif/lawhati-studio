@@ -181,7 +181,7 @@ assert.match(canvas, /canDrag=\{!panMode\}/, 'elements draggable in element-move
 assert.match(canvas, /const panMode=mode==='pan';/, '0.2.94: pan press hides handles at any zoom, button never greyed (Hilal); element-move available after zoom');
 assert.match(canvas, /modeBtn\('move',tr\(\"تحريك العنصر\"\),false\)/, 'element-move button never disabled (0.2.29)');
 assert.match(canvas, /modeBtn\('pan',tr\(\"تحريك العرض\"\),false\)/, '0.2.94: view-pan button never greyed, hides handles at 100% too');
-assert.match(canvas, /draggable=\{!panMode&&!it\.locked\}/, 'text not draggable in pan mode');
+assert.match(canvas, /draggable=\{TEXT_BODY_DRAGGABLE\}/, 'text body fixed in every mode incl. pan (0.4.7)');
 assert.match(canvas, /const node=panMode\?null:stage\.findOne/, 'transformer hidden in pan mode, attached to photo proxy box (0.2.31)');
 assert.match(canvas, /clipX=\{FRAME_INSET\} clipY=\{FRAME_INSET\} clipWidth=\{effW-2\*FRAME_INSET\} clipHeight=\{effH-2\*FRAME_INSET\}/, 'items clipped at gold editor frame (0.2.33)');
 assert.ok(canvas.indexOf('clipWidth={effW-2*FRAME_INSET}') < canvas.indexOf('stroke="#e9b94f" strokeWidth={5}'), 'gold frame drawn after (above) items, never hidden behind image');
