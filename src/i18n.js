@@ -670,6 +670,15 @@ export const STRINGS={
  "مقاس صغير يُقرأ من قرب كالبطاقة والورقة، فيحتاج أعلى دقة.": "A small size is read up close, like a card or sheet, so it needs the highest resolution.",
  " اختيارك اليدوي يبقى كما هو.": " Your manual choice stays as it is.",
  " اختيرت تلقائيًا، ويمكنك تغييرها يدويًا.": " Chosen automatically; you can change it manually.",
+ "تجميد الصورة": "Freeze Image",
+ "إلغاء تجميد الصورة": "Unfreeze Image",
+ "مجمدة": "Frozen",
+ "جُمّدت الصورة؛ اللمس يمر فوقها إلى النصوص، واضغط «تحريك العنصر» لفتحها وتحريكها.": "Image frozen; touches pass over it to the texts. Press Move element to unlock and move it.",
+ "أُلغي تجميد الصورة؛ صارت تتحرك وتُحدد باللمس كالمعتاد.": "Image unfrozen; it moves and selects by touch as usual.",
+ "الصورة مجمدة: لا تتحرك ولا تُحدد باللمس، واللمس يمر إلى ما فوقها. اضغط «تحريك العنصر» لفتحها وتحريكها، و«تحريك العرض» يعيد تجميدها.": "The image is frozen: it does not move or select by touch, and touches pass to what is above it. Press Move element to unlock and move it; Pan view refreezes it.",
+ "جمّد الصورة بعد وضعها في مكانها، فلا تتحرك خطأً أثناء تحريك النصوص فوقها.": "Freeze the image once it is placed, so it never moves by mistake while you move the texts above it.",
+ "يعيد المحاذاة وتباعد الأسطر والمؤثرات إلى الأصلي، ويبقي كلمات النص وخطه ومقاسه ولونه وموضعه كما هي.": "Resets alignment, line spacing and effects only; the words, font, size, colour and place stay as they are.",
+ "يعيد شفافية هذا الشكل وظله إلى الأصلي، ويبقي تعبئته وحدوده وموضعه ومقاسه كما هي.": "Resets this shape's opacity and shadow only; its fill, border, place and size stay as they are."
 };
 const REVERSE={};
 for(const [ar,en] of Object.entries(STRINGS)) if(!(en in REVERSE)) REVERSE[en]=ar;

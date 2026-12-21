@@ -10,13 +10,13 @@ let failed = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}: ${detail}`); if (!ok) failed++; };
 
 const canvas = readFileSync(new URL('../src/editor/DesignCanvas.jsx', import.meta.url), 'utf8');
-check('proxy carries locked + gate', /canTransformItem\(selectedItem\)&&<Rect locked=/.test(canvas),
+check('proxy carries locked + gate', /canTransformItem\(selectedItem\)&&!frozenActive\(selectedItem,thawed\)&&<Rect locked=/.test(canvas),
   'locked photo renders no transformer proxy');
-check('transformer gate', /trRef\.current\.nodes\(node&&canTransformItem\(sel\)\?\[node\]:\[\]\)/.test(canvas),
+check('transformer gate', /trRef\.current\.nodes\(node&&canTransformItem\(sel\)&&!frozenActive\(sel,thawed\)\?\[node\]:\[\]\)/.test(canvas),
   'no transformer node for a locked element of any type');
 check('patch gate', /const patch=\(id,p,opts\)=>\{if\(items\.find\(x=>x\.id===id\)\?\.locked\)return;/.test(canvas),
   'no geometry patch reaches a locked element');
-check('body drag gate', /if\(!canDrag\|\|item\.locked\)return;/.test(canvas),
+check('body drag gate', /if\(!canDrag\|\|item\.locked\|\|frozen\)return;/.test(canvas),
   'finger drag on a locked photo body does nothing');
 check('text/shape drag gate', /draggable:canDrag&&!item\.locked/.test(canvas) &&
   /draggable=\{!panMode&&!it\.locked\}/.test(canvas), 'locked shape/text not draggable');

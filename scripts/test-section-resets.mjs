@@ -17,13 +17,13 @@ assert.equal(reset.rotation, 0, 'rotation back to 0');
 assert.equal(reset.opacity, 1, 'opacity back to 100%');
 assert.equal(reset.shadowBlur, 0, 'shadow strength back to 0');
 assert.equal(reset.shadowColor, '#000000', 'shadow colour default');
-assert.equal(reset.stroke, '', 'text border removed to original');
-assert.equal(reset.strokeWidth, 0, 'border width original');
+assert.equal(reset.stroke, '#00ff00', 'text border colour preserved');
+assert.equal(reset.strokeWidth, 5, 'border width preserved');
 assert.equal(reset.text, text.text, 'content untouched');
 assert.deepEqual([reset.x, reset.y, reset.width], [120, 80, 340], 'position/size untouched');
 assert.equal(other.rotation, 20, 'other element untouched');
-assert.equal(elementEffectDefaults(other).stroke, '#f5dfaa', 'shape border default');
-assert.equal(elementEffectDefaults(other).strokeWidth, 2, 'shape border width default');
+assert.equal(elementEffectDefaults(other).stroke, undefined, 'shape border untouched by effects reset');
+assert.equal(elementEffectDefaults(other).strokeWidth, undefined, 'shape border width untouched');
 assert.equal(elementEffectDefaults({ type: 'image' }).opacity, 1, 'image opacity default');
 // persistence round-trip
 const reloaded = JSON.parse(JSON.stringify([reset, other]));
@@ -34,17 +34,17 @@ assert.equal(reloaded[0].opacity, 1, 'opacity persists after reload');
 const styled = { ...text, fontSize: 120, fontFamily: 'Cairo', align: 'left', lineHeight: 2.2, letterSpacing: 9, fill: '#123456', bold: false };
 const textReset = resetTextStyle(styled, '#e9b94f');
 assert.deepEqual(
-  [textReset.fontSize, textReset.fontFamily, textReset.align, textReset.lineHeight, textReset.letterSpacing, textReset.fill, textReset.bold, textReset.rotation],
-  [42, 'Tahoma', 'center', 1.2, 0, '#e9b94f', true, 0], 'text style defaults');
+  [textReset.fontSize, textReset.fontFamily, textReset.align, textReset.lineHeight, textReset.letterSpacing, textReset.fill, textReset.bold],
+  [120, 'Cairo', 'center', 1.2, 0, '#123456', true], 'text reset preserves size/font/colour');
 assert.equal(textReset.text, styled.text, 'words kept');
 assert.equal(textReset.width, 340, 'box width kept');
 
 // Shape reset: solid fill, no gradient, position/size kept.
 const shape = { id: 's2', type: 'shape', x: 5, y: 6, width: 200, height: 120, fill: '#000', gradientStops: [0, '#f00', 1, '#00f'], opacity: 0.4, shadowBlur: 22, stroke: '#111', strokeWidth: 9 };
 const shapeReset = resetShapeStyle(shape, '#e9b94f');
-assert.equal(shapeReset.gradientStops, null, 'gradient cleared');
+assert.deepEqual(shapeReset.gradientStops, [0, '#f00', 1, '#00f'], 'gradient preserved');
 assert.deepEqual([shapeReset.fill, shapeReset.stroke, shapeReset.strokeWidth, shapeReset.opacity, shapeReset.shadowBlur],
-  ['#e9b94f', '#f5dfaa', 2, 1, 0], 'shape defaults');
+  ['#000', '#111', 9, 1, 0], 'shape reset preserves fill/border');
 assert.deepEqual([shapeReset.x, shapeReset.width], [5, 200], 'shape geometry kept');
 
 // Layers: visible + unlocked, order/content kept.
@@ -75,3 +75,31 @@ for (const label of [
 ]) assert.ok(app.includes(label), `reset button wired: ${label}`);
 assert.ok(app.indexOf('إعادة الضبط الافتراضي للعنصر') > app.indexOf('المؤثرات والمظهر'), 'element reset at end of effects section');
 console.log('PASS section resets: element(-31°/88%->0/100%), text, shape, layers, colours, company, location, enhance, quality, template search, print field; others untouched, persists');
+
+// 0.2.92 regression (Hilal: «بعد الضغط على جميع خيارات إعادة الضبط»
+// template became a big brown rectangle, texts gone): applying EVERY
+// reset to a template-like design preserves count, texts, geometry,
+// colours and layer order.
+const template = [
+  { id: 'frame', type: 'shape', shapeKind: 'rectangle', x: 60, y: 40, width: 780, height: 780, fill: '#f7ead2', stroke: '#8a5a2b', strokeWidth: 6, opacity: 1, rotation: 0 },
+  { id: 'brand', type: 'text', text: 'البحرية', x: 300, y: 150, width: 300, fontSize: 72, fontFamily: 'Cairo', fill: '#8a5a2b', rotation: 0 },
+  { id: 'sub', type: 'text', text: 'عطور', x: 350, y: 260, width: 200, fontSize: 48, fill: '#171411', rotation: 0 },
+  { id: 'note', type: 'text', text: 'الوزن الصافي · صنع في عُمان', x: 250, y: 700, width: 400, fontSize: 28, fill: '#8a5a2b', rotation: 0 },
+  { id: 'photo', type: 'image', x: 100, y: 400, width: 200, height: 150, frozen: true, hidden: false },
+];
+let after = template.map(x => x.type === 'text' ? resetTextStyle(x, '#e9b94f')
+  : x.type === 'shape' ? resetShapeStyle(x, '#e9b94f') : x);
+after = after.map(x => resetElementEffects(x));
+after = resetLayers(after);
+assert.equal(after.length, template.length, 'all resets: element count preserved');
+assert.deepEqual(after.map(x => x.id), template.map(x => x.id), 'all resets: layer order preserved');
+assert.deepEqual(after.filter(x => x.type === 'text').map(x => x.text),
+  ['البحرية', 'عطور', 'الوزن الصافي · صنع في عُمان'], 'all resets: texts preserved');
+for (let i = 0; i < template.length; i++) {
+  assert.deepEqual([after[i].x, after[i].y, after[i].width, after[i].height],
+    [template[i].x, template[i].y, template[i].width, template[i].height], `all resets: geometry ${template[i].id}`);
+  assert.equal(after[i].fill, template[i].fill, `all resets: fill ${template[i].id}`);
+  assert.equal(after[i].fontSize, template[i].fontSize, `all resets: fontSize ${template[i].id}`);
+}
+assert.equal(after[0].fill, '#f7ead2', 'template frame never becomes opaque brown/gold rectangle');
+console.log('PASS all-resets regression: template count/texts/geometry/colours/order preserved');
