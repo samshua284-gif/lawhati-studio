@@ -55,18 +55,18 @@ assert.equal(cur.finish, 'Glossy'); assert.equal(cur.dpi, 200); assert.equal(cur
 assert.equal(cur.bleed, false); assert.equal(cur.bleedMm, 9); assert.equal(cur.notes, 'قص دقيق');
 assert.equal(cur.width, 300, 'size never snapped through switches');
 
-// Reset current field only: paper back to defaults, sign's saved
-// settings and the design size untouched.
+// Reset current field only: paper back to defaults and its
+// recommended size (0.2.84), sign's saved settings untouched.
 const signBefore = JSON.stringify(cur.fieldSettings.sign);
-const reset = resetFieldDefaults(cur, 150);
+const reset = resetFieldDefaults(cur, 300, { widthCm: 21, heightCm: 7 });
 assert.equal(reset.kind, 'paper');
 assert.equal(reset.material, 'Paper'); assert.equal(reset.finish, 'Matte');
-assert.equal(reset.dpi, 150, 'DPI back to automatic recommendation for current size');
+assert.equal(reset.dpi, 300, 'DPI back to automatic recommendation for restored size');
 assert.equal(reset.dpiManual, false);
 assert.equal(reset.bleed, true); assert.equal(reset.bleedMm, 3); assert.equal(reset.notes, '');
-assert.equal(reset.width, 300); assert.equal(reset.printSizeW, 300);
+assert.equal(reset.width, 21); assert.equal(reset.printSizeW, 21); assert.equal(reset.printSizeH, 7);
 assert.equal(JSON.stringify(reset.fieldSettings.sign), signBefore, 'other field preserved');
-assert.deepEqual(reset.fieldSettings.paper, { ...fieldDefaults(printFieldById('paper')), dpi: 150 });
+assert.deepEqual(reset.fieldSettings.paper, fieldDefaults(printFieldById('paper')));
 
 // Migration: old save without fieldSettings keeps current settings
 // exactly, other fields get defaults, size preserved.

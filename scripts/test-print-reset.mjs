@@ -18,30 +18,44 @@ const before = {
   frameGrow: 4, frameWidth: 1710,
   fieldSettings: { sign: { material: 'Flex', finish: 'Glossy', dpi: 200, dpiManual: true, bleed: false, bleedMm: 5, notes: 'لافتة' } },
 };
-const rec = recommendedDpi({ widthCm: 100, heightCm: 300 }).dpi;
-assert.equal(rec, 150);
-const after = resetFieldDefaults(before, rec);
+const rec = recommendedDpi({ widthCm: 21, heightCm: 7 }).dpi;
+const after = resetFieldDefaults(before, rec, { widthCm: 21, heightCm: 7 });
 assert.equal(after.kind, 'paper', 'reset does not change the field');
 assert.equal(after.material, 'Paper');
 assert.equal(after.finish, 'Matte');
-assert.equal(after.dpi, 150, 'manual lock cleared, automatic DPI for current size');
+assert.equal(after.dpi, rec, 'manual lock cleared, automatic DPI for restored size');
 assert.equal(after.dpiManual, false);
 assert.equal(after.bleed, true);
 assert.equal(after.bleedMm, 3, 'paper bleed default, not the old global 10');
 assert.equal(after.notes, '');
-for (const k of ['width', 'height', 'printSizeW', 'printSizeH', 'frameGrow', 'frameWidth']) {
+// 0.2.84: reset restores the recommended print size too.
+assert.equal(after.width, 21); assert.equal(after.height, 7);
+assert.equal(after.printSizeW, 21); assert.equal(after.printSizeH, 7);
+for (const k of ['frameGrow', 'frameWidth']) {
   assert.equal(after[k], before[k], `${k} unchanged by reset`);
 }
+// Hilal's screenshot case: sign width changed to 105.5x35.17,
+// reset restores recommended 300x100, other field preserved.
+const signChanged = { kind: 'sign', material: 'Flex', finish: 'Glossy', dpi: 200, dpiManual: true,
+  bleed: false, bleedMm: 5, notes: 'x', width: 105.5, height: 35.17, printSizeW: 105.5, printSizeH: 35.17,
+  fieldSettings: { paper: { material: 'Paper', finish: 'Glossy', dpi: 200, dpiManual: true, bleed: false, bleedMm: 9, notes: 'قص' } } };
+const signReset = resetFieldDefaults(signChanged, 150, { widthCm: 300, heightCm: 100 });
+assert.equal(signReset.printSizeW, 300, 'reset restores recommended width');
+assert.equal(signReset.printSizeH, 100, 'height by board ratio');
+assert.equal(signReset.width, 300); assert.equal(signReset.height, 100);
+assert.equal(signReset.finish, 'Satin');
+assert.deepEqual(signReset.fieldSettings.paper, signChanged.fieldSettings.paper, 'other field preserved');
 assert.deepEqual(after.fieldSettings.sign, before.fieldSettings.sign, 'other field saved settings preserved');
 assert.equal(before.finish, 'Glossy', 'input object not mutated');
 // Switching to sign afterwards still finds its saved changes.
 const sign = switchPrintField(after, printFieldById('sign'));
-assert.equal(sign.finish, 'Glossy'); assert.equal(sign.notes, 'لافتة'); assert.equal(sign.width, 300);
+assert.equal(sign.finish, 'Glossy'); assert.equal(sign.notes, 'لافتة');
 
 // Each field resets to its own defaults.
 for (const id of ['sign', 'banner', 'fabric', 'sticker', 'paper']) {
   const changed = { kind: id, material: 'X', finish: 'Glossy', dpi: 300, dpiManual: true, bleed: false, bleedMm: 9, notes: 'y', width: 300, height: 100 };
-  const r = resetFieldDefaults(changed, 200);
+  const f = printFieldById(id);
+  const r = resetFieldDefaults(changed, 200, { widthCm: f.w, heightCm: f.h });
   const d = fieldDefaults(printFieldById(id));
   assert.equal(r.kind, id);
   assert.equal(r.material, d.material, `${id} material`);
@@ -49,7 +63,8 @@ for (const id of ['sign', 'banner', 'fabric', 'sticker', 'paper']) {
   assert.equal(r.bleed, d.bleed, `${id} bleed`);
   assert.equal(r.bleedMm, d.bleedMm, `${id} bleedMm`);
   assert.equal(r.dpi, 200, `${id} automatic DPI`);
-  assert.equal(r.width, 300, `${id} size untouched`);
+  assert.equal(r.printSizeW, f.w, `${id} recommended width restored`);
+  assert.equal(r.printSizeH, f.h, `${id} recommended height restored`);
 }
 
 // Wiring: reset is the last box after أفقي/عمودي in the shared
@@ -59,9 +74,9 @@ const rowStart = app.indexOf('const boardOrientationButtons');
 const row = app.slice(rowStart, rowStart + 1200);
 assert.ok(row.indexOf('أفقي') < row.indexOf('عمودي'), 'horizontal then vertical');
 assert.ok(row.indexOf('عمودي') < row.indexOf('إعادة الضبط الافتراضي لهذا المجال'), 'reset box last, after vertical');
-assert.match(app, /resetFieldDefaults\(p,recommendedDpi/, 'reset uses automatic DPI for current size');
+assert.match(app, /resetFieldDefaults\(p,recommendedDpi\(\{widthCm:fitted\.widthCm,heightCm:fitted\.heightCm\}\)\.dpi,fitted\)/, 'reset restores recommended size with automatic DPI');
 assert.ok(!app.includes('resetPrintDefaults'), 'old global reset unified away');
-assert.match(app, /لا تغيّر التصميم أو المقاس أو إعدادات المجالات الأخرى/, 'explanation of what reset does not change');
+assert.match(app, /ومقاس طباعته الموصى به إلى ما يناسبه، ولا تغيّر التصميم أو نصوصه أو إعدادات المجالات الأخرى/, 'explanation: size restored, design/texts/other fields untouched');
 assert.match(i18n, /Reset This Category to Defaults/, 'English label');
 
 console.log('print reset ok');

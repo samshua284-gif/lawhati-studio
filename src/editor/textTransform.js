@@ -1,26 +1,37 @@
-// 0.2.82, Hilal's video: dragging the text handles made
-// «محل مجوهرات تجاري» jump between levels — one line, then huge
-// multi-line, then a narrow column, then stretched — «لا أدري
-// التدرج عادي او به خطأ». The mechanism: the Transformer had
-// keepRatio off and the text end-handler multiplied width by
-// scaleX and fontSize by scaleY independently, only on release,
-// so a corner drag changed box and font by different amounts and
-// the text rewrapped abruptly. The slider (0.2.80) was never the
-// defect he saw.
+// 0.2.84, Hilal after 0.2.82: «لايعمل بشكل الصحيح في توسيع
+// التدرج وايضا المقابض غير مستقره». Field outranks host: the
+// 0.2.82 math passed, but on the phone the handles were still
+// unstable. Measured with the real Konva Transformer under
+// touch (scripts/test-text-transform.mjs):
+// - 0.2.82 mutated width/fontSize/lineHeight live on every
+//   transform step and reset the node scale to 1. Any React
+//   re-render mid-drag (notice timer, autosave, online state)
+//   reapplies the stored width/fontSize props and snaps the
+//   node back to its drag-start size while the Transformer box
+//   stays grown — the anchors jump under the finger. At the
+//   line-height clamp the mutated text height also stopped
+//   matching the box, detaching the bottom anchor by ~22
+//   screen px in the measured drag.
+// - keepRatio constrained a corner anchor to the box diagonal.
+//   His text box is wide and short (340x~50), so the diagonal
+//   is shallow and a natural diagonal finger drag left the
+//   anchor up to ~34 screen px from the finger.
+// - The generic boundBoxFunc clamped the text box with the
+//   image frame fit, fighting the finger near frame edges.
 //
-// Now, live during the drag, from the drag-start state:
-// - corner handles scale width and fontSize together by one
-//   uniform factor (Transformer keepRatio for text), so small
-//   drags reach every intermediate size and lines never rewrap
-//   from a width/font mismatch;
-// - side handles (middle-left/right) change box width only —
-//   rewrap at the same fontSize;
-// - top/bottom handles change line spacing only — no glyph
-//   stretching, fontSize and width untouched;
-// - the rotater changes rotation only.
-// fontSize stays a float during the drag so tiny steps never
-// stall on rounding; it is clamped to the same 8-300 range as
-// the slider/steppers, so handle and slider always agree.
+// Now (alternative A, measured against live mutation and
+// quantised live steps): during the drag Konva scales the
+// node only — no width/fontSize mutation, so re-renders cannot
+// snap it and the anchors track the finger through Konva's
+// own transform. A text-specific bound box drives a corner
+// drag from the box's long axis (width for his wide text),
+// clamps fontSize to the slider's 8-300 and line spacing to
+// its range at the box level, so the anchor itself stops at
+// every limit instead of detaching. On release the total
+// scale commits once: corner = fontSize+width together,
+// side = width only, top/bottom = line spacing only,
+// rotater = rotation only. Preview and commit sizes match
+// within rounding, so there is no release jump.
 import { TEXT_SIZE_MIN, TEXT_SIZE_MAX } from './textSize.js';
 
 export const TEXT_MIN_WIDTH = 50;
@@ -37,47 +48,177 @@ export function textAnchorKind(anchor) {
   return null;
 }
 
-export function startTextTransform(item) {
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+// Drag-start state. `box` is the Transformer box in absolute
+// (screen) coordinates: {x, y, width, height, rotation} with
+// rotation in radians, exactly as Konva's boundBoxFunc sees
+// it. Captured once; every bound/commit decision is made
+// against this fixed start, never accumulated step by step,
+// so jitter cannot compound.
+export function startTextTransform(item, box, scale) {
+  const s = Number(scale) > 0 ? Number(scale) : 1;
+  const width = Math.max(TEXT_MIN_WIDTH, Number(item.width) || 340);
+  const fontSize = clamp(Number(item.fontSize) || 42, TEXT_SIZE_MIN, TEXT_SIZE_MAX);
+  const lineHeight = clamp(Number(item.lineHeight) || 1.2, LINE_HEIGHT_MIN, LINE_HEIGHT_MAX);
+  const rotation = (Number(item.rotation) || 0) * Math.PI / 180;
   return {
     id: item.id,
-    width: Math.max(TEXT_MIN_WIDTH, Number(item.width) || 340),
-    fontSize: Math.min(TEXT_SIZE_MAX, Math.max(TEXT_SIZE_MIN, Number(item.fontSize) || 42)),
-    lineHeight: Math.min(LINE_HEIGHT_MAX, Math.max(LINE_HEIGHT_MIN, Number(item.lineHeight) || 1.2)),
+    width,
+    fontSize,
+    lineHeight,
+    anchor: null,
+    box: box && box.width > 0 && box.height > 0
+      ? { x: box.x, y: box.y, width: Math.abs(box.width), height: Math.abs(box.height), rotation: box.rotation || 0 }
+      : {
+          x: (Number(item.x) || 0) * s,
+          y: (Number(item.y) || 0) * s,
+          width: width * s,
+          height: Math.max(1, fontSize * lineHeight) * s,
+          rotation,
+        },
   };
 }
 
-// One live transform step. `state` is the running drag state
-// (mutated and returned); scaleX/scaleY are this step's node
-// scale, reset to 1 by the caller after applying, so steps
-// accumulate gradually instead of snapping on release.
-export function stepTextTransform(state, anchor, scaleX, scaleY) {
+function rotatePoint(x, y, rotation) {
+  const cos = Math.cos(rotation || 0);
+  const sin = Math.sin(rotation || 0);
+  return { x: x * cos - y * sin, y: x * sin + y * cos };
+}
+
+function boxCorners(x, y, width, height, rotation) {
+  return [[0, 0], [width, 0], [0, height], [width, height]]
+    .map(([lx, ly]) => {
+      const p = rotatePoint(lx, ly, rotation);
+      return { x: x + p.x, y: y + p.y };
+    });
+}
+
+// Build the bounded box for a new width/height, keeping the
+// fixed edge/corner (fractions fx, fy of the box) exactly
+// where it was at drag start, under any rotation.
+function boxWithFixedPoint(state, width, height, fx, fy) {
+  const b = state.box;
+  const fixedStart = rotatePoint(fx * b.width, fy * b.height, b.rotation);
+  const fixedAbs = { x: b.x + fixedStart.x, y: b.y + fixedStart.y };
+  const fixedNew = rotatePoint(fx * width, fy * height, b.rotation);
+  return {
+    x: fixedAbs.x - fixedNew.x,
+    y: fixedAbs.y - fixedNew.y,
+    width,
+    height,
+    rotation: b.rotation,
+  };
+}
+
+function cornersInside(box, frame) {
+  if (!frame) return true;
+  return boxCorners(box.x, box.y, box.width, box.height, box.rotation)
+    .every(p => p.x >= frame.x - 0.01 && p.y >= frame.y - 0.01
+      && p.x <= frame.x + frame.width + 0.01
+      && p.y <= frame.y + frame.height + 0.01);
+}
+
+// Largest factor <= limit whose box (built by `build`) stays
+// inside the frame. Only growth is capped: if the drag-start
+// box already sits outside the frame, factor 1 always passes
+// so the first step never snaps the text back inside.
+function fitFactor(state, frame, limit, build) {
+  if (!frame || limit <= 1) return limit;
+  if (!cornersInside(state.box, frame)) return limit;
+  if (cornersInside(build(limit), frame)) return limit;
+  let lo = 1;
+  let hi = limit;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    if (cornersInside(build(mid), frame)) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
+// Text-specific boundBoxFunc. `frame` is the gold frame in
+// absolute coordinates {x, y, width, height} or null.
+export function boundTextBox(oldBox, newBox, anchor, state, frame) {
+  // Konva renames the moving anchor when a shrink drag crosses
+  // the opposite edge (bottom-right becomes bottom-left) and
+  // the box then grows again flipped. Lock the drag-start
+  // anchor for the whole drag; signed width then clamps at
+  // the minimum instead of flipping.
+  if (state && !state.anchor && textAnchorKind(anchor)) state.anchor = anchor;
+  const crossed = !!(state?.anchor && anchor && anchor !== state.anchor);
+  anchor = state?.anchor || anchor;
+  const kind = textAnchorKind(anchor);
+  if (!kind || kind === 'rotater' || !state?.box) return newBox;
+  const b = state.box;
+  if (kind === 'corner') {
+    // Drive from the long axis: his wide one-line text follows
+    // the finger's horizontal travel exactly instead of
+    // sliding along the shallow box diagonal (keepRatio left
+    // the anchor ~34 screen px from the finger).
+    const driveWidth = b.width >= b.height;
+    let s = driveWidth
+      ? newBox.width / b.width
+      : newBox.height / b.height;
+    const sMin = Math.max(TEXT_SIZE_MIN / state.fontSize, TEXT_MIN_WIDTH / state.width);
+    const sMax = Math.max(sMin, TEXT_SIZE_MAX / state.fontSize);
+    s = crossed ? sMin : clamp(s || 1, sMin, sMax);
+    const fx = anchor.includes('left') ? 1 : 0;
+    const fy = anchor.includes('top') ? 1 : 0;
+    const build = f => boxWithFixedPoint(state, b.width * f, b.height * f, fx, fy);
+    s = fitFactor(state, frame, s, build);
+    return { ...newBox, ...build(s) };
+  }
+  if (kind === 'side-x') {
+    const scale = b.width / state.width;
+    let width = crossed ? TEXT_MIN_WIDTH * scale : clamp(newBox.width, TEXT_MIN_WIDTH * scale, Number.MAX_SAFE_INTEGER);
+    const fx = anchor === 'middle-left' ? 1 : 0;
+    const build = f => boxWithFixedPoint(state, b.width * f, b.height, fx, 0);
+    const f = fitFactor(state, frame, width / b.width, build);
+    width = b.width * f;
+    return { ...newBox, ...build(f) };
+  }
+  // side-y: line spacing only, clamped at the box so the
+  // anchor stops at the limit instead of detaching.
+  let f = crossed ? LINE_HEIGHT_MIN / state.lineHeight : clamp(
+    newBox.height / b.height,
+    LINE_HEIGHT_MIN / state.lineHeight,
+    LINE_HEIGHT_MAX / state.lineHeight,
+  );
+  const fy = anchor === 'top-center' ? 1 : 0;
+  const build = g => boxWithFixedPoint(state, b.width, b.height * g, 0, fy);
+  f = fitFactor(state, frame, f, build);
+  return { ...newBox, ...build(f) };
+}
+
+// Commit once on release from the TOTAL preview scale.
+// Preview size and committed size agree within rounding
+// (fontSize <= 0.5, width <= 0.05 logical units), so the
+// text does not jump when the finger lifts.
+export function commitTextTransform(state, anchor, scaleX, scaleY, node) {
   const kind = textAnchorKind(anchor);
   const sx = Math.abs(Number(scaleX)) || 1;
   const sy = Math.abs(Number(scaleY)) || 1;
-  if (kind === 'corner') {
-    const s = (sx + sy) / 2;
-    const fontSize = Math.min(TEXT_SIZE_MAX, Math.max(TEXT_SIZE_MIN, state.fontSize * s));
-    const ratio = fontSize / state.fontSize;
-    state.fontSize = fontSize;
-    state.width = Math.max(TEXT_MIN_WIDTH, state.width * ratio);
-  } else if (kind === 'side-x') {
-    state.width = Math.max(TEXT_MIN_WIDTH, state.width * sx);
-  } else if (kind === 'side-y') {
-    state.lineHeight = Math.min(LINE_HEIGHT_MAX, Math.max(LINE_HEIGHT_MIN, state.lineHeight * sy));
-  }
-  return state;
-}
-
-// Committed patch on release: integer fontSize in the slider's
-// range (no snap — it is the size the drag already showed),
-// width/lineHeight rounded only enough to store cleanly.
-export function finishTextTransform(state, node) {
-  return {
-    x: node.x,
-    y: node.y,
-    width: Math.round(state.width * 10) / 10,
-    fontSize: Math.min(TEXT_SIZE_MAX, Math.max(TEXT_SIZE_MIN, Math.round(state.fontSize))),
-    lineHeight: Math.round(state.lineHeight * 100) / 100,
+  const patch = {
+    x: Math.round(node.x * 10) / 10,
+    y: Math.round(node.y * 10) / 10,
+    width: state.width,
+    fontSize: state.fontSize,
+    lineHeight: state.lineHeight,
     rotation: node.rotation,
   };
+  // Finger jitter below half a percent is not a resize.
+  if (kind === 'corner' && Math.abs(sx - 1) >= 0.005) {
+    const fontFloat = clamp(state.fontSize * sx, TEXT_SIZE_MIN, TEXT_SIZE_MAX);
+    const ratio = fontFloat / state.fontSize;
+    patch.fontSize = Math.round(fontFloat);
+    patch.width = Math.round(Math.max(TEXT_MIN_WIDTH, state.width * ratio) * 10) / 10;
+  } else if (kind === 'side-x' && Math.abs(sx - 1) >= 0.005) {
+    patch.width = Math.round(Math.max(TEXT_MIN_WIDTH, state.width * sx) * 10) / 10;
+  } else if (kind === 'side-y' && Math.abs(sy - 1) >= 0.005) {
+    patch.lineHeight = Math.round(
+      clamp(state.lineHeight * sy, LINE_HEIGHT_MIN, LINE_HEIGHT_MAX) * 100,
+    ) / 100;
+  }
+  return patch;
 }

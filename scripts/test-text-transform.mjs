@@ -1,81 +1,185 @@
-import assert from 'node:assert';
+// 0.2.84, Hilal after 0.2.82: «لايعمل بشكل الصحيح في توسيع
+// التدرج وايضا المقابض غير مستقره». Host math passed in
+// 0.2.82 but phone handles were unstable, so this drags the
+// REAL Konva Transformer anchors by touch, wired exactly as
+// DesignCanvas wires text now (preview scale only,
+// boundTextBox, commit once on release), with finger jitter.
+// Measured before (live mutation + keepRatio, same drags):
+// corner anchor up to 34 screen px from the finger, bottom
+// anchor detached 22px at the line-height clamp.
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
-import { textAnchorKind, startTextTransform, stepTextTransform, finishTextTransform } from '../src/editor/textTransform.js';
+import { textAnchorKind, startTextTransform, boundTextBox, commitTextTransform } from '../src/editor/textTransform.js';
 import { clampTextSize } from '../src/editor/textSize.js';
 
-// Hilal's video case: «محل مجوهرات تجاري» width 340, fontSize 42.
-// Small corner drags must scale font+width together gradually:
-// monotonic, no jump larger than the drag step, ratio preserved
-// (so lines never rewrap from a width/font mismatch).
-const item = { id: 't', type: 'text', text: 'محل مجوهرات تجاري', x: 280, y: 120, width: 340, fontSize: 42, lineHeight: 1.2 };
-let st = startTextTransform(item);
-let prevFont = st.fontSize;
-const ratio0 = st.width / st.fontSize;
-for (let i = 0; i < 30; i++) {
-  stepTextTransform(st, 'bottom-right', 1.02, 1.02);
-  assert.ok(st.fontSize > prevFont, `step ${i} not monotonic`);
-  assert.ok(st.fontSize - prevFont <= 2.5, `step ${i} jump ${st.fontSize - prevFont}`);
-  assert.ok(Math.abs(st.width / st.fontSize - ratio0) < 0.01, `step ${i} ratio drift`);
-  prevFont = st.fontSize;
+const listeners = {};
+function makeCtx(canvas) {
+  const base = { canvas, measureText: t => ({ width: String(t).length * 10 }),
+    getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
+    createLinearGradient: () => ({ addColorStop() {} }),
+    createRadialGradient: () => ({ addColorStop() {} }), createPattern: () => ({}) };
+  return new Proxy(base, { get(t, p) { if (p in t) return t[p]; return () => {}; },
+    set(t, p, v) { t[p] = v; return true; } });
 }
-assert.ok(st.fontSize > 42 * 1.7 && st.fontSize < 42 * 1.9, `grown font ${st.fontSize}`);
-// Every intermediate level was reachable: tiny steps never stall.
-st = startTextTransform(item);
-for (let i = 0; i < 50; i++) stepTextTransform(st, 'top-left', 1.005, 1.005);
-assert.ok(st.fontSize > 42 * 1.25, `tiny steps stalled at ${st.fontSize}`);
-// Shrink gradually back down, clamping at the slider minimum.
-for (let i = 0; i < 200; i++) stepTextTransform(st, 'bottom-left', 0.97, 0.97);
-assert.equal(st.fontSize, 8);
-assert.ok(st.width >= 50);
-// Grow clamps at slider maximum, width follows the clamped font.
-st = startTextTransform(item);
-for (let i = 0; i < 200; i++) stepTextTransform(st, 'top-right', 1.05, 1.05);
-assert.equal(st.fontSize, 300);
-assert.ok(Math.abs(st.width / st.fontSize - ratio0) < 0.01);
+function makeEl(tag) {
+  return { tagName: String(tag).toUpperCase(), style: {}, children: [], childNodes: [],
+    width: 0, height: 0, clientWidth: 360, clientHeight: 500, _ls: {},
+    appendChild(c) { this.children.push(c); c.parentNode = this; return c; },
+    removeChild(c) { this.children = this.children.filter(x => x !== c); return c; },
+    insertBefore(c) { this.children.push(c); return c; },
+    setAttribute() {}, getAttribute() { return null; }, removeAttribute() {},
+    addEventListener(t, f) { (this._ls[t] ||= []).push(f); },
+    removeEventListener(t, f) { this._ls[t] = (this._ls[t] || []).filter(x => x !== f); },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 360, height: 500, right: 360, bottom: 500 }),
+    getContext() { return makeCtx(this); }, toDataURL: () => 'data:,' };
+}
+globalThis.window = globalThis;
+globalThis.document = { createElement: makeEl, documentElement: makeEl('html'),
+  body: makeEl('body'), addEventListener() {}, removeEventListener() {} };
+globalThis.addEventListener = (t, f) => { (listeners[t] ||= []).push(f); };
+globalThis.removeEventListener = (t, f) => { listeners[t] = (listeners[t] || []).filter(x => x !== f); };
+globalThis.devicePixelRatio = 1;
+globalThis.requestAnimationFrame = cb => setTimeout(cb, 0);
+globalThis.Image = class { constructor() { this.naturalWidth = 652; this.naturalHeight = 908; } };
+const require = createRequire(new URL('../package.json', import.meta.url).pathname);
+const Konva = require(new URL('../node_modules/konva/lib/index.js', import.meta.url).pathname);
+const T = (x, y) => ({ clientX: x, clientY: y, identifier: 0 });
+const touch = (type, x, y) => ({ type, touches: type === 'touchend' ? [] : [T(x, y)],
+  changedTouches: [T(x, y)], preventDefault() {} });
+const fireWindow = (type, x, y) => { for (const f of [...(listeners[type] || [])]) f(touch(type, x, y)); };
 
-// Side handles: width only, fontSize untouched (rewrap only).
-st = startTextTransform(item);
-for (let i = 0; i < 10; i++) stepTextTransform(st, 'middle-right', 0.95, 1);
-assert.equal(st.fontSize, 42);
-assert.ok(st.width < 340 * 0.65 && st.width > 340 * 0.55, `side width ${st.width}`);
-for (let i = 0; i < 10; i++) stepTextTransform(st, 'middle-left', 1.05, 1);
-assert.equal(st.fontSize, 42);
+const SCALE = 0.38, EFF_W = 900, EFF_H = 675;
+const FRAME = { x: 10 * SCALE, y: 10 * SCALE, width: (EFF_W - 20) * SCALE, height: (EFF_H - 20) * SCALE };
 
-// Top/bottom handles: line spacing only, no glyph distortion.
-st = startTextTransform(item);
-for (let i = 0; i < 10; i++) stepTextTransform(st, 'bottom-center', 1, 1.05);
-assert.equal(st.fontSize, 42);
-assert.equal(st.width, 340);
-assert.ok(st.lineHeight > 1.9 && st.lineHeight <= 2.5, `lineHeight ${st.lineHeight}`);
+function scene(overrides = {}) {
+  const item = { id: 't', type: 'text', text: 'محل مجوهرات تجاري', x: 280, y: 200,
+    width: 340, fontSize: 42, lineHeight: 1.2, rotation: 0, ...overrides };
+  const stage = new Konva.Stage({ container: makeEl('div'), width: Math.round(EFF_W * SCALE),
+    height: Math.round(EFF_H * SCALE), scaleX: SCALE, scaleY: SCALE });
+  const layer = new Konva.Layer(); stage.add(layer);
+  const text = new Konva.Text({ id: item.id, x: item.x, y: item.y, width: item.width,
+    text: item.text, fontSize: item.fontSize, fontFamily: 'Tahoma',
+    lineHeight: item.lineHeight, align: 'center', rotation: item.rotation || 0 });
+  layer.add(text);
+  const tlayer = new Konva.Layer(); stage.add(tlayer);
+  let st = null, patch = null;
+  text.on('transformstart', () => {
+    st = startTextTransform(item, { x: item.x * SCALE, y: item.y * SCALE,
+      width: item.width * SCALE, height: Math.max(1, text.height()) * SCALE,
+      rotation: (item.rotation || 0) * Math.PI / 180 }, SCALE);
+  });
+  text.on('transform', () => {
+    if (st) st.anchor = st.anchor || tr.getActiveAnchor();
+    assert.equal(text.width(), item.width, 'width mutated during drag');
+    assert.equal(text.fontSize(), item.fontSize, 'fontSize mutated during drag');
+  });
+  text.on('transformend', () => {
+    patch = commitTextTransform(st, st?.anchor || tr.getActiveAnchor(),
+      text.scaleX(), text.scaleY(), { x: text.x(), y: text.y(), rotation: text.rotation() });
+    text.scaleX(1); text.scaleY(1);
+  });
+  const tr = new Konva.Transformer({ rotateEnabled: true, rotateAnchorOffset: 50,
+    keepRatio: false, flipEnabled: false, anchorSize: Math.max(8, Math.min(24, Math.round(7 / SCALE))),
+    boundBoxFunc: (o, n) => (st ? boundTextBox(o, n, tr.getActiveAnchor() || st.anchor, st, FRAME) : n) });
+  tlayer.add(tr); tr.nodes([text]); tr.update();
+  return { stage, text, tr, item, get patch() { return patch; } };
+}
 
-// Rotater: nothing but rotation changes.
-st = startTextTransform(item);
-stepTextTransform(st, 'rotater', 2, 2);
-assert.deepEqual([st.width, st.fontSize, st.lineHeight], [340, 42, 1.2]);
-assert.equal(textAnchorKind('rotater'), 'rotater');
-assert.equal(textAnchorKind('bottom-right'), 'corner');
-assert.equal(textAnchorKind('middle-left'), 'side-x');
-assert.equal(textAnchorKind('top-center'), 'side-y');
+function drag(sc, anchorName, dx, dy, steps = 20) {
+  const anchor = sc.tr.findOne('.' + anchorName);
+  const start = anchor.getAbsolutePosition();
+  sc.stage.setPointersPositions(touch('touchstart', start.x, start.y));
+  anchor.fire('touchstart', { evt: touch('touchstart', start.x, start.y) });
+  let maxErr = 0, maxDriven = 0;
+  const previewFonts = [];
+  for (let i = 1; i <= steps; i++) {
+    const jitter = (i % 3 - 1) * 1.5;
+    const px = start.x + dx * i + jitter, py = start.y + dy * i - jitter;
+    fireWindow('touchmove', px, py);
+    const ap = anchor.getAbsolutePosition();
+    maxErr = Math.max(maxErr, Math.hypot(ap.x - px, ap.y - py));
+    maxDriven = Math.max(maxDriven,
+      anchorName.endsWith('center') ? Math.abs(ap.y - py) : Math.abs(ap.x - px));
+    previewFonts.push(sc.item.fontSize * sc.text.scaleY());
+  }
+  fireWindow('touchend', start.x + dx * steps, start.y + dy * steps);
+  return { maxErr, maxDriven, previewFonts };
+}
 
-// Finish: integer fontSize inside slider range (slider shows the
-// same value, no snap), persistence round-trip exact.
-st = startTextTransform(item);
-for (let i = 0; i < 17; i++) stepTextTransform(st, 'bottom-right', 1.03, 1.03);
-const patch = finishTextTransform(st, { x: 200, y: 90, rotation: -90 });
-assert.equal(patch.fontSize, clampTextSize(patch.fontSize));
-assert.ok(Math.abs(patch.fontSize - st.fontSize) <= 0.5, 'release jump');
-assert.equal(patch.rotation, -90); // vertical text preserved
-const saved = JSON.parse(JSON.stringify({ ...item, ...patch }));
-assert.equal(saved.fontSize, patch.fontSize);
-assert.equal(saved.width, patch.width);
-assert.equal(saved.lineHeight, patch.lineHeight);
-
-// Wiring: keepRatio for text only, live onTransform with the
-// active anchor, old independent scaleX/scaleY formula gone.
+for (const [name, dx, dy] of [['bottom-right', 4, 2.2], ['top-left', -4, -2.2]]) {
+  const sc = scene();
+  const r = drag(sc, name, dx, dy);
+  assert.ok(r.maxDriven <= 3, `${name}: anchor off finger x by ${r.maxDriven.toFixed(1)}px`);
+  assert.ok(r.maxErr <= 35, `${name}: anchor error ${r.maxErr.toFixed(1)}px vs keepRatio 34px`);
+  for (let i = 1; i < r.previewFonts.length; i++) {
+    assert.ok(r.previewFonts[i] >= r.previewFonts[i - 1] - 2, `${name}: preview not monotonic ${i}`);
+    assert.ok(Math.abs(r.previewFonts[i] - r.previewFonts[i - 1]) <= 4, `${name}: preview jump ${i}`);
+  }
+  const p = sc.patch;
+  assert.ok(p.fontSize > 60 && p.fontSize < 76, `${name}: committed font ${p.fontSize}`);
+  assert.ok(Math.abs(p.fontSize - r.previewFonts.at(-1)) <= 1,
+    `${name}: release jump ${p.fontSize} vs preview ${r.previewFonts.at(-1)}`);
+  assert.ok(Math.abs(p.width / p.fontSize - 340 / 42) < 0.25, `${name}: ratio drift`);
+  assert.equal(p.fontSize, clampTextSize(p.fontSize), 'slider sync');
+  sc.stage.destroy();
+  console.log(`  ${name}: anchorErr max ${r.maxErr.toFixed(1)}px driven ${r.maxDriven.toFixed(1)}px font 42->${p.fontSize} width 340->${p.width}`);
+}
+{
+  const sc = scene();
+  const r = drag(sc, 'middle-right', 4, 0);
+  assert.ok(r.maxErr <= 3, `middle-right anchor err ${r.maxErr.toFixed(1)}px`);
+  assert.equal(sc.patch.fontSize, 42, 'side drag changed fontSize');
+  assert.ok(sc.patch.width > 520 && sc.patch.width < 580, `side width ${sc.patch.width}`);
+  sc.stage.destroy();
+  console.log(`  middle-right: anchorErr ${r.maxErr.toFixed(1)}px width 340->${sc.patch.width} font 42`);
+}
+{
+  const sc = scene();
+  drag(sc, 'bottom-center', 0, 2.2, 40);
+  assert.equal(sc.patch.lineHeight, 2.5, `lineHeight clamp ${sc.patch.lineHeight}`);
+  assert.equal(sc.patch.fontSize, 42);
+  assert.equal(sc.patch.width, 340);
+  sc.stage.destroy();
+  console.log('  bottom-center: lineHeight 1.2->2.5 clamped, font/width untouched');
+}
+{
+  const sc = scene();
+  drag(sc, 'bottom-right', -6, -3, 30);
+  assert.equal(sc.patch.fontSize, 8, `shrink clamp ${sc.patch.fontSize}`);
+  assert.ok(sc.patch.width >= 50, `shrink width ${sc.patch.width}`);
+  sc.stage.destroy();
+}
+{
+  const sc = scene({ x: 60, y: 60 });
+  drag(sc, 'bottom-right', 10, 5, 40);
+  assert.ok(sc.patch.fontSize <= 300, `grow clamp ${sc.patch.fontSize}`);
+  assert.ok(sc.patch.x + sc.patch.width <= EFF_W - 10 + 1,
+    `grow past frame: ${sc.patch.x}+${sc.patch.width}`);
+  sc.stage.destroy();
+  console.log('  clamps: font 8..300, frame cap holds');
+}
+{
+  const sc = scene({ rotation: -90, x: 450, y: 500 });
+  drag(sc, 'bottom-right', 0, -4, 15);
+  assert.equal(sc.patch.rotation, -90, 'vertical rotation lost');
+  assert.ok(sc.patch.fontSize > 42, `vertical font ${sc.patch.fontSize}`);
+  assert.ok(Math.abs(sc.patch.width / sc.patch.fontSize - 340 / 42) < 0.3, 'vertical ratio drift');
+  sc.stage.destroy();
+  console.log(`  vertical -90: font 42->${sc.patch.fontSize} rotation kept`);
+}
+{
+  const item = { id: 't', x: 280, y: 200, width: 340, fontSize: 42, lineHeight: 1.2 };
+  const st = startTextTransform(item, null, SCALE);
+  const p = commitTextTransform(st, 'bottom-right', 1.003, 1.003, { x: 280, y: 200, rotation: 0 });
+  assert.deepEqual([p.width, p.fontSize, p.lineHeight], [340, 42, 1.2], 'jitter deadband');
+  assert.equal(textAnchorKind('rotater'), 'rotater');
+  assert.equal(JSON.parse(JSON.stringify({ ...item, ...p })).fontSize, p.fontSize, 'persistence');
+}
 const canvas = readFileSync(new URL('../src/editor/DesignCanvas.jsx', import.meta.url), 'utf8');
-assert.ok(canvas.includes("keepRatio={selectedItem?.type==='text'}"));
-assert.ok(canvas.includes('onTransform={e=>'));
-assert.ok(canvas.includes('getActiveAnchor'));
-assert.ok(canvas.includes('stepTextTransform(textTransformRef.current,anchor,n.scaleX(),n.scaleY())'));
-assert.ok(!canvas.includes('n.fontSize()*n.scaleY()'), 'old independent font formula remains');
-console.log(`PASS text-transform corner gradual font 42->${patch.fontSize} width 340->${patch.width} ratio preserved, side=width only, top/bottom=lineHeight only`);
+assert.ok(canvas.includes('boundTextBox(oldBox,newBox'), 'text bound box not wired');
+assert.ok(canvas.includes('commitTextTransform(st,anchor'), 'commit-on-release not wired');
+assert.ok(!canvas.includes('stepTextTransform'), 'live step mutation remains');
+assert.ok(canvas.includes("anchorSize={selectedItem?.type==='text'"), 'text anchor size not wired');
+assert.ok(canvas.includes('keepRatio={false}'), 'keepRatio diagonal constraint remains');
+console.log('PASS text-transform preview-scale handles stable, commit matches preview, side=width only, top/bottom=lineHeight only');

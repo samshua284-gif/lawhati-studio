@@ -141,17 +141,31 @@ export function switchPrintField(print, field) {
 }
 
 // Reset only the current field to its suitable defaults. DPI returns
-// to automatic recommendation for the current size (dpiOverride from
-// the caller, which owns recommendedDpi); other fields' saved
-// settings, the design size and the texts are untouched.
-export function resetFieldDefaults(print, dpiOverride) {
+// to automatic recommendation (dpiOverride from the caller, which
+// owns recommendedDpi). 0.2.84, Hilal: «عند تغيير عرض الطباعه
+// إعادة الضبط لا تعيده» — reset must also restore the field's
+// recommended print size: graduated width back to the field
+// default, height by the board ratio (sizeOverride fitted by the
+// caller). Design content/texts and other fields' saved settings
+// are untouched.
+export function resetFieldDefaults(print, dpiOverride, sizeOverride) {
   const normalized = normalizePrintFieldSettings(print);
   const field = printFieldById(normalized.kind);
   const defaults = fieldDefaults(field);
   if (Number.isFinite(Number(dpiOverride)) && Number(dpiOverride) > 0) defaults.dpi = Number(dpiOverride);
+  const size = {};
+  const w = Number(sizeOverride?.widthCm);
+  const h = Number(sizeOverride?.heightCm);
+  if (Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0) {
+    size.width = round2(w);
+    size.height = round2(h);
+    size.printSizeW = round2(w);
+    size.printSizeH = round2(h);
+  }
   return {
     ...normalized,
     ...defaults,
+    ...size,
     fieldSettings: { ...normalized.fieldSettings, [field.id]: defaults },
   };
 }

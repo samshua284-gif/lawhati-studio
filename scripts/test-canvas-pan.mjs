@@ -186,7 +186,7 @@ assert.match(canvas, /const node=panMode\?null:stage\.findOne/, 'transformer hid
 assert.match(canvas, /clipX=\{FRAME_INSET\} clipY=\{FRAME_INSET\} clipWidth=\{effW-2\*FRAME_INSET\} clipHeight=\{effH-2\*FRAME_INSET\}/, 'items clipped at gold editor frame (0.2.33)');
 assert.ok(canvas.indexOf('clipWidth={effW-2*FRAME_INSET}') < canvas.indexOf('stroke="#e9b94f" strokeWidth={5}'), 'gold frame drawn after (above) items, never hidden behind image');
 assert.match(canvas, /dragImageBody\(start,point\(ev\),orig/, 'image body drag bounded inside frame (0.2.37)');
-assert.match(canvas, /boundBoxFunc=\{\(oldBox,newBox\)=>boundTransformBox\(oldBox,newBox,scale,effH,selectedAspect,expandCtx,effW\)\}/, 'transformer box is visible part, expansion clipped at frame edges');
+assert.ok(canvas.includes('boundTextBox(oldBox,newBox') && canvas.includes(':boundTransformBox(oldBox,newBox,scale,effH,selectedAspect,expandCtx,effW)'), 'transformer box is visible part for images, text bound separately (0.2.84)');
 assert.match(app, /setItems\(clampImages\(next,h,w\)\)/, 'every commit clamps stored image positions');
 assert.match(app, /setItems\(clampImages\(next\)\)/, 'property updates clamp stored image positions');
 
@@ -361,7 +361,7 @@ assert.match(canvas, /touchAction:'none'/,
   assert.ok(Math.abs(free.height / scale - 150) < 1e-9 && Math.abs(free.width / scale - 215) < 1e-9,
     'shape/text resize stays free');
 }
-assert.match(canvas, /keepRatio=\{selectedItem\?\.type==='text'\}/, 'keepRatio only for text (0.2.82 corner proportional); image proxy keepRatio off: aspect locked in expandImageGeometry (0.2.33 anchor insets)');
+assert.match(canvas, /keepRatio=\{false\}/, 'keepRatio off (0.2.84 text corner driven by boundTextBox long axis, not the shallow diagonal; image aspect locked in expandImageGeometry)');
 assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,effH,selectedAspect,expandCtx,effW\)/,
   'every handle aspect-locked for images');
 
@@ -514,9 +514,9 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,effH,selectedAspect
   // top handle flips the photo), default
   // anchor size/shape, no enabledAnchors restriction, and none of
   // the 0.2.23-0.2.25 custom-handle machinery remains.
-  assert.match(canvas, /<Transformer ref=\{trRef\} rotateEnabled rotateAnchorOffset=\{rotateOffset\} keepRatio=\{selectedItem\?\.type==='text'\} borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill="#171411"/,
-    'previous Transformer handles restored, rotate (long top) handle enabled');
-  assert.doesNotMatch(canvas, /enabledAnchors|anchorSize=|startHandleDrag|handleDefs|hitSize|anchorVisual|liveGeom/,
+  assert.match(canvas, /<Transformer ref=\{trRef\} rotateEnabled rotateAnchorOffset=\{rotateOffset\} keepRatio=\{false\} flipEnabled=\{selectedItem\?\.type!=='text'\} anchorSize=\{selectedItem\?\.type==='text'\?Math\.max\(8,Math\.min\(24,Math\.round\(7\/scale\)\)\):8\} borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill="#171411"/,
+    'previous Transformer handles restored for images (anchorSize 8 default), larger anchors for text only (0.2.84 stability), rotate (long top) handle enabled');
+  assert.doesNotMatch(canvas, /enabledAnchors|startHandleDrag|handleDefs|hitSize|anchorVisual|liveGeom/,
     'no custom handles / enlarged hit areas / live-geom frame (0.2.23-0.2.25 removed)');
   assert.doesNotMatch(canvas, /الصورة في أكبر مقاس داخل الإطار/,
     'no max-size notice (0.2.24 removed)');
