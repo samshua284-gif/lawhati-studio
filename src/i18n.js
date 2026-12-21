@@ -749,7 +749,13 @@ export const STRINGS={
  "إضافة التوقيع إلى التصميم": "Add Signature to Design",
  "يُضاف التوقيع صورة شفافة فوق الاسم، ويمكن تحريكه وتكبيره وتدويره وتجميده كأي صورة.": "The signature is added as a transparent image over the name; move, resize, rotate and freeze it like any image.",
  "أُضيف التوقيع فوق الاسم؛ حرّكه وكبّره بالمقابض كما تريد.": "Signature added over the name; move and resize it with the handles as you like.",
- "يعيد شفافية هذا الشكل وظله إلى الأصلي، ويبقي تعبئته وحدوده وموضعه ومقاسه كما هي.": "Resets this shape's opacity and shadow only; its fill, border, place and size stay as they are."
+ "يعيد شفافية هذا الشكل وظله إلى الأصلي، ويبقي تعبئته وحدوده وموضعه ومقاسه كما هي.": "Resets this shape's opacity and shadow only; its fill, border, place and size stay as they are.",
+ "القالب الحالي:": "Current template:",
+ "كلاسيكي": "Classic",
+ "فاتح وأنيق": "Light and elegant",
+ "عصري وجريء": "Modern & Bold",
+ "تصميم حر (بدون قالب)": "Free design (no template)",
+ "لوحة فارغة": "Blank board"
 };
 const REVERSE={};
 for(const [ar,en] of Object.entries(STRINGS)) if(!(en in REVERSE)) REVERSE[en]=ar;
