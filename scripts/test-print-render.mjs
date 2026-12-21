@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { planPrintPdf, planPrintStrips, buildPrintPdf } from '../src/editor/printPdf.js';
-import { planDesignPlacement, stripDesignSlice } from '../src/editor/printRender.js';
+import { planDesignPlacement, stripDesignSlice, designContentBounds, editorPointToPdf } from '../src/editor/printRender.js';
 
 const near = (a, b, tol = 1) => Math.abs(a - b) <= tol;
 
@@ -57,8 +57,8 @@ assert.equal((text.match(/\/Subtype \/Image/g) || []).length, strips.length);
 // Wiring: PDF renders from stage, no nested-SVG strip route,
 // outside-frame warning in the success notice, SVG clipped+wrapped.
 const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
-assert.ok(app.includes('planDesignPlacement({canvasWidth,canvasHeight,plan})'), 'placement planned');
-assert.ok(app.includes('stage.toCanvas({x:0,y:slice.srcY*stageScale'), 'strips drawn from editor stage');
+assert.ok(app.includes('bounds:designContentBounds(items,canvasWidth,canvasHeight)'), 'placement planned from content bounds');
+assert.ok(app.includes('stage.toCanvas({x:(slice.srcX||0)*stageScale,y:slice.srcY*stageScale'), 'strips drawn from editor stage');
 assert.ok(!app.includes('nestedSvg'), 'nested SVG strip route removed');
 assert.ok(app.includes('outsideCount'), 'outside-frame count computed');
 assert.ok(app.includes('عنصر خارج حدود لوحة التصميم وقد يظهر مقصوصاً'), 'outside warning shown');
@@ -66,3 +66,64 @@ assert.ok(app.includes('lawhatiFrameClip'), 'SVG clipped to frame');
 assert.ok(app.includes('measureText'), 'SVG text wrapped by measured width');
 
 console.log(`print render ok: Hilal 100x33.33+3mm ${plan.pixelWidth}x${plan.pixelHeight}@${plan.effectiveDpi}dpi, dest=trim ${Math.round(place.destWidth)}x${Math.round(place.destHeight)}, ${contentStrips}/${strips.length} strips carry design, canvas covered ${Math.round(expectSrcY)}/825`);
+
+// 0.5.5, Hilal's PDF: page 11x7cm, trim 9x5 + 10mm bleed,
+// 1300x827 @300dpi. Editor frame grown to 1800x1000 at 200% view,
+// content in the left 900 (photos top, text, signature bottom-left
+// at the frame edge). Containing the whole grown frame shrank the
+// design into the left half with the signature at the crop edge.
+// Content-bounds placement must centre the design in the trim,
+// keep every element's relative position exact, and keep the
+// signature inside the trim (never in the bleed/crop).
+{
+  const plan2 = planPrintPdf({ widthCm: 9, heightCm: 5, bleedMm: 10 });
+  assert.equal(plan2.pixelWidth, 1300); assert.equal(plan2.pixelHeight, 827);
+  const items = [
+    { id: 'p1', type: 'image', x: 135, y: 40, width: 360, height: 380 },
+    { id: 'p2', type: 'image', x: 495, y: 40, width: 360, height: 380 },
+    { id: 't1', type: 'text', x: 450, y: 560, width: 400, fontSize: 42, lineHeight: 1.2, text: 'x' },
+    { id: 'sig', type: 'image', signature: true, x: 0, y: 850, width: 260, height: 90 },
+  ];
+  const bounds = designContentBounds(items, 1800, 1000);
+  assert.deepEqual([bounds.x, bounds.y, bounds.width, bounds.height], [0, 40, 855, 900]);
+  const pl = planDesignPlacement({ canvasWidth: 1800, canvasHeight: 1000, plan: plan2, bounds });
+  const trimL = pl.bleedPxX, trimR = pl.bleedPxX + pl.trimWidthPx;
+  const trimT = pl.bleedPxY, trimB = pl.bleedPxY + pl.trimHeightPx;
+  // Signature (near left/bottom edge) fully inside trim, not bleed.
+  const sigTL = editorPointToPdf(pl, 0, 850), sigBR = editorPointToPdf(pl, 260, 940);
+  assert.ok(sigTL.x >= trimL - 0.01 && sigBR.x <= trimR + 0.01, `signature x ${sigTL.x}..${sigBR.x} in trim ${trimL}..${trimR}`);
+  assert.ok(sigTL.y >= trimT - 0.01 && sigBR.y <= trimB + 0.01, `signature y ${sigTL.y}..${sigBR.y} in trim ${trimT}..${trimB}`);
+  assert.ok(sigTL.x > trimL + 50, 'signature no longer at crop edge');
+  // Every element corner inside trim; relative geometry exact
+  // (uniform scale, editor distances preserved proportionally).
+  for (const it of items) {
+    const a = editorPointToPdf(pl, it.x, it.y);
+    const b = editorPointToPdf(pl, it.x + it.width, it.y + (it.height || 50));
+    assert.ok(a.x >= trimL - 0.01 && b.x <= trimR + 0.01 && a.y >= trimT - 0.01 && b.y <= trimB + 0.01,
+      `${it.id} inside trim`);
+    assert.ok(Math.abs((b.x - a.x) / it.width - pl.scale) < 1e-9, `${it.id} exact scale`);
+  }
+  // Content centred in trim horizontally (height-limited here).
+  const cL = editorPointToPdf(pl, bounds.x, bounds.y).x;
+  const cR = editorPointToPdf(pl, bounds.x + bounds.width, bounds.y).x;
+  assert.ok(Math.abs((cL - trimL) - (trimR - cR)) < 1, 'content centred in trim');
+  // Strips intersect page, source slices inside canvas.
+  for (const strip of planPrintStrips(plan2)) {
+    const slice = stripDesignSlice(pl, strip);
+    if (!slice) continue;
+    assert.ok(slice.destX >= 0 && slice.destX + slice.destWidth <= plan2.pixelWidth + 0.01);
+    assert.ok(slice.srcX >= -0.01 && slice.srcX + slice.srcWidth <= 1800 + 0.01);
+    assert.ok(slice.srcY >= -0.01 && slice.srcY + slice.srcHeight <= 1000 + 0.01);
+  }
+  // Crop marks lie outside the trim box (in the bleed only).
+  const pdf2 = buildPrintPdf({ strips: planPrintStrips(plan2).map(st => ({ jpegBytes: fakeJpeg, y: st.y, height: st.height })), plan: plan2, title: 'x' });
+  const txt = Buffer.from(pdf2).toString('latin1');
+  const [tx0, ty0, tx1, ty1] = plan2.trimBox;
+  const segs = [...txt.matchAll(/([\d.]+) ([\d.]+) m ([\d.]+) ([\d.]+) l/g)]
+    .map(m => m.slice(1).map(Number));
+  assert.equal(segs.length, 8, 'eight crop-mark segments');
+  for (const [x1, y1, x2, y2] of segs)
+    assert.ok(x2 <= tx0 || x1 >= tx1 || y2 <= ty0 || y1 >= ty1,
+      `crop mark ${[x1,y1,x2,y2]} outside trim`);
+  console.log(`print content-fit ok: sig pdf x ${Math.round(sigTL.x)}..${Math.round(sigBR.x)} trim ${Math.round(trimL)}..${Math.round(trimR)}, scale ${pl.scale.toFixed(3)}`);
+}

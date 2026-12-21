@@ -9,6 +9,7 @@ import { buildPaperTemplateItems, PAPER_TEMPLATES } from '../src/editor/template
 import { isFrozenImage, frozenActive, exportableItems, toggleFrozen }
   from '../src/editor/imageFreeze.js';
 import { buildProjectPayload } from '../src/editor/projectName.js';
+import { clampImageItem } from '../src/editor/canvasPan.js';
 
 const strokes = [
   { color: '#1a2a6b', width: 5, points: [{ x: 200, y: 200 }, { x: 350, y: 120 }, { x: 500, y: 210 }] },
@@ -100,4 +101,25 @@ console.log('PASS signature: finger strokes -> transparent PNG element over name
   assert.ok(app.includes("stage.find('.lawhati-transparency-checker')"),
     'export hides any checkerboard');
   console.log('PASS signature ink only: no checkerboard in editor/export');
+}
+
+// 0.5.5: signature design coordinates fixed across view zoom.
+// His case: placed near the bottom at 200% (board 1000 tall),
+// zooming out to 125% (625) / 100% (500) must not pull it up,
+// and zooming back in must find it exactly where he left it.
+// Both orientations (landscape base 500, portrait base 1620).
+{
+  for (const baseH of [500, 1620]) {
+    const sig = { id: 'sig', type: 'image', signature: true,
+      x: 60, y: baseH * 2 - 150, width: 260, height: 90, rotation: 0 };
+    for (const zoom of [2, 1.25, 1, 4, 1]) {
+      const out = clampImageItem(sig, Math.round(baseH * zoom),
+        zoom > 1 ? 1400 : 900);
+      assert.equal(out, sig, `base ${baseH} zoom ${zoom}: signature object untouched`);
+      assert.deepEqual([out.x, out.y, out.width, out.height],
+        [60, baseH * 2 - 150, 260, 90],
+        `base ${baseH} zoom ${zoom}: signature coords fixed`);
+    }
+  }
+  console.log('PASS signature zoom: design coords unchanged 200%->125%->100%->400%, both orientations');
 }

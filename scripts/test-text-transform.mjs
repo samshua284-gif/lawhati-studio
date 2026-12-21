@@ -81,7 +81,7 @@ function scene(overrides = {}) {
   });
   const tr = new Konva.Transformer({ rotateEnabled: true, rotateAnchorOffset: 50,
     keepRatio: false, flipEnabled: false, anchorSize: TEXT_ANCHOR_SIZE, anchorCornerRadius: 2, anchorStrokeWidth: 1.5,
-    anchorStroke: '#e9b94f', anchorFill: '#fff8e6',
+    anchorStroke: '#e9b94f', anchorFill: 'rgba(0,0,0,0)',
     anchorStyleFunc: node => node.hitStrokeWidth(TEXT_ANCHOR_HIT),
     boundBoxFunc: (o, n) => (st ? boundTextBox(o, n, tr.getActiveAnchor() || st.anchor, st, FRAME) : n) });
   tlayer.add(tr); tr.nodes([text]); tr.update();
@@ -258,7 +258,7 @@ for (const [name, dx, dy] of [['bottom-right', 4, 0.59], ['top-left', -4, -0.59]
     const a = s2.tr.findOne('.bottom-right');
     assert.equal(a.width(), TEXT_ANCHOR_SIZE, `anchor width at scale ${sc}`);
     assert.equal(a.height(), TEXT_ANCHOR_SIZE, `anchor height at scale ${sc}`);
-    assert.equal(a.fill(), '#fff8e6', 'anchor fill not light');
+    assert.equal(a.fill(), 'rgba(0,0,0,0)', 'anchor fill not transparent (0.5.5)');
     assert.equal(a.hitStrokeWidth(), TEXT_ANCHOR_HIT, 'anchor hit band');
     console.log(`  scale ${sc}: anchor ${before(sc)}px (0.2.84) -> ${a.width()}px visual, hit band ${a.hitStrokeWidth()}px`);
     s2.stage.destroy();

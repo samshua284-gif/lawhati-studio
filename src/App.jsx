@@ -40,7 +40,7 @@ import {saveBlobToDownloads} from './editor/downloadSave.js';
 import {baseProjectName,buildProjectPayload,cleanProjectName,orientationLabel,projectFileName,projectNameFromFile} from './editor/projectName.js';
 import {tr,getLang,setLang} from './i18n.js';
 import {planPrintPdf,buildPrintPdfParts,printPdfFileName,planPrintStrips,fitPrintSizeToFrame} from './editor/printPdf.js';
-import {planDesignPlacement,stripDesignSlice} from './editor/printRender.js';
+import {planDesignPlacement,stripDesignSlice,designContentBounds} from './editor/printRender.js';
 import {TEMPLATE_VARIANTS,PAPER_TEMPLATES,buildActivityTemplateItems,buildPaperTemplateItems,applyCompanyDataToPaperItems} from './editor/templates.js';
 import {resolveTemplateDisplay} from './editor/templateName.js';
 import {resetSelectedText,removeStrayPlaceholderTexts,stampTextBaseline} from './editor/textReset.js';
@@ -697,7 +697,7 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
   // included). The nested-SVG strip route left every strip after
   // the first empty dark on Hilal's phone and ran unwrapped text
   // past the frame edge.
-  const placement=planDesignPlacement({canvasWidth,canvasHeight,plan});
+  const placement=planDesignPlacement({canvasWidth,canvasHeight,plan,bounds:designContentBounds(items,canvasWidth,canvasHeight)});
   if(!placement){setNotice(tr("تعذر تجهيز هندسة الطباعة؛ لم يتم إنشاء PDF."));return;}
   const outsideCount=items.filter(x=>!x.hidden&&x.type!=='image').filter(x=>{const h=x.type==='text'?String(x.text||'').split(/\r?\n/).length*(Number(x.fontSize)||24)*(Number(x.lineHeight)||1.2):Number(x.height)||0;return Number(x.x)<0||Number(x.y)<0||Number(x.x)+(Number(x.width)||0)>canvasWidth||Number(x.y)+h>canvasHeight;}).length;
   const stripPlan=planPrintStrips(plan);
@@ -719,7 +719,7 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
     ctx.fillStyle=bg;ctx.fillRect(0,0,canvas.width,canvas.height);
     const slice=stripDesignSlice(placement,strip);
     if(slice){
-     const sliceCanvas=stage.toCanvas({x:0,y:slice.srcY*stageScale,width:canvasWidth*stageScale,height:Math.max(1,slice.srcHeight*stageScale),pixelRatio:placement.scale/stageScale});
+     const sliceCanvas=stage.toCanvas({x:(slice.srcX||0)*stageScale,y:slice.srcY*stageScale,width:Math.max(1,(slice.srcWidth||canvasWidth)*stageScale),height:Math.max(1,slice.srcHeight*stageScale),pixelRatio:placement.scale/stageScale});
      ctx.drawImage(sliceCanvas,slice.destX,slice.destY,slice.destWidth,slice.destHeight);
      sliceCanvas.width=0;sliceCanvas.height=0;
     }

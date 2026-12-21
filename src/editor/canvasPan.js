@@ -836,6 +836,13 @@ export function dragImageBody(startClient, client, origBody, cropOffset, cropAsp
 
 export function clampImageItem(item, canvasHeight, canvasWidth = 900) {
   if (!item || item.type !== 'image') return item;
+  // 0.5.5, Hilal: «عند تصغير العرض التوقيع يذهب مع التصغير
+  // للأعلى لا يثبت مكانه» — zooming the view shrinks the grown
+  // board, and clamping the signature into that smaller board
+  // permanently moved it up. A signature keeps its exact design
+  // coordinates across zoom/orientation; only his own drag or
+  // handle resize (clamped in those paths) may move it.
+  if (item.signature) return item;
   if (item.frameContain || item.coverFrame || item.coverTrim || item.coverBg) {
     const aspect = imageContentAspect(item);
     if (aspect) {

@@ -239,8 +239,8 @@ assert.ok(app.includes('const boardRatioWidth=900,boardRatioHeight=baseCanvasHei
   'print ratio anchored on the design board, not grown canvas');
 assert.ok(!app.includes('frameWidth:canvasWidth,frameHeight:canvasHeight'),
   'grown canvas ratio no longer drives print size');
-assert.ok(app.includes('planDesignPlacement({canvasWidth,canvasHeight,plan})'),
-  'grown design contained undistorted in the board-ratio page (0.2.91 stage render)');
+assert.ok(app.includes('bounds:designContentBounds(items,canvasWidth,canvasHeight)'),
+  'design content contained undistorted in the board-ratio page (0.5.5 content fit)');
 // 0.2.61: phone back in the print window closes the window only.
 assert.ok(app.includes("registerPlugin('LawhatiBack')"), 'back plugin registered in JS');
 assert.ok(app.includes("LawhatiBack.addListener('backButton'"), 'back press forwarded to JS');

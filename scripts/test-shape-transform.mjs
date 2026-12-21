@@ -64,7 +64,7 @@ function scene(shapeGeom = { x: 70, y: 55, width: 760, height: 390 }) {
   const tr = new Konva.Transformer({ rotateEnabled: true, rotateAnchorOffset: 50,
     keepRatio: false, flipEnabled: true, anchorSize: SHAPE_ANCHOR_SIZE,
     anchorCornerRadius: 2, anchorStrokeWidth: 1.5,
-    anchorStroke: '#e9b94f', anchorFill: '#fff8e6',
+    anchorStroke: '#e9b94f', anchorFill: 'rgba(0,0,0,0)',
     anchorStyleFunc: node => node.hitStrokeWidth(SHAPE_ANCHOR_HIT),
     boundBoxFunc: (o, n) => boundShapeBox(o, n, SCALE, EFF_W, EFF_H) });
   tlayer.add(tr); tr.nodes([shape]); tr.update();
