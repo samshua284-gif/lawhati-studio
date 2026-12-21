@@ -74,3 +74,10 @@ html[dir="ltr"] .divider-v{border-left:0;border-right:1px solid #3a342c}
 .retouch-stage{background:repeating-conic-gradient(#3a3a3a 0% 25%,#2a2a2a 0% 50%) 50%/16px 16px}
 .retouch-compare img{background:repeating-conic-gradient(#3a3a3a 0% 25%,#2a2a2a 0% 50%) 50%/16px 16px}
 .enhanced-image-pan img{background:repeating-conic-gradient(#3a3a3a 0% 25%,#2a2a2a 0% 50%) 50%/16px 16px}
+
+/* 0.2.98: confirmation dialog buttons a bit smaller (Hilal: مربعات الإلغاء ضخمة).
+   Bare buttons inherited the page font and stretched tall; keep a safe
+   >=44px touch target with smaller padding/font. */
+.dialog-actions{display:flex;gap:8px;margin-top:12px}
+.dialog-actions button{flex:1;min-height:44px;padding:8px 12px;font-size:13px;line-height:1.35;border-radius:8px;display:flex;align-items:center;justify-content:center;gap:6px;text-align:center}
+.print-modal .primary,.print-modal .secondary,.print-modal .print-cta{min-height:44px;padding:8px 12px;font-size:13px;line-height:1.35}

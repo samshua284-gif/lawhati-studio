@@ -1,0 +1,20 @@
+import { readFileSync } from 'node:fs';
+const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+let pass = 0;
+const ok = (cond, name) => { if (!cond) { console.error('FAIL', name); process.exit(1); } pass++; console.log('PASS', name); };
+
+const rule = css.match(/\.dialog-actions button\{([^}]+)\}/)?.[1] || '';
+ok(rule, 'dialog-actions button rule exists');
+const minH = Number(rule.match(/min-height:(\d+)px/)?.[1]);
+ok(minH >= 44 && minH <= 48, `touch target safe but not huge (${minH}px)`);
+const font = Number(rule.match(/font-size:(\d+)px/)?.[1]);
+ok(font >= 12 && font <= 13, `button font smaller (${font}px, was inherited ~16px)`);
+const pad = rule.match(/padding:(\d+)px (\d+)px/);
+ok(pad && +pad[1] <= 9 && +pad[2] <= 14, `padding shrunk (${pad?.[0]})`);
+ok(/line-height:1\.35/.test(rule), 'two-line label fits without clipping');
+ok((app.match(/className="dialog-actions"/g) || []).length === 2, 'delete + save dialogs both use dialog-actions');
+ok(!app.includes("display:'flex',gap:10,marginTop:14"), 'no oversized inline dialog row left');
+const modalRule = css.match(/\.print-modal \.primary[^{]*\{([^}]+)\}/)?.[1] || '';
+ok(/min-height:44px/.test(modalRule) && /font-size:13px/.test(modalRule), 'other modal action buttons shrunk too');
+console.log(`dialog-buttons: ${pass} PASS`);
