@@ -497,6 +497,8 @@ export const STRINGS={
  "فتح الموقع على الخريطة": "Open location on map",
  "تحرير النص المحدد": "Edit selected text",
  "حجم الخط:": "Font size:",
+ "تصغير الخط": "Decrease font size",
+ "تكبير الخط": "Increase font size",
  "Cairo · كايرو": "Cairo · Cairo",
  "Noto Naskh Arabic · نسخ": "Noto Naskh Arabic · Naskh",
  "محاذاة النص": "Text alignment",
