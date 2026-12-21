@@ -252,6 +252,9 @@ export function commitTextTransform(state, anchor, scaleX, scaleY, node) {
     fontSize: state.fontSize,
     lineHeight: state.lineHeight,
     rotation: node.rotation,
+    // 0.3.3: committed size lives in fontSize/width, never in a
+    // leftover node scale (rendered size = fontSize x scale).
+    scaleX: 1, scaleY: 1,
   };
   // Finger jitter below half a percent is not a resize.
   // Corner commit uses the same both-axis factor as the bound

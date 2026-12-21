@@ -89,7 +89,10 @@ export const PAPER_TEMPLATES=[
 export function stampTextDefaults(item) {
   if (!item || item.type !== 'text') return item;
   const d = { text: item.text }; // 0.2.99: baseline words too, reset restores them
-  for (const k of ['fontSize','fontFamily','align','fill','bold','lineHeight'])
+  // 0.3.3: baseline geometry too — a handle drag can leave the box
+  // width/position scaled up with the font, so reset needs the
+  // original box to restore when geometry is no longer sane.
+  for (const k of ['fontSize','fontFamily','align','fill','bold','lineHeight','x','y','width'])
     if (item[k] !== undefined) d[k] = item[k];
   if (d.fontFamily === undefined) d.fontFamily = 'Tahoma';
   if (d.align === undefined) d.align = 'center';

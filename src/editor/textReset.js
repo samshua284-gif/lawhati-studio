@@ -12,7 +12,8 @@ import { estimatedTextLines } from './boardOrientation.js';
 import { STRINGS } from '../i18n.js';
 
 const STYLE_KEYS = ['fontSize', 'fontFamily', 'align', 'fill', 'bold', 'lineHeight'];
-const BASE_KEYS = ['text', ...STYLE_KEYS];
+const BASE_KEYS = ['text', ...STYLE_KEYS, 'x', 'y', 'width'];
+const GEOMETRY_KEYS = ['x', 'y', 'width'];
 
 // 0.3.1, Hilal: «بعد اعادة ضبط الهاتف» — reset made the phone
 // text giant (font 271 covering the card). A stamped baseline can
@@ -23,7 +24,8 @@ const BASE_KEYS = ['text', ...STYLE_KEYS];
 // Existing huge text is repaired by the same reset.
 export function fitResetFontSize(item, base, boardHeight) {
   let font = clampTextSize(base.fontSize);
-  const width = Math.max(40, Number(item?.width) || 340);
+  const rawWidth = Number(item?.width) || 340;
+  const width = Math.max(40, rawWidth > 950 && Number(base.width) > 0 ? Number(base.width) : Math.min(rawWidth, 950));
   const written = Math.max(1, String(base.text ?? item?.text ?? '').split(/\r?\n/).length);
   let guard = 0;
   while (font > 8 && guard++ < 60
@@ -57,6 +59,10 @@ export function textBaselineOf(item, primaryColor, boardHeight) {
     for (const t of PAPER_TEMPLATES) {
       const f = t.items.find(x => x.id === item.id && x.type === 'text');
       if (f && !/[0-9\u0660-\u0669\u06F0-\u06F9]/.test(String(item.text || ''))) base.text = f.text;
+      // 0.3.3: designs stamped before geometry joined the baseline
+      // take the library box for a known template text.
+      if (f) for (const k of GEOMETRY_KEYS)
+        if (base[k] === undefined && f[k] !== undefined) base[k] = f[k];
     }
     const ceil = libraryFontCeiling(item);
     if (ceil) base.fontSize = Math.min(Number(base.fontSize) || ceil, ceil);
@@ -76,9 +82,9 @@ export function textBaselineOf(item, primaryColor, boardHeight) {
     }
   }
   const activity = {
-    brand: { fontSize: 92, fill: primaryColor || '#e9b94f' },
-    sub: { fontSize: 32, fill: '#fff1d1', lineHeight: 1.25 },
-    offer: { fontSize: 23, fill: primaryColor || '#e9b94f' },
+    brand: { fontSize: 92, fill: primaryColor || '#e9b94f', x: 110, y: 65, width: 680 },
+    sub: { fontSize: 32, fill: '#fff1d1', lineHeight: 1.25, x: 100, y: 175, width: 700 },
+    offer: { fontSize: 23, fill: primaryColor || '#e9b94f', x: 270, y: 238, width: 360 },
   }[item.id];
   if (activity) { const b={...base,...activity}; return {...b, fontSize: fitResetFontSize(item,b,boardHeight)}; }
   return { ...base, fontSize: fitResetFontSize(item, base, boardHeight) };
@@ -117,10 +123,38 @@ export function removeStrayPlaceholderTexts(items, company = {}) {
 // Visible reset for the selected text. Returns {action:'remove'}
 // for a stray placeholder, else {action:'reset', patch} restoring
 // the original style; words, position and box width are preserved.
-export function resetSelectedText(item, { primaryColor, company, boardHeight } = {}) {
+export function resetSelectedText(item, { primaryColor, company, boardHeight, boardWidth } = {}) {
   if (!item || item.type !== 'text') return { action: 'none' };
   if (isStrayPlaceholderText(item, company)) return { action: 'remove', id: item.id };
   const base = textBaselineOf(item, primaryColor, boardHeight);
+  // 0.3.3, Hilal: «ايضا اعادة الضبط لاتعمل» — controls showed
+  // font 25 yet the editor writing stayed giant. A handle drag
+  // scales the Konva node (scaleX/scaleY) and the box width with
+  // the font; resetting fontSize alone left that scale in place,
+  // so rendered size = 25 x scale. Reset now also clears the
+  // scale to 1 and repairs insane box geometry, while a sane
+  // chosen position/width is preserved.
+  const bw = Number(boardWidth) > 0 ? Number(boardWidth) : 900;
+  const bh = Number(boardHeight) > 0 ? Number(boardHeight) : 500;
+  const written = Math.max(1, String(item.text || '').split(/\r?\n/).length);
+  const textH = written * (Number(base.fontSize) || 25) * (Number(base.lineHeight) || 1.2);
+  const curW = Number(item.width) || 0;
+  const curX = Number(item.x), curY = Number(item.y);
+  const scaleOff = Math.abs((Number(item.scaleX) || 1) - 1) > 0.001
+    || Math.abs((Number(item.scaleY) || 1) - 1) > 0.001;
+  const geometryInsane = !(curW >= 40) || curW > bw * 1.05
+    || !Number.isFinite(curX) || !Number.isFinite(curY)
+    || curX < -50 || curX > bw - 40 || curY < -20 || curY > bh - 20
+    || (scaleOff && curW > bw * 0.98);
+  if (geometryInsane && GEOMETRY_KEYS.every(k => Number.isFinite(Number(base[k])))) {
+    base.width = Math.min(Number(base.width), bw);
+    base.x = Math.max(0, Math.min(bw - base.width, Number(base.x)));
+    base.y = Math.max(0, Math.min(Math.max(0, bh - textH), Number(base.y)));
+  } else {
+    base.width = Math.max(40, Math.min(curW || Number(base.width) || 340, bw));
+    base.x = Math.max(0, Math.min(bw - base.width, Number.isFinite(curX) ? curX : 0));
+    base.y = Math.max(0, Math.min(Math.max(0, bh - textH), Number.isFinite(curY) ? curY : 0));
+  }
   // 0.3.1, Hilal: «لكن بدون رقم الهاتف وايضا في مربع النص» —
   // restoring template words stripped his phone digits in editor
   // AND text box. Text carrying digits (phone/date/number/price)
@@ -128,6 +162,7 @@ export function resetSelectedText(item, { primaryColor, company, boardHeight } =
   if (/[0-9\u0660-\u0669\u06F0-\u06F9]/.test(String(item.text || ''))) base.text = item.text;
   const patch = {
     ...base,
+    scaleX: 1, scaleY: 1,
     letterSpacing: 0,
     stroke: '', strokeWidth: 0, shadowBlur: 0, shadowColor: '#000000',
     opacity: 1, rotation: 0,
@@ -139,6 +174,6 @@ export function resetSelectedText(item, { primaryColor, company, boardHeight } =
   // render from the same item). If nothing differs, say so honestly
   // instead of a success notice for a no-op.
   const changed = Object.keys(patch).some(k => k !== 'textDefaults'
-    && JSON.stringify(item[k] ?? (k === 'letterSpacing' || k === 'strokeWidth' || k === 'shadowBlur' || k === 'rotation' ? 0 : k === 'opacity' ? 1 : k === 'stroke' ? '' : undefined)) !== JSON.stringify(patch[k]));
+    && JSON.stringify(item[k] ?? (k === 'letterSpacing' || k === 'strokeWidth' || k === 'shadowBlur' || k === 'rotation' ? 0 : k === 'opacity' || k === 'scaleX' || k === 'scaleY' ? 1 : k === 'stroke' ? '' : undefined)) !== JSON.stringify(patch[k]));
   return { action: changed ? 'reset' : 'already', patch, changed };
 }

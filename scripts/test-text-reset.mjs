@@ -67,7 +67,7 @@ assert.equal(resetSelectedText(stray, { company: { address: '', website: '' } })
 // Wiring: visible reset, cleanup on load/import/company-clear,
 // slider LTR so thumb position matches value, notice confirms.
 const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
-assert.ok(app.includes('resetSelectedText(active,{primaryColor:gold,company,boardHeight:canvasHeight})'), 'reset wired to visible restore');
+assert.ok(app.includes('resetSelectedText(active,{primaryColor:gold,company,boardHeight:canvasHeight,boardWidth:canvasWidth})'), 'reset wired to visible restore');
 assert.ok(app.includes('removeStrayPlaceholderTexts(result.items,company)'), 'cleanup on design load');
 assert.ok(app.includes('removeStrayPlaceholderTexts(p.items,company)'), 'cleanup on project import');
 assert.ok(app.includes('[company.address,company.website]'), 'cleanup when fields cleared');
@@ -193,4 +193,68 @@ console.log('PASS brand reset: edited name -> template words, font 62, already h
       audit(item, paperTemplateCanvasHeight(t), t.id);
   assert.ok(multi >= 4, 'multi-line audit covered texts: ' + multi);
   console.log('PASS menu reset: 298->25 lines preserved, multi-line audit all templates checked=' + multi);
+}
+
+// 0.3.3, Hilal: «ايضا اعادة الضبط لاتعمل» — controls showed font
+// 25/Tahoma/right yet editor writing stayed giant: leftover node
+// scale (rendered = fontSize x scale) and box width scaled with
+// the drag. Reset clears scale and repairs insane geometry.
+{
+  const menu = PAPER_TEMPLATES.find(t => t.id === 'menu');
+  const bh = paperTemplateCanvasHeight(menu);
+  const items1 = buildPaperTemplateItems(menu, {}).find(i => i.id === 'mn-items1');
+  const editedText = 'سلطة طازجة خيار خس 1.500 ر.ع\nشوربة اليوم جزر طماط 1.200 ر.ع\nمقبلات مشكلة جبن خبز 2.500 ر.ع';
+  // His exact state after the old reset: font already 25, but
+  // scale ~12 and width/x scaled up with the earlier drag.
+  const giant = { ...items1, text: editedText, fontSize: 25,
+    scaleX: 11.92, scaleY: 11.92, width: 8820, x: -3960, y: 340 };
+  const rm = resetSelectedText(giant, { company: {}, boardHeight: bh, boardWidth: 900 });
+  assert.equal(rm.action, 'reset', 'giant scale is a real reset, not already');
+  assert.deepEqual([rm.patch.scaleX, rm.patch.scaleY], [1, 1], 'scale cleared');
+  assert.equal(rm.patch.fontSize * rm.patch.scaleY, 25, 'rendered size = baseline 25');
+  assert.deepEqual([rm.patch.x, rm.patch.y, rm.patch.width], [80, 340, 740],
+    'baseline box restored');
+  assert.equal(rm.patch.text, editedText, 'words/prices preserved exact');
+  const after = { ...giant, ...rm.patch };
+  assert.ok(after.x >= 0 && after.x + after.width <= 900, 'fits board width');
+  assert.ok(after.y + 3 * after.fontSize * after.lineHeight * after.scaleY <= bh,
+    'fits board height');
+  assert.equal(resetSelectedText(after, { company: {}, boardHeight: bh, boardWidth: 900 }).action,
+    'already', 'second reset honest already');
+  // Sane chosen position/width preserved, scale still cleared.
+  const moved = { ...items1, text: editedText, x: 60, y: 400, width: 700, scaleX: 3, scaleY: 3 };
+  const rv = resetSelectedText(moved, { company: {}, boardHeight: bh, boardWidth: 900 });
+  assert.deepEqual([rv.patch.x, rv.patch.y, rv.patch.width], [60, 400, 700],
+    'sane position/width kept');
+  assert.deepEqual([rv.patch.scaleX, rv.patch.scaleY], [1, 1]);
+  // Wiring: canvas renders item scale so the reset patch reaches
+  // the Konva node; transform commit never stores a scale.
+  const canvas = readFileSync(new URL('../src/editor/DesignCanvas.jsx', import.meta.url), 'utf8');
+  assert.ok(canvas.includes('scaleX={it.scaleX??1} scaleY={it.scaleY??1}'),
+    'text node scale driven by item (reset clears it)');
+  const tt = readFileSync(new URL('../src/editor/textTransform.js', import.meta.url), 'utf8');
+  assert.ok(tt.includes('scaleX: 1, scaleY: 1'), 'transform commit clears stored scale');
+  // Audit ALL 44 templates: giant scale + scaled box -> reset
+  // rendered size at/below original, geometry inside the board.
+  let checked = 0;
+  const audit = (item, boardH, label) => {
+    const g = { ...item, scaleX: 12, scaleY: 12,
+      width: (item.width || 340) * 12, x: -2000, y: item.y };
+    const r = resetSelectedText(g, { company: {}, boardHeight: boardH, boardWidth: 900 });
+    assert.equal(r.action, 'reset', label + '/' + item.id);
+    assert.deepEqual([r.patch.scaleX, r.patch.scaleY], [1, 1], label + '/' + item.id + ' scale 1');
+    assert.ok(r.patch.fontSize * r.patch.scaleY <= item.fontSize,
+      label + '/' + item.id + ' rendered <= original');
+    assert.ok(r.patch.x >= 0 && r.patch.x + r.patch.width <= 900,
+      label + '/' + item.id + ' inside board width');
+    assert.ok(r.patch.y >= 0 && r.patch.y <= boardH, label + '/' + item.id + ' inside board height');
+    checked++;
+  };
+  for (const t of TEMPLATE_VARIANTS)
+    for (const item of buildActivityTemplateItems(t)) audit(item, 300, t.id);
+  for (const t of PAPER_TEMPLATES)
+    for (const item of buildPaperTemplateItems(t, {}).filter(i => i.type === 'text'))
+      audit(item, paperTemplateCanvasHeight(t), t.id);
+  assert.ok(checked >= 147, 'scale audit covered texts: ' + checked);
+  console.log('PASS reset scale: font25 x scale12 -> rendered 25, box restored, words kept; all-template scale audit checked=' + checked);
 }
