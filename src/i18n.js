@@ -140,7 +140,7 @@ export const STRINGS={
  "الخلفية": "Background",
  "لون الخلفية": "Background color",
  "لون مخصص": "Custom color",
- "يغيّر خلفية لوحة التصميم وحدها، ولا يغيّر الإطار أو النصوص.": "Changes only the design board background, not the frame or texts.",
+ "يغيّر خلفية لوحة التصميم في كل القوالب، ولا يغيّر حدود الإطار أو النصوص.": "Changes the design board background in every template, without changing frame borders or texts.",
  "تعبئات متدرجة جاهزة": "Ready Gradient Fills",
  "محيط": "Outline",
  "اتجاه التدرج": "Gradient Direction",
