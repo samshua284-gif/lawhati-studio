@@ -281,7 +281,7 @@ const canvas = readFileSync(new URL('../src/editor/DesignCanvas.jsx', import.met
 assert.ok(canvas.includes('boundTextBox(oldBox,newBox'), 'text bound box not wired');
 assert.ok(canvas.includes('commitTextTransform(st,anchor'), 'commit-on-release not wired');
 assert.ok(!canvas.includes('stepTextTransform'), 'live step mutation remains');
-assert.ok(canvas.includes("anchorSize={selectedItem?.type==='text'?TEXT_ANCHOR_SIZE:8}"), 'constant text anchor size not wired');
+assert.ok(canvas.includes("anchorSize={selectedItem?.type==='text'?TEXT_ANCHOR_SIZE:selectedItem?.type==='shape'?SHAPE_ANCHOR_SIZE:8}"), 'constant text anchor size not wired');
 assert.ok(!canvas.includes('7/scale'), 'scale-divided anchor size remains');
 assert.ok(canvas.includes('TEXT_ANCHOR_HIT'), 'anchor hit band not wired');
 assert.ok(canvas.includes('keepRatio={false}'), 'keepRatio diagonal constraint remains');

@@ -88,7 +88,7 @@ export const PAPER_TEMPLATES=[
 // «إعادة ضبط» restores that text's template size/font/colour.
 export function stampTextDefaults(item) {
   if (!item || item.type !== 'text') return item;
-  const d = {};
+  const d = { text: item.text }; // 0.2.99: baseline words too, reset restores them
   for (const k of ['fontSize','fontFamily','align','fill','bold','lineHeight'])
     if (item[k] !== undefined) d[k] = item[k];
   if (d.fontFamily === undefined) d.fontFamily = 'Tahoma';

@@ -13,7 +13,8 @@ const text = { id: 't1', type: 'text', text: 'عطور' };
 
 // Default: existing designs are NOT frozen unexpectedly.
 check('default unfrozen', !isFrozenImage(img) && canTouchImage(img, new Set()), 'no frozen flag = touchable');
-check('text never freezes', !isFrozenImage({ ...text, frozen: true }), 'freeze is images only');
+check('text never freezes', !isFrozenImage({ ...text, frozen: true }), 'freeze is images and frame shapes (0.2.99)');
+check('shape freezes', isFrozenImage({ id:'s', type:'shape', frozen:true }), 'frame shape freeze (0.2.99)');
 
 // Freeze explicitly -> active, untouchable.
 const frozen = { ...img, ...toggleFrozen(img) };

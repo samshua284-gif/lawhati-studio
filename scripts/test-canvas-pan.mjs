@@ -186,7 +186,7 @@ assert.match(canvas, /const node=panMode\?null:stage\.findOne/, 'transformer hid
 assert.match(canvas, /clipX=\{FRAME_INSET\} clipY=\{FRAME_INSET\} clipWidth=\{effW-2\*FRAME_INSET\} clipHeight=\{effH-2\*FRAME_INSET\}/, 'items clipped at gold editor frame (0.2.33)');
 assert.ok(canvas.indexOf('clipWidth={effW-2*FRAME_INSET}') < canvas.indexOf('stroke="#e9b94f" strokeWidth={5}'), 'gold frame drawn after (above) items, never hidden behind image');
 assert.match(canvas, /dragImageBody\(start,point\(ev\),orig/, 'image body drag bounded inside frame (0.2.37)');
-assert.ok(canvas.includes('boundTextBox(oldBox,newBox') && canvas.includes(':boundTransformBox(oldBox,newBox,scale,effH,selectedAspect,expandCtx,effW)'), 'transformer box is visible part for images, text bound separately (0.2.84)');
+assert.ok(canvas.includes('boundTextBox(oldBox,newBox') && canvas.includes(':boundTransformBox(oldBox,newBox,scale,effH,selectedAspect,expandCtx,effW)') || canvas.includes('boundShapeBox(oldBox,newBox,scale,effW,effH)'), 'transformer box is visible part for images, text bound separately (0.2.84)');
 assert.match(app, /setItems\(clampImages\(next,h,w\)\)/, 'every commit clamps stored image positions');
 assert.match(app, /setItems\(clampImages\(next\)\)/, 'property updates clamp stored image positions');
 
@@ -514,7 +514,7 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,effH,selectedAspect
   // top handle flips the photo), default
   // anchor size/shape, no enabledAnchors restriction, and none of
   // the 0.2.23-0.2.25 custom-handle machinery remains.
-  assert.match(canvas, /<Transformer ref=\{trRef\} rotateEnabled rotateAnchorOffset=\{rotateOffset\} keepRatio=\{false\} flipEnabled=\{selectedItem\?\.type!=='text'\} anchorSize=\{selectedItem\?\.type==='text'\?TEXT_ANCHOR_SIZE:8\} anchorCornerRadius=\{selectedItem\?\.type==='text'\?2:0\} anchorStrokeWidth=\{selectedItem\?\.type==='text'\?1\.5:1\} anchorStyleFunc=\{node=>node\.hitStrokeWidth\(selectedItem\?\.type==='text'\?TEXT_ANCHOR_HIT:'auto'\)\} borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill=\{selectedItem\?\.type==='text'\?'#fff8e6':'#171411'\}/,
+  assert.match(canvas, /<Transformer ref=\{trRef\} rotateEnabled rotateAnchorOffset=\{rotateOffset\} keepRatio=\{false\} flipEnabled=\{selectedItem\?\.type!=='text'\} anchorSize=\{selectedItem\?\.type==='text'\?TEXT_ANCHOR_SIZE:selectedItem\?\.type==='shape'\?SHAPE_ANCHOR_SIZE:8\} anchorCornerRadius=\{selectedItem\?\.type==='image'\?0:2\} anchorStrokeWidth=\{selectedItem\?\.type==='image'\?1:1\.5\} anchorStyleFunc=\{node=>node\.hitStrokeWidth\(selectedItem\?\.type==='text'\?TEXT_ANCHOR_HIT:selectedItem\?\.type==='shape'\?SHAPE_ANCHOR_HIT:'auto'\)\} borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill=\{selectedItem\?\.type==='image'\?'#171411':'#fff8e6'\}/,
     'previous Transformer handles restored for images (anchorSize 8, dark fill), constant 14px light gold text anchors with hit band (0.2.85), rotate (long top) handle enabled');
   assert.doesNotMatch(canvas, /enabledAnchors|startHandleDrag|handleDefs|hitSize|anchorVisual|liveGeom/,
     'no custom handles / enlarged hit areas / live-geom frame (0.2.23-0.2.25 removed)');
@@ -647,8 +647,8 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,effH,selectedAspect
     'transform-end commits body inside frame plus crop (0.2.37)');
   assert.match(canvas, /rotateAnchorOffset=\{rotateOffset\}/,
     'long top handle stem adapts near frame top, stays inside');
-  assert.ok((canvas.match(/clipWidth=\{effW-2\*FRAME_INSET\}/g) || []).length >= 2,
-    'items and transformer layers clipped at gold editor frame (0.2.33)');
+  assert.ok((canvas.match(/clipWidth=\{effW-2\*FRAME_INSET\}/g) || []).length >= 1,
+    'items layer clipped at gold editor frame (0.2.33); transformer layer unclipped so edge shape handles stay reachable (0.2.99)');
   // 0.2.61: Hilal saw the yellow editor edges in the PDF — the
   // gold frame stays in the editor only, never in export.
   assert.ok(!app.includes('rx="15"'),

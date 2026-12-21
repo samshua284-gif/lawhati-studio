@@ -11,6 +11,7 @@ import { clampTextSize } from './textSize.js';
 import { STRINGS } from '../i18n.js';
 
 const STYLE_KEYS = ['fontSize', 'fontFamily', 'align', 'fill', 'bold', 'lineHeight'];
+const BASE_KEYS = ['text', ...STYLE_KEYS];
 
 export function textBaselineOf(item, primaryColor) {
   const base = {
@@ -19,7 +20,7 @@ export function textBaselineOf(item, primaryColor) {
   };
   if (!item || item.type !== 'text') return base;
   if (item.textDefaults && typeof item.textDefaults === 'object') {
-    for (const k of STYLE_KEYS)
+    for (const k of BASE_KEYS)
       if (item.textDefaults[k] !== undefined) base[k] = item.textDefaults[k];
     return { ...base, fontSize: clampTextSize(base.fontSize) };
   }
@@ -28,7 +29,7 @@ export function textBaselineOf(item, primaryColor) {
   for (const t of PAPER_TEMPLATES) {
     const found = t.items.find(x => x.id === item.id && x.type === 'text');
     if (found) {
-      for (const k of STYLE_KEYS)
+      for (const k of BASE_KEYS)
         if (found[k] !== undefined) base[k] = found[k];
       if (found.fontFamily === undefined) base.fontFamily = 'Tahoma';
       if (found.bold === undefined) base.bold = false;
@@ -82,14 +83,19 @@ export function resetSelectedText(item, { primaryColor, company } = {}) {
   if (!item || item.type !== 'text') return { action: 'none' };
   if (isStrayPlaceholderText(item, company)) return { action: 'remove', id: item.id };
   const base = textBaselineOf(item, primaryColor);
-  return {
-    action: 'reset',
-    patch: {
-      ...base,
-      letterSpacing: 0,
-      stroke: '', strokeWidth: 0, shadowBlur: 0, shadowColor: '#000000',
-      opacity: 1, rotation: 0,
-      textDefaults: base,
-    },
+  const patch = {
+    ...base,
+    letterSpacing: 0,
+    stroke: '', strokeWidth: 0, shadowBlur: 0, shadowColor: '#000000',
+    opacity: 1, rotation: 0,
+    textDefaults: base,
   };
+  // 0.2.99, Hilal: reset notice showed but text in editor and box
+  // unchanged. Baseline now includes the template words, so reset
+  // visibly restores content+style in canvas AND textarea (both
+  // render from the same item). If nothing differs, say so honestly
+  // instead of a success notice for a no-op.
+  const changed = Object.keys(patch).some(k => k !== 'textDefaults'
+    && JSON.stringify(item[k] ?? (k === 'letterSpacing' || k === 'strokeWidth' || k === 'shadowBlur' || k === 'rotation' ? 0 : k === 'opacity' ? 1 : k === 'stroke' ? '' : undefined)) !== JSON.stringify(patch[k]));
+  return { action: changed ? 'reset' : 'already', patch, changed };
 }

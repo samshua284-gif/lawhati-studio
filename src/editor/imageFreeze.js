@@ -7,7 +7,7 @@
 // session state only — the persisted `frozen` flag on the item is
 // what survives save/reopen, and only an explicit unfreeze clears it.
 export function isFrozenImage(item) {
-  return !!item && item.type === 'image' && !!item.frozen;
+  return !!item && (item.type === 'image' || item.type === 'shape') && !!item.frozen; // 0.2.99: frame shapes freeze too
 }
 // Frozen and not currently thawed by the «تحريك العنصر» press.
 export function frozenActive(item, thawedIds) {

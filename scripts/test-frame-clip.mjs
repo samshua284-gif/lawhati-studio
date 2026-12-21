@@ -264,7 +264,7 @@ for (const [label, boardH, geom] of [
   const r = await renderExpanded(boardH, geom);
   const scale = r.stageW / 900;
   const clipped = r.layers.filter(l => l.clipX !== undefined);
-  assert.equal(clipped.length, 2, `${label}: items + handles layers clipped`);
+  assert.equal(clipped.length, 1, `${label}: items layer clipped; handles layer unclipped for reachable edge handles (0.2.99)`);
   for (const l of clipped) {
     assert.equal(l.clipX, FRAME_INSET, `${label}: clip at gold frame left`);
     assert.equal(l.clipY, FRAME_INSET, `${label}: clip at gold frame top`);

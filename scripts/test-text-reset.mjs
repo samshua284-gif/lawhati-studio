@@ -26,8 +26,9 @@ assert.equal(r.patch.lineHeight, 1.2);
 assert.deepEqual([r.patch.letterSpacing, r.patch.stroke, r.patch.shadowBlur, r.patch.rotation, r.patch.opacity],
   [0, '', 0, 0, 1], 'spacing/effects cleared');
 const after = { ...shrunk, ...r.patch };
-assert.deepEqual([after.text, after.x, after.y, after.width],
-  [shrunk.text, 70, 245, 760], 'words/position/width preserved');
+assert.deepEqual([after.x, after.y, after.width],
+  [70, 245, 760], 'position/width preserved');
+assert.ok(after.text.includes('التاريخ'), 'template words restored (0.2.99)');
 assert.equal(clampTextSize(after.fontSize), 23, 'slider value matches rendered size');
 
 // Stamped baseline (new template application) wins over library.
@@ -71,7 +72,27 @@ assert.ok(app.includes('removeStrayPlaceholderTexts(p.items,company)'), 'cleanup
 assert.ok(app.includes('[company.address,company.website]'), 'cleanup when fields cleared');
 assert.ok(app.includes('dir="ltr" data-lawhati-font-size'), 'font slider LTR, thumb matches value');
 assert.ok(app.includes('value={clampTextSize(active.fontSize)}'), 'slider value = clamped rendered size');
-assert.ok(app.includes('أُعيد ضبط هذا النص إلى حجمه وخطه ولونه الأصلي'), 'notice confirms reset');
+assert.ok(app.includes('أُعيد ضبط هذا النص إلى كلماته وحجمه وخطه ولونه الأصلي'), 'notice confirms reset');
 const i18n = readFileSync(new URL('../src/i18n.js', import.meta.url), 'utf8');
-assert.ok(i18n.includes('This text was reset to its original size'), 'English notice');
+assert.ok(i18n.includes('reset to its original words'), 'English notice');
 console.log('PASS text reset: 8->23 template size/font/colour/alignment restored, words/position kept; stray «نص جديد» removed; slider synced LTR');
+
+// 0.2.99, Hilal: reset notice showed, text unchanged in editor AND
+// box (business-card role edited to a job title). Reset restores
+// template words+style; canvas and textarea both render item.text.
+const card = PAPER_TEMPLATES.find(t => t.id === 'business-card');
+const cardBuilt = buildPaperTemplateItems(card, {});
+const role = cardBuilt.find(i => i.id === 'pc-role');
+const edited = { ...role, text: 'الاسم الكامل · سائق سيارة', fontSize: 28, fontFamily: 'Tahoma' };
+const rr = resetSelectedText(edited, { primaryColor: '#244b42', company: {} });
+assert.equal(rr.action, 'reset');
+assert.equal(rr.patch.text, role.text, 'template words restored');
+assert.equal(rr.patch.fontSize, 28);
+const synced = { ...edited, ...rr.patch };
+assert.equal(synced.text, role.text, 'canvas text = textarea value (same item)');
+// Already at baseline: honest 'already', no fake success.
+const again = resetSelectedText(synced, { primaryColor: '#244b42', company: {} });
+assert.equal(again.action, 'already', 'already original reported honestly');
+assert.ok(app.includes('هذا النص على أصله كما هو'), 'already notice wired');
+assert.ok(app.includes('value={active.text}'), 'textarea controlled by item text');
+console.log('PASS text reset content: edited role words restored in canvas+box; already-original honest');
