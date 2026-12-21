@@ -89,3 +89,15 @@ const i18n = readFileSync(new URL('../src/i18n.js', import.meta.url), 'utf8');
 assert.ok(i18n.includes('"رسم التوقيع بالإصبع": "Draw Signature with Finger"'), 'English label');
 
 console.log('PASS signature: finger strokes -> transparent PNG element over name, colours, undo/clear pad, persists in project, freeze + export include it');
+
+// 0.3.6: signature ink only — no transparency checkerboard box
+// behind it in the editor; export already hides checkers.
+{
+  const canvas = readFileSync(new URL('../src/editor/DesignCanvas.jsx', import.meta.url), 'utf8');
+  assert.ok(canvas.includes('!item.signature&&/^data:image\\/png/i'),
+    'checkerboard aid skipped for signature items');
+  const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  assert.ok(app.includes("stage.find('.lawhati-transparency-checker')"),
+    'export hides any checkerboard');
+  console.log('PASS signature ink only: no checkerboard in editor/export');
+}

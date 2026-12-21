@@ -570,7 +570,7 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
 // snapshot learns the reset size, so switching back cannot revive
 // the old giant font by itself.
 setPrint(p=>{const st=p.orientationStates;if(!st)return p;const next={};for(const k of Object.keys(st)){const snap=st[k];next[k]=snap?.geom?.[active.id]?{...snap,geom:{...snap.geom,[active.id]:{...snap.geom[active.id],fontSize:r.patch.fontSize,width:r.patch.width,x:r.patch.x,y:r.patch.y}}}:snap;}return{...p,orientationStates:next};});
-setNotice(r.action==='already'?tr("هذا النص في حجمه وموضعه الأصليين، وكلماتك وأسعارك محفوظة كما هي."):tr("أُعيد ضبط هذا النص إلى حجمه وموضعه وخطه ولونه الأصلي في المحرر ومربع النص."),3000);};
+setNotice(r.action==='already'?tr("هذا النص بكلمات القالب الأصلية وفي حجمه وموضعه الأصليين."):tr("أُعيد ضبط هذا النص: رجعت كلمات القالب الأصلية وحجمه وموضعه وخطه ولونه، ومُسحت تعديلاتك عليه."),3000);};
  const resetShape=()=>{if(active?.type!=='shape')return;update(active.id,shapeStyleDefaults(gold));setNotice(tr("أعيد ضبط خصائص هذا الشكل وحده إلى الأصلي؛ موضعه ومقاسه كما هما."));};
  const setColorBaseline=b=>{setColorBaselineState(b);safeSet('lawhati-color-baseline',JSON.stringify(b));};
  const resetDesignColors=()=>{const base=resetDesignColorValues(colorBaseline);setBg(base.background);setGold(base.primary);setNotice(tr("أعيد ضبط ألوان التصميم وحدها إلى الأصلية؛ العناصر كما هي."));};

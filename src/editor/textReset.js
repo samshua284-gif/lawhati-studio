@@ -51,14 +51,20 @@ export function textBaselineOf(item, primaryColor, boardHeight) {
   if (item.textDefaults && typeof item.textDefaults === 'object') {
     for (const k of BASE_KEYS)
       if (item.textDefaults[k] !== undefined) base[k] = item.textDefaults[k];
-    // 0.3.1, Hilal: «كذلك اعادة الضبط هنا لم يتغير» (company name,
-    // font 62) — stamped baseline carried his edited name, so reset
-    // changed nothing. Known template text without digits resets
-    // to the library's original words visibly; digit-bearing text
-    // (phone/date) keeps his data (handled in resetSelectedText).
+    // 0.3.6, Hilal chose reset semantics explicitly:
+    // «ترجع كلمات القالب الأصلية وتمسح أسعاري» — known template
+    // text ALWAYS resets to the library's original words, even
+    // when his edit carries digits (prices/phone/date). This
+    // overrides the earlier digit-preservation rule.
+    // Company-derived texts keep their stamped baseline words
+    // (company values + bidi isolates as applied); every other
+    // template text takes the library words, which also repairs
+    // a baseline polluted by the old digit-preservation reset.
+    const COMPANY_TEXT_IDS = new Set(['pc-brand','pc-contact','pc-web',
+      'lh-brand','lh-sub','inv-company','lb-brand','lb-footer','mn-footer']);
     for (const t of PAPER_TEMPLATES) {
       const f = t.items.find(x => x.id === item.id && x.type === 'text');
-      if (f && !/[0-9\u0660-\u0669\u06F0-\u06F9]/.test(String(item.text || ''))) base.text = f.text;
+      if (f && !COMPANY_TEXT_IDS.has(item.id)) base.text = f.text;
       // 0.3.3: designs stamped before geometry joined the baseline
       // take the library box for a known template text.
       if (f) for (const k of GEOMETRY_KEYS)
@@ -136,7 +142,7 @@ export function resetSelectedText(item, { primaryColor, company, boardHeight, bo
   // chosen position/width is preserved.
   const bw = Number(boardWidth) > 0 ? Number(boardWidth) : 900;
   const bh = Number(boardHeight) > 0 ? Number(boardHeight) : 500;
-  const written = Math.max(1, String(item.text || '').split(/\r?\n/).length);
+  const written = Math.max(1, String(base.text ?? item.text ?? '').split(/\r?\n/).length);
   const textH = written * (Number(base.fontSize) || 25) * (Number(base.lineHeight) || 1.2);
   const curW = Number(item.width) || 0;
   const curX = Number(item.x), curY = Number(item.y);
@@ -158,11 +164,10 @@ export function resetSelectedText(item, { primaryColor, company, boardHeight, bo
     base.x = Math.max(0, Math.min(bw - base.width, Number.isFinite(curX) ? curX : 0));
     base.y = Math.max(0, Math.min(Math.max(0, bh - textH), Number.isFinite(curY) ? curY : 0));
   }
-  // 0.3.1, Hilal: «لكن بدون رقم الهاتف وايضا في مربع النص» —
-  // restoring template words stripped his phone digits in editor
-  // AND text box. Text carrying digits (phone/date/number/price)
-  // is the user's own data: keep it exactly, reset style only.
-  if (/[0-9\u0660-\u0669\u06F0-\u06F9]/.test(String(item.text || ''))) base.text = item.text;
+  // 0.3.6: no digit preservation — base.text is already the
+  // template library words (known template) or the stamped
+  // creation words (user-added text), so his edited prices /
+  // phone digits are erased by reset, as he chose.
   const patch = {
     ...base,
     scaleX: 1, scaleY: 1,

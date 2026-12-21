@@ -73,9 +73,9 @@ assert.ok(app.includes('removeStrayPlaceholderTexts(p.items,company)'), 'cleanup
 assert.ok(app.includes('[company.address,company.website]'), 'cleanup when fields cleared');
 assert.ok(app.includes('dir="ltr" data-lawhati-font-size'), 'font slider LTR, thumb matches value');
 assert.ok(app.includes('value={clampTextSize(active.fontSize)}'), 'slider value = clamped rendered size');
-assert.ok(app.includes('أُعيد ضبط هذا النص إلى حجمه وموضعه وخطه ولونه الأصلي'), 'notice confirms reset');
+assert.ok(app.includes('رجعت كلمات القالب الأصلية'), 'notice confirms template words restored');
 const i18n = readFileSync(new URL('../src/i18n.js', import.meta.url), 'utf8');
-assert.ok(i18n.includes('original size, position, font and color'), 'English notice');
+assert.ok(i18n.includes('original template words'), 'English notice');
 console.log('PASS text reset: 8->23 template size/font/colour/alignment restored, words/position kept; stray «نص جديد» removed; slider synced LTR');
 
 // 0.2.99, Hilal: reset notice showed, text unchanged in editor AND
@@ -94,7 +94,7 @@ assert.equal(synced.text, role.text, 'canvas text = textarea value (same item)')
 // Already at baseline: honest 'already', no fake success.
 const again = resetSelectedText(synced, { primaryColor: '#244b42', company: {} });
 assert.equal(again.action, 'already', 'already original reported honestly');
-assert.ok(app.includes('هذا النص في حجمه وموضعه الأصليين'), 'already notice wired');
+assert.ok(app.includes('بكلمات القالب الأصلية وفي حجمه وموضعه الأصليين'), 'already notice wired');
 assert.ok(app.includes('value={active.text}'), 'textarea controlled by item text');
 console.log('PASS text reset content: edited role words restored in canvas+box; already-original honest');
 
@@ -139,13 +139,15 @@ for (const t of PAPER_TEMPLATES) {
 }
 console.log('PASS text reset fit: phone 271->25, generic capped, all-template texts checked='+checked);
 
-// Phone digits preserved in canvas + textarea (same item.text).
+// 0.3.6, Hilal chose: «ترجع كلمات القالب الأصلية وتمسح أسعاري»
+// — edited phone digits are erased back to template words.
 const phoneEdited = { ...huge, text: 'الهاتف: 9000 1234' };
 const rp = resetSelectedText(phoneEdited, { primaryColor:'#735437', company:{}, boardHeight:500 });
-assert.equal(rp.patch.text, 'الهاتف: 9000 1234', 'phone digits kept exact');
+assert.equal(rp.patch.text, phone.text, 'phone edit erased to template words');
+assert.ok(!rp.patch.text.includes('9000 1234'), 'edited digits gone');
 assert.equal(rp.patch.fontSize, 25, 'size still restored');
-assert.equal(({...phoneEdited, ...rp.patch}).text, phoneEdited.text, 'canvas=textarea text');
-console.log('PASS text reset digits: phone number kept in editor+box, size 271->25');
+assert.equal(({...phoneEdited, ...rp.patch}).text, phone.text, 'canvas=textarea template text');
+console.log('PASS text reset digits: edited phone erased to template words, size 271->25');
 
 // Company name reset visibly changes words to template original.
 const brandEdited = { ...card2.find(i=>i.id==='pc-brand'), text:'مؤسسة النور' };
@@ -159,7 +161,7 @@ console.log('PASS brand reset: edited name -> template words, font 62, already h
 
 // 0.3.2, Hilal: food-menu lines written at font 298 covering the
 // board. Existing giant menu text: reset repairs to template 25,
-// his edited lines/prices preserved exactly (digits = his data).
+// 0.3.6: his edited lines/prices erased to template lines.
 {
   const menu = PAPER_TEMPLATES.find(t => t.id === 'menu');
   const bh = paperTemplateCanvasHeight(menu);
@@ -170,7 +172,7 @@ console.log('PASS brand reset: edited name -> template words, font 62, already h
   const rm = resetSelectedText(giant, { company: {}, boardHeight: bh });
   assert.equal(rm.action, 'reset');
   assert.equal(rm.patch.fontSize, 25, 'menu giant 298 -> template 25');
-  assert.equal(rm.patch.text, editedText, 'menu lines/prices preserved exact');
+  assert.equal(rm.patch.text, items1.text, 'menu edited prices erased to template lines');
   assert.equal(rm.patch.textDefaults.fontSize, 25, 'menu baseline repaired');
   const written = editedText.split('\n').length;
   assert.ok(estimatedTextLines({ ...giant, text: rm.patch.text, fontSize: rm.patch.fontSize }) <= written,
@@ -192,7 +194,7 @@ console.log('PASS brand reset: edited name -> template words, font 62, already h
     for (const item of buildPaperTemplateItems(t, {}).filter(i => i.type === 'text'))
       audit(item, paperTemplateCanvasHeight(t), t.id);
   assert.ok(multi >= 4, 'multi-line audit covered texts: ' + multi);
-  console.log('PASS menu reset: 298->25 lines preserved, multi-line audit all templates checked=' + multi);
+  console.log('PASS menu reset: 298->25 template lines restored, multi-line audit all templates checked=' + multi);
 }
 
 // 0.3.3, Hilal: «ايضا اعادة الضبط لاتعمل» — controls showed font
@@ -214,7 +216,7 @@ console.log('PASS brand reset: edited name -> template words, font 62, already h
   assert.equal(rm.patch.fontSize * rm.patch.scaleY, 25, 'rendered size = baseline 25');
   assert.deepEqual([rm.patch.x, rm.patch.y, rm.patch.width], [80, 340, 740],
     'baseline box restored');
-  assert.equal(rm.patch.text, editedText, 'words/prices preserved exact');
+  assert.equal(rm.patch.text, items1.text, 'words/prices erased to template');
   const after = { ...giant, ...rm.patch };
   assert.ok(after.x >= 0 && after.x + after.width <= 900, 'fits board width');
   assert.ok(after.y + 3 * after.fontSize * after.lineHeight * after.scaleY <= bh,
@@ -227,7 +229,7 @@ console.log('PASS brand reset: edited name -> template words, font 62, already h
   assert.equal(rv.action, 'reset', 'moved text reset is a visible change');
   assert.deepEqual([rv.patch.x, rv.patch.y, rv.patch.width],
     [items1.x, items1.y, items1.width], 'baseline position/box restored');
-  assert.equal(rv.patch.text, editedText, 'words/prices preserved');
+  assert.equal(rv.patch.text, items1.text, 'words/prices erased to template');
   assert.deepEqual([rv.patch.scaleX, rv.patch.scaleY], [1, 1]);
   // Wiring: canvas renders item scale so the reset patch reaches
   // the Konva node; transform commit never stores a scale.
@@ -259,4 +261,28 @@ console.log('PASS brand reset: edited name -> template words, font 62, already h
       audit(item, paperTemplateCanvasHeight(t), t.id);
   assert.ok(checked >= 147, 'scale audit covered texts: ' + checked);
   console.log('PASS reset scale: font25 x scale12 -> rendered 25, box restored, words kept; all-template scale audit checked=' + checked);
+}
+
+// 0.3.6 explicit: menu items2 edited prices -> exact template
+// lines; company name edit -> template; user-added text ->
+// creation words; already only when words+all baseline.
+{
+  const menu = PAPER_TEMPLATES.find(t => t.id === 'menu');
+  const bh = paperTemplateCanvasHeight(menu);
+  const items2 = buildPaperTemplateItems(menu, {}).find(i => i.id === 'mn-items2');
+  const edited2 = { ...items2, text: 'طبق اليوم أرز عيش 3.500 ر.ع\nمشاوي مشكلة لحم دجاج 4.500 ر.ع\nطبق خاص سلطه 5.000 ر.ع' };
+  const r2 = resetSelectedText(edited2, { company: {}, boardHeight: bh, boardWidth: 900 });
+  assert.equal(r2.action, 'reset', 'edited prices = real reset even at font 25/place');
+  assert.equal(r2.patch.text, items2.text, 'exact template lines back');
+  assert.ok(!r2.patch.text.includes('أرز'), 'his edited words erased');
+  const after2 = { ...edited2, ...r2.patch };
+  assert.equal(resetSelectedText(after2, { company: {}, boardHeight: bh, boardWidth: 900 }).action,
+    'already', 'already only at full baseline incl words');
+  const userText = { id:'txt42', type:'text', text:'عروض 50%', x:280,y:120,width:340,
+    fontSize:60,fontFamily:'Cairo',align:'left',fill:'#111111',bold:false,lineHeight:1.2,
+    textDefaults:{text:'نص جديد',fontSize:42,fontFamily:'Tahoma',align:'center',fill:'#e9b94f',bold:true,lineHeight:1.2,x:280,y:120,width:340} };
+  const ru = resetSelectedText(userText, { company:{address:'x',website:'y'}, boardHeight:500, boardWidth:900 });
+  assert.equal(ru.patch.text, 'نص جديد', 'user-added restores creation words');
+  assert.equal(ru.patch.fontSize, 42);
+  console.log('PASS 0.3.6 reset semantics: template words erase edits/prices/phone; user text creation words; already honest');
 }

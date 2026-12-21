@@ -167,7 +167,11 @@ function Picture({item,selected,onPick,onPatch,canvasHeight=300,baseCanvasHeight
   // away from its handles (Hilal's screenshot).
   const handlers={onClick:onPick,onTap:onPick,onTouchStart:startTouchDrag,onMouseDown:startTouchDrag};
   if(!image)return null;
-  const checkerPatternImage=/^data:image\/png/i.test(item.src||'')?transparencyChecker():null;
+  // 0.3.6, Hilal: «التوقيع يظهر في صوره شفافه» — the signature
+  // is a transparent PNG, so the logo checkerboard aid drew a
+  // checker box behind the ink. Signature renders ink only,
+  // in the editor and (already) in export.
+  const checkerPatternImage=!item.signature&&/^data:image\/png/i.test(item.src||'')?transparencyChecker():null;
   return <>{checkerPatternImage&&<Rect name="lawhati-transparency-checker" x={pos.x+pos.width/2} y={pos.y+pos.height/2} offsetX={pos.width/2} offsetY={pos.height/2} width={pos.width} height={pos.height} rotation={item.rotation||0} fillPatternImage={checkerPatternImage} listening={false}/>}<KImage id={item.id} image={image} x={pos.x+pos.width/2} y={pos.y+pos.height/2} offsetX={pos.width/2} offsetY={pos.height/2} width={pos.width} height={pos.height} cropX={crop?crop.cropX:undefined} cropY={crop?crop.cropY:undefined} cropWidth={crop?crop.cropWidth:undefined} cropHeight={crop?crop.cropHeight:undefined} opacity={item.opacity??1} stroke={item.stroke||undefined} strokeWidth={item.strokeWidth||0} shadowColor={item.shadowColor||'#000000'} shadowBlur={item.shadowBlur||0} shadowOffsetX={0} shadowOffsetY={Math.round((item.shadowBlur||0)/2)} shadowEnabled={(item.shadowBlur||0)>0} rotation={item.rotation||0} locked={!!item.locked} frozen={!!item.frozen} listening={!frozen} draggable={false} {...handlers}/></>;
 }
 export default function DesignCanvas({items,onCommit,selected,setSelected,background='#171411',canvasHeight=300,baseCanvasHeight,canvasWidth,frameGrow,onFrameGrow}) {
