@@ -3,7 +3,7 @@
 // rotate/freeze like any image, persists in project, exports.
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
-import { strokeBounds, renderSignaturePng, buildSignatureItem, signaturePlacement }
+import { strokeBounds, renderSignaturePng, buildSignatureItem, signaturePlacement, signaturePdfStrokes, drawSignatureStrokes }
   from '../src/editor/signature.js';
 import { buildPaperTemplateItems, PAPER_TEMPLATES } from '../src/editor/templates.js';
 import { isFrozenImage, frozenActive, exportableItems, toggleFrozen }
@@ -122,4 +122,60 @@ console.log('PASS signature: finger strokes -> transparent PNG element over name
     }
   }
   console.log('PASS signature zoom: design coords unchanged 200%->125%->100%->400%, both orientations');
+}
+
+// 0.5.7: signature sharp in PDF — strokes drawn at strip page
+// resolution, not resampled from the PNG. His geometry: trim
+// 9x5cm + 10mm bleed at 300dpi, page 1300x827px.
+{
+  const { planDesignPlacement, designContentBounds, editorPointToPdf } =
+    await import('../src/editor/printRender.js');
+  const plan = { pixelWidth: 1300, pixelHeight: 827, bleedMm: 10,
+    pageWidthCm: 11, pageHeightCm: 7 };
+  const sig = { id: 'sig', type: 'image', signature: true, strokes,
+    x: 60, y: 850, width: 260, height: 90, rotation: 0, opacity: 1 };
+  const items2 = [sig, { id: 'ph', type: 'image', x: 300, y: 100, width: 600, height: 400 }];
+  const bounds2 = designContentBounds(items2, 1800, 1000);
+  const pl = planDesignPlacement({ canvasWidth: 1800, canvasHeight: 1000, plan, bounds: bounds2 });
+  const pdfStrokes = signaturePdfStrokes(sig, pl);
+  assert.equal(pdfStrokes.length, strokes.length, 'every stroke drawn in PDF');
+  // Ink lands exactly where the element box lands in the PDF.
+  const tl = editorPointToPdf(pl, sig.x, sig.y);
+  const br = editorPointToPdf(pl, sig.x + sig.width, sig.y + sig.height);
+  for (const st of pdfStrokes) for (const pt of st.points) {
+    assert.ok(pt.x >= tl.x - 1 && pt.x <= br.x + 1 && pt.y >= tl.y - 1 && pt.y <= br.y + 1,
+      'stroke point inside signature box in PDF page px');
+  }
+  // Resolution proof: ink width in page px follows placement
+  // scale (300dpi strip), and doubling scale doubles ink width —
+  // vector strokes rasterised at strip resolution, no PNG resample.
+  const b = strokeBounds(strokes);
+  const expected = strokes[0].width * (sig.width / b.width) * pl.scale;
+  assert.ok(Math.abs(pdfStrokes[0].widthPx - Math.max(1, expected)) < 1e-9,
+    'ink width = stroke x element scale x placement scale');
+  const pl2 = { ...pl, scale: pl.scale * 2 };
+  assert.ok(Math.abs(signaturePdfStrokes(sig, pl2)[0].widthPx
+    - Math.max(1, expected * 2)) < 1e-9, 'ink width scales with print resolution');
+  assert.ok(rendered.sourceWidth >= Math.min(2400, b.width * 6) - 1,
+    'signature PNG itself rendered up to 2400px wide');
+  // Draw path: strip offset applied, colours/widths passed through.
+  const drawn = [];
+  const ctx = { save(){}, restore(){}, beginPath(){},
+    moveTo(x, y){ drawn.push(['m', x, y]); }, lineTo(x, y){ drawn.push(['l', x, y]); },
+    stroke(){ drawn.push(['s', this.strokeStyle, this.lineWidth]); } };
+  assert.equal(drawSignatureStrokes(ctx, sig, pl, 400), strokes.length, 'strokes drawn on strip');
+  assert.ok(drawn.some(d => d[0] === 's' && d[1] === '#1a2a6b'), 'ink colour drawn');
+  assert.ok(drawn.filter(d => d[0] === 'm').every(d => Math.abs(d[2] - (pdfStrokes[0].points[0].y - 400)) < 1e-9
+    || d[2] < br.y - 400), 'strip Y offset applied');
+  // Rotation keeps ink inside the rotated box centre distance.
+  const rot = signaturePdfStrokes({ ...sig, rotation: 90 }, pl);
+  assert.ok(rot[0].points.length === strokes[0].points.length, 'rotated signature strokes drawn');
+  // Wiring: PNG node hidden during PDF capture, strokes drawn per
+  // strip, JPEG quality raised for thin ink.
+  const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  assert.ok(app.includes('signatureNodes.forEach(n=>n.hide())'), 'signature PNG hidden in PDF capture');
+  assert.ok(app.includes('drawSignatureStrokes(ctx,x,placement,strip.y)'), 'strokes drawn per strip');
+  assert.ok(app.includes('signatureNodes.forEach(n=>n.show())'), 'signature restored after PDF');
+  assert.ok(app.includes("'image/jpeg',0.97"), 'PDF JPEG quality 0.97 for sharp ink');
+  console.log('PASS signature PDF: vector strokes at strip 300dpi geometry, ink width scales with placement, PNG up to 2400px');
 }

@@ -43,13 +43,17 @@ export function alignPatch(item, edge, canvasWidth, canvasHeight) {
 }
 
 // Which alignment buttons are gold for this element right now:
-// every edge/centre its visual box actually sits on (within 1px,
-// so a centred element highlights توسيط أفقي and توسيط عمودي
-// together, and dragging it away clears the gold honestly).
+// every edge/centre its visual box actually sits on. Tolerance
+// covers the contained-photo frame inset (PHOTO_INSET 16px in
+// canvasPan.js): aligning a contained photo to an edge clamps it
+// 16px inside the frame, so a 1px test never lit محاذاة لليسار /
+// لليمين / للأعلى / للأسفل for it (Hilal 2026-12-21 20:24: only
+// توسيط عمودي turned gold). A centred element highlights
+// توسيط أفقي and توسيط عمودي together; dragging away clears it.
 export function activeAlignments(item, canvasWidth, canvasHeight) {
   if (!item) return [];
   const vb = elementVisualBox(item);
-  const near = (a, b) => Math.abs(a - b) <= 1;
+  const near = (a, b) => Math.abs(a - b) <= 17;
   const out = [];
   if (near(vb.x, 0)) out.push('left');
   if (near(vb.x, (canvasWidth - vb.w) / 2)) out.push('center');
@@ -68,4 +72,22 @@ export function activeAlignments(item, canvasWidth, canvasHeight) {
 
 export function isAligned(item, edge, canvasWidth, canvasHeight) {
   return activeAlignments(item, canvasWidth, canvasHeight).includes(edge);
+}
+
+// Gold state for every button in ترتيب ومحاذاة العنصر (0.5.7).
+// Hilal: «بعض الاختيارات لايظهر عليها تحديد المربع الذهبي عند
+// الضغط عليها» — pressing any button must show the gold box.
+// Alignment/duplicate: gold when actually aligned OR when it is
+// the last arrange press for this element (a board-cover element
+// sits on every edge at once, so geometry alone lights none).
+// Lock/freeze are toggles: gold only while on, plain while off,
+// so on/off stays clear. lastArrange is cleared by any canvas
+// commit (drag/edit), so a stale press cannot stay gold.
+export function arrangePressed(item, action, lastArrange, canvasWidth, canvasHeight) {
+  if (!item) return false;
+  if (action === 'lock') return !!item.locked;
+  if (action === 'freeze') return !!item.frozen;
+  if (lastArrange?.id === item.id && lastArrange?.action === action) return true;
+  if (ALIGN_EDGES.includes(action)) return isAligned(item, action, canvasWidth, canvasHeight);
+  return false;
 }

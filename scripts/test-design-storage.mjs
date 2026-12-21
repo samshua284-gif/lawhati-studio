@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import {
   persistDesignHonest, loadInitialDesign, clearSavedDesign,
   storeEnhancedAsset, slimDesignForLocalBackup,
-  DESIGN_SAVE_WARNING, DESIGN_IMAGE_MISSING_WARNING,
+  DESIGN_SAVE_WARNING,
 } from '../src/editor/designStorage.js';
 
 // Minimal IndexedDB fake with real upgrade/transaction ordering.
@@ -128,11 +128,14 @@ const design = [
   assert.equal(migrated.source, 'local-migrated');
   assert.equal(migrated.items[2].src, enhanced, 'enhanced photo restored on upgrade');
   assert.equal(migrated.items[1].src, '', 'photo already dropped by 0.2.49 cannot be invented');
-  assert.equal(migrated.warning, DESIGN_IMAGE_MISSING_WARNING, 'missing photo is announced, not silent');
+  // 0.5.7, Hilal: delete that notice entirely — it showed on
+  // every open. Missing old image now opens silently.
+  assert.equal(migrated.warning, '', 'missing-image notice deleted: opens silently');
   // And from now on the migrated design is stored whole.
   const again = await loadInitialDesign(JSON.parse(legacy), { idb, local });
   assert.equal(again.source, 'indexeddb');
   assert.equal(again.items[2].src, enhanced);
+  assert.equal(again.warning, '', 'no missing-image notice on reopen either');
   console.log('0.2.49 design migrates without further loss');
 }
 
@@ -199,3 +202,13 @@ const design = [
 }
 
 console.log('test-design-storage: all pass');
+
+// 0.5.7: the deleted notice string is absent from source + i18n.
+{
+  for (const f of ['../src/editor/designStorage.js', '../src/i18n.js', '../src/App.jsx']) {
+    const src = readFileSync(new URL(f, import.meta.url), 'utf8');
+    assert.ok(!src.includes('لم تكن محفوظة كاملة'), f + ': missing-image notice string absent');
+    assert.ok(!src.includes('DESIGN_IMAGE_MISSING_WARNING'), f + ': warning constant gone');
+  }
+  console.log('missing-image notice deleted entirely (0.5.7)');
+}

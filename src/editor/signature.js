@@ -25,7 +25,7 @@ export function strokeBounds(strokes, pad = 24) {
 export function renderSignaturePng(strokes, createCanvas) {
   const bounds = strokeBounds(strokes);
   if (!bounds) return null;
-  const scale = Math.min(3, 1200 / Math.max(1, bounds.width));
+  const scale = Math.min(6, 2400 / Math.max(1, bounds.width)); // 0.5.7: sharper ink
   const canvas = createCanvas();
   canvas.width = Math.max(1, Math.round(bounds.width * scale));
   canvas.height = Math.max(1, Math.round(bounds.height * scale));
@@ -77,4 +77,63 @@ export function buildSignatureItem(strokes, rendered, items, canvasWidth, canvas
     sourceHeight: rendered.sourceHeight,
     strokes: JSON.parse(JSON.stringify(strokes)),
     ...place, rotation: 0, opacity: 1 };
+}
+
+// 0.5.7, Hilal: «لماذا التوقيع يظهر مشوشا بعد حفظ وفتح ملف pdf».
+// The PDF route rasterised the signature PNG through the editor
+// stage and JPEG strips, so thin ink blurred. Strokes are stored
+// on the element, so PDF export now hides the PNG node and draws
+// the strokes directly on each strip canvas at page-pixel
+// resolution (placement.scale page px per editor unit): ink is
+// rasterised once, at the strip's own 300dpi geometry, never
+// resampled from the PNG. Pure geometry here for tests: stroke
+// pad points -> element local (trimmed bounds stretched to the
+// element box, as the PNG displays) -> rotate about the element
+// centre -> editor coords -> PDF page pixels.
+export function signaturePdfStrokes(item, placement) {
+  if (!item?.signature || !item.strokes?.length || !placement) return [];
+  const bounds = strokeBounds(item.strokes);
+  if (!bounds || !(item.width > 0) || !(item.height > 0)) return [];
+  const rad = (Number(item.rotation) || 0) * Math.PI / 180;
+  const cos = Math.cos(rad), sin = Math.sin(rad);
+  const cx = (Number(item.x) || 0) + item.width / 2;
+  const cy = (Number(item.y) || 0) + item.height / 2;
+  const toPage = (p) => {
+    const lx = (p.x - bounds.x) / bounds.width * item.width - item.width / 2;
+    const ly = (p.y - bounds.y) / bounds.height * item.height - item.height / 2;
+    const ex = cx + lx * cos - ly * sin;
+    const ey = cy + lx * sin + ly * cos;
+    return { x: placement.destX + ex * placement.scale,
+             y: placement.destY + ey * placement.scale };
+  };
+  return item.strokes.filter(s => s.points?.length).map(s => ({
+    color: s.color || '#1a2a6b',
+    // Ink width in page pixels: pad units -> element units -> page px.
+    widthPx: Math.max(1, (Number(s.width) || 4)
+      * (item.width / bounds.width) * placement.scale),
+    points: s.points.map(toPage),
+  }));
+}
+
+// Draw the signature strokes on one PDF strip canvas (stripY is
+// the strip's page-pixel top). Returns strokes drawn.
+export function drawSignatureStrokes(ctx, item, placement, stripY = 0) {
+  const strokes = signaturePdfStrokes(item, placement);
+  if (!strokes.length) return 0;
+  ctx.save();
+  ctx.globalAlpha = item.opacity ?? 1;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const s of strokes) {
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = s.widthPx;
+    ctx.beginPath();
+    s.points.forEach((p, i) => {
+      if (i === 0) ctx.moveTo(p.x, p.y - stripY);
+      else ctx.lineTo(p.x, p.y - stripY);
+    });
+    if (s.points.length === 1) ctx.lineTo(s.points[0].x + 0.1, s.points[0].y - stripY);
+    ctx.stroke();
+  }
+  ctx.restore();
+  return strokes.length;
 }

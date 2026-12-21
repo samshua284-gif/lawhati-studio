@@ -145,8 +145,9 @@ export async function pressMatrix(canvasHeight) {
   await press('move mode', () => button('تحريك العنصر').props.onClick());
   log.push(['zoomed move photo', await press('photo', () => photo().props.onTouchStart(photoEvent()))]);
   log.push(['zoomed move text', await press('text', () => text().props.onTap())]);
-  // 0.2.49: empty-frame press in element-move starts a frame
-  // scroll; deselect happens on release if it was only a tap.
+  // 0.5.7 (Hilal: handles box sticks, only view-move releases):
+  // empty-frame tap in element-move deselects on release; a moved
+  // drag still scrolls the frame and keeps selection.
   log.push(['zoomed move background', await press('bg', () => {
     stage().props.onTouchStart(stageEvent());
     wrap().props.onPointerUp({ clientX: 10, clientY: 10 });
@@ -182,7 +183,7 @@ for (const [label, canvasHeight] of [['horizontal 300x100', 300], ['vertical 100
   assert.equal(got['zoomed pan text'], 'shop', `${label}: zoomed pan press text`);
   assert.equal(got['zoomed move photo'], 'photo', `${label}: zoomed move press photo`);
   assert.equal(got['zoomed move text'], 'shop', `${label}: zoomed move press text`);
-  assert.equal(got['zoomed move background'], 'shop', `${label}: 0.2.49 zoomed move background tap keeps selection/handles`);
+  assert.equal(got['zoomed move background'], null, `${label}: 0.5.7 zoomed move background tap deselects`);
   assert.equal(got['back 100% photo'], 'photo', `${label}: back at 100% press photo`);
   assert.ok(Number.isFinite(rotateAnchorOffset) && rotateAnchorOffset !== 0,
     `${label}: rotate stem offset computed (${rotateAnchorOffset})`);

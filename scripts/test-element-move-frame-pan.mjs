@@ -166,7 +166,7 @@ assert.equal(v.pageY, 520, 'dragging empty frame up scrolls page up-frame, revea
 assert.equal(v.photo.y, 16, 'photo itself did not move');
 assert.equal(v.modeAfterClick, true, 'element-move chosen');
 assert.equal(v.modeAfterDrag, true, 'still element-move after frame scroll, no mode switch');
-assert.equal(v.selectedAfterTap, 'photo', 'handles stay: empty tap in element-move keeps selection');
+assert.equal(v.selectedAfterTap, null, '0.5.7: empty tap in element-move deselects (handles release)');
 assert.equal(v.proxyPresent, true, 'photo proxy (handles box) rendered in element-move');
 
 // Screenshot 2: horizontal 200%, frame wider than the phone.
@@ -186,5 +186,5 @@ assert.equal(h.photo.x, 500, 'photo itself did not move');
 assert.equal(h.modeAfterDrag, true, 'still element-move, no view-pan switch needed');
 assert.equal(h.selectedAfterModeClick, 'photo', 'entering element-move with nothing selected selects the photo, handles appear');
 assert.equal(h.proxyPresent, true, 'handles box rendered after entering element-move');
-assert.equal(h.selectedAfterTap, 'photo', 'handles stay after empty tap in element-move');
+assert.equal(h.selectedAfterTap, null, '0.5.7: empty tap deselects horizontal too');
 console.log('test-element-move-frame-pan: frame scrolls in element-move (vertical page, horizontal wrap), photo and mode untouched');

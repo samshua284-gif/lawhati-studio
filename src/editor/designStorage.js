@@ -12,9 +12,9 @@ export const DESIGN_SAVE_WARNING =
   tr("تنبيه: تعذر حفظ التصميم كاملًا داخل التطبيق (قد تكون مساحة الهاتف ممتلئة). ") +
   tr("صدّر التصميم أو احفظ صوره في الاستوديو قبل إغلاق التطبيق حتى لا يضيع عملك.");
 
-export const DESIGN_IMAGE_MISSING_WARNING =
-  tr("تنبيه: صورة في تصميمك المحفوظ لم تكن محفوظة كاملة من قبل فلم تعد موجودة. ") +
-  tr("أعد إضافة الصورة، وسيُحفظ التصميم كاملًا من الآن.");
+// 0.5.7, Hilal: «احذفي هذا الاشعار يظهر كل مره مع فتح التطبيق» —
+// the missing-image notice on open is deleted entirely; a design
+// with an old dropped image opens silently, never with that toast.
 
 const DB_NAME = 'lawhati-enhanced-assets';
 const DB_VERSION = 2; // v1 had only 'images'; v2 adds the full 'design'
@@ -199,9 +199,6 @@ export function mergeEnhancedAssets(items, entries) {
   return { items: merged, changed };
 }
 
-const hasMissingImage = (items) =>
-  items.some((x) => x.type === 'image' && (x.srcDropped || !x.src) && !x.locationQr);
-
 // First load after upgrade: prefer the full IndexedDB design; if there
 // is none yet, migrate the current localStorage design (merged with the
 // enhanced assets, exactly as 0.2.49 restored them) into IndexedDB so
@@ -233,11 +230,7 @@ export async function loadInitialDesign(localItems, deps = {}) {
       return {
         items,
         source: 'local-newer',
-        warning: !result.ok
-          ? result.warning
-          : hasMissingImage(items)
-            ? DESIGN_IMAGE_MISSING_WARNING
-            : '',
+        warning: !result.ok ? result.warning : '',
         error: result.error || null,
       };
     }
@@ -245,7 +238,7 @@ export async function loadInitialDesign(localItems, deps = {}) {
     return {
       items,
       source: 'indexeddb',
-      warning: hasMissingImage(items) ? DESIGN_IMAGE_MISSING_WARNING : '',
+      warning: '',
     };
   }
   const { items } = mergeEnhancedAssets(localItems, entries);
@@ -253,11 +246,7 @@ export async function loadInitialDesign(localItems, deps = {}) {
   return {
     items,
     source: 'local-migrated',
-    warning: !result.ok
-      ? result.warning
-      : hasMissingImage(items)
-        ? DESIGN_IMAGE_MISSING_WARNING
-        : '',
+    warning: !result.ok ? result.warning : '',
     error: loadError || result.error || null,
   };
 }

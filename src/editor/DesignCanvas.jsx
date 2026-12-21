@@ -12,6 +12,7 @@ import {konvaGradientProps,gradientSignature} from './shapeGradient.js';
 import {konvaShadowProps,shadowSignature} from './shadow.js';
 import {pickShapeDragTarget,dragShapePosition} from './shapeDrag.js';
 import {TEXT_BODY_DRAGGABLE,canMoveTextByBorder,dragTextPosition} from './textFixed.js';
+import {resolveStagePress} from './selectionTransfer.js';
 
 // Near-white margin bands baked into the photo's own edges (a photo
 // of a printed photo on white paper) are not part of the photo
@@ -381,10 +382,38 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
   window.addEventListener('mousemove',move);window.addEventListener('mouseup',end);
   return true;
  };
- const startStagePress=e=>{if(startTextBorderDrag(e))return;if(startShapeDrag(e))return;startPan(e);};
+ const startStagePress=e=>{
+  // 0.5.7: handles box must release — a press on another element
+  // transfers selection immediately (the Transformer back rect
+  // used to swallow it), an empty tap deselects, anchors keep.
+  if(!panMode){
+   const target=e.target;const tname=target?.name?.()||'';
+   const isAnchor=target?.getParent?.()?.className==='Transformer'&&tname!=='back';
+   if(!isAnchor){
+    const stage=target?.getStage?.();const rect=typeof stage?.container==='function'?stage.container()?.getBoundingClientRect():null;
+    if(rect&&rect.width>0){
+     const p0=evtPoint(e);const displayScale=rect.width/effW;
+     const point={x:(p0.x-rect.left)/displayScale,y:(p0.y-rect.top)/displayScale};
+     const onStage=!target||target===stage;
+     const r=resolveStagePress({items,point,selectedId:selected,panMode,
+      targetKind:tname==='back'?'back':onStage?'empty':'element',
+      canvasWidth:effW,canvasHeight:effH,isFrozen:it=>frozenActive(it,thawed)});
+     if(r.action==='transfer'){
+      // Shape-over-writing drag (0.4.6) still wins when the press
+      // is on writing above a selected/placed shape.
+      if(!(target?.id&&items.find(it=>it.id===target.id())?.type==='text'&&startShapeDrag(e))){
+       e.cancelBubble=true;setSelected(r.selectedId);return;
+      }
+      return;
+     }
+     if(r.action==='deselect'&&onStage){startPan(e);return;}
+    }
+   }
+  }
+  if(startTextBorderDrag(e))return;if(startShapeDrag(e))return;startPan(e);};
  const startWrapPan=e=>{if(!panMode)return;const w=wrapRef.current;panRef.current={startX:e.clientX,startY:e.clientY,left:w?w.scrollLeft:0,top:w?w.scrollTop:0,pageTop:window.scrollY||0,moved:false,onStage:false};};
  const movePan=e=>{const pan=panRef.current,w=wrapRef.current;if(!pan||!w)return;const dx=e.clientX-pan.startX,dy=e.clientY-pan.startY;if(Math.abs(dx)+Math.abs(dy)>4)pan.moved=true;const maxTop=w.scrollHeight-w.clientHeight;const next=dragCanvasScroll(pan,dx,dy,{maxLeft:w.scrollWidth-w.clientWidth,maxTop,rtl:getComputedStyle(w).direction==='rtl'});w.scrollLeft=next.left;w.scrollTop=next.top;if(maxTop<=0&&window.scrollTo)window.scrollTo(0,Math.max(0,(pan.pageTop||0)-dy));};
- const endPan=()=>{const pan=panRef.current;panRef.current=null;if(pan&&!pan.moved&&pan.onStage&&mode!=='move')setSelected(null);}; // 0.2.49: in element-move the photo handles must stay visible («احيان تختفي مقابض الصوره لتحريكها») — an empty-frame tap/scroll there never drops the selection
+ const endPan=()=>{const pan=panRef.current;panRef.current=null;if(pan&&!pan.moved&&pan.onStage)setSelected(null);}; // 0.5.7: empty tap deselects in every mode (a moved drag still pans and keeps selection)
  const selectedItem=items.find(it=>it.id===selected);
  const selectedAspect=selectedItem?.type==='image'?(()=>{if(selectedItem.cropAspect>0)return selectedItem.cropAspect;const a=imageContentAspect(selectedItem);return a?a.width/a.height:(selectedItem.height?selectedItem.width/selectedItem.height:undefined);})():undefined;
  const selectedGeom=selectedItem?.type==='image'?clampImageItem(selectedItem,selectedItem.frameContain?(selectedItem.containFrameHeight||baseH):effH,selectedItem.frameContain?900:effW):null;
