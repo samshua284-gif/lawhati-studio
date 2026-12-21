@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import {
   DESIGN_COLOR_DEFAULTS, EXPORT_QUALITY_DEFAULT, ENHANCE_DEFAULTS,
   elementEffectDefaults, resetElementEffects, resetTextStyle,
-  resetShapeStyle, resetLayers, resetCompany, resetLocation,
+  resetShapeStyle, shapeResetPlan, resetLayers, resetCompany, resetLocation,
 } from '../src/editor/sectionResets.js';
 
 // Hilal's screenshot case: rotation -31, opacity 88%, shadow/border changed.
@@ -39,13 +39,30 @@ assert.deepEqual(
 assert.equal(textReset.text, styled.text, 'words kept');
 assert.equal(textReset.width, 340, 'box width kept');
 
-// Shape reset: solid fill, no gradient, position/size kept.
-const shape = { id: 's2', type: 'shape', x: 5, y: 6, width: 200, height: 120, fill: '#000', gradientStops: [0, '#f00', 1, '#00f'], opacity: 0.4, shadowBlur: 22, stroke: '#111', strokeWidth: 9 };
+// Shape reset (0.4.9, Hilal: «اعادة الضبط الافتراضي لخصائص
+// الشكل لاتعمل»): gradient/fill/border/opacity/shadow back to the
+// shape's own original, position/size kept, honest changed plan.
+const shape = { id: 'shape1700000000000', type: 'shape', shapeKind: 'rectangle', x: 5, y: 6, width: 200, height: 120, fill: '#000', gradientStops: [0, '#f00', 1, '#00f'], gradientPreset: 'ocean', gradientDirection: 'vertical', opacity: 0.4, shadowBlur: 22, shadowColor: '#ff0000', stroke: '#111', strokeWidth: 9 };
 const shapeReset = resetShapeStyle(shape, '#e9b94f');
-assert.deepEqual(shapeReset.gradientStops, [0, '#f00', 1, '#00f'], 'gradient preserved');
-assert.deepEqual([shapeReset.fill, shapeReset.stroke, shapeReset.strokeWidth, shapeReset.opacity, shapeReset.shadowBlur],
-  ['#000', '#111', 9, 1, 0], 'shape reset preserves fill/border');
+assert.equal(shapeReset.gradientStops, null, 'gradient cleared');
+assert.equal(shapeReset.gradientPreset, null, 'preset cleared');
+assert.deepEqual([shapeReset.fill, shapeReset.stroke, shapeReset.strokeWidth, shapeReset.opacity, shapeReset.shadowBlur, shapeReset.shadowColor],
+  ['#e9b94f', '#f5dfaa', 2, 1, 0, '#000000'], 'added shape back to creation fill/border, opacity full, shadow off');
 assert.deepEqual([shapeReset.x, shapeReset.width], [5, 200], 'shape geometry kept');
+assert.equal(shapeResetPlan(shape, '#e9b94f').changed, true, 'changed plan');
+assert.equal(shapeResetPlan(shapeReset, '#e9b94f').changed, false, 'already-default plan honest');
+// Every shape kind/mode: reset visibly changes a styled shape.
+for (const kind of ['rectangle', 'ellipse', 'triangle', 'star', 'line', 'arrow']) {
+  const styled = { id: 'shape1700000000001', type: 'shape', shapeKind: kind, x: 0, y: 0, width: 110, height: 340, fill: '#123456', gradientStops: [0, '#22d3ee', 1, '#1d4ed8'], opacity: 0.5, shadowBlur: 16, shadowColor: '#ff0000', stroke: '#8be9fd', strokeWidth: 5 };
+  const r = resetShapeStyle(styled, '#e9b94f');
+  assert.deepEqual([r.fill, r.gradientStops, r.stroke, r.strokeWidth, r.opacity, r.shadowBlur],
+    ['#e9b94f', null, '#f5dfaa', 2, 1, 0], `${kind} reset`);
+}
+// Unknown legacy/template frame keeps its fill identity.
+const frame = { id: 'frame', type: 'shape', shapeKind: 'rectangle', x: 0, y: 0, width: 780, height: 780, fill: '#f7ead2', stroke: '#8a5a2b', strokeWidth: 6, opacity: 0.6, shadowBlur: 10 };
+const frameReset = resetShapeStyle(frame, '#e9b94f');
+assert.deepEqual([frameReset.fill, frameReset.stroke, frameReset.strokeWidth, frameReset.opacity, frameReset.shadowBlur],
+  ['#f7ead2', '#8a5a2b', 6, 1, 0], 'template frame fill/border identity kept');
 
 // Layers: visible + unlocked, order/content kept.
 const layers = resetLayers([{ id: 'a', hidden: true, locked: true }, { id: 'b', hidden: false, locked: true }]);

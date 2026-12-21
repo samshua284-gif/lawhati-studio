@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import {
   GRADIENT_PRESETS, applyGradientPreset, setGradientDirection,
   clearGradient, hasGradient, konvaGradientProps, svgGradientDef,
-  gradientPoints, gradientDirection,
+  gradientPoints, gradientDirection, gradientSignature, gradientColorAt,
 } from '../src/editor/shapeGradient.js';
 
 const kinds = ['rectangle', 'ellipse', 'triangle', 'star', 'line', 'arrow'];
@@ -126,7 +126,59 @@ check('direction before preset applies gradient visibly, all kinds', () => {
   const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
   assert.ok(!app.includes('disabled={!hasGradient(active)}'), 'direction buttons never disabled');
   assert.ok(app.includes("gradientDirection(active)==='horizontal'"), 'selected direction highlighted');
-  assert.ok(app.includes('تغيّر اتجاه التدرج على الشكل المحدد.'), 'direction notice wired');
+  assert.ok(app.includes('صار تدرج الشكل عموديًا'), 'direction notice wired');
+});
+
+
+// 0.4.9 (Hilal: «إذا جعلت تدرج المستطيل عمودي لايتغير»): pixel
+// proof. Sample the painted colour at edges/corners for every
+// kind x preset x direction x board orientation (wide/tall box):
+// vertical must vary top-to-bottom and be uniform left-to-right,
+// horizontal the reverse, diagonal corner-to-corner; switching
+// direction must change sampled pixels and the node signature
+// (canvas remounts the Konva node on signature change, so a stale
+// mounted gradient cannot survive on the phone).
+check('pixel direction proof, all kinds/presets/orientations', () => {
+  const dist = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+  for (const kind of kinds) {
+    for (const preset of Object.keys(GRADIENT_PRESETS)) {
+      for (const [w, h] of [[340, 110], [110, 340], [200, 200]]) {
+        const base = { id: 's', type: 'shape', shapeKind: kind, width: w, height: h, fill: '#244b42' };
+        const mk = dir => ({ ...base, ...applyGradientPreset(base, preset), ...setGradientDirection({ ...base, ...applyGradientPreset(base, preset) }, dir) });
+        const V = mk('vertical'), H = mk('horizontal'), D = mk('diagonal');
+        // vertical: top != bottom strongly, left == right at same y
+        assert.ok(dist(gradientColorAt(V, .5, 0), gradientColorAt(V, .5, 1)) > 60, `${kind}/${preset}/${w}x${h} vertical top-bottom`);
+        assert.deepEqual(gradientColorAt(V, 0, .5), gradientColorAt(V, 1, .5), `${kind}/${preset} vertical uniform across`);
+        assert.deepEqual(gradientColorAt(V, 0, 0), gradientColorAt(V, 1, 0), `${kind}/${preset} vertical top edge uniform`);
+        // horizontal: left != right strongly, top == bottom at same x
+        assert.ok(dist(gradientColorAt(H, 0, .5), gradientColorAt(H, 1, .5)) > 60, `${kind}/${preset}/${w}x${h} horizontal left-right`);
+        assert.deepEqual(gradientColorAt(H, .5, 0), gradientColorAt(H, .5, 1), `${kind}/${preset} horizontal uniform down`);
+        // diagonal: opposite corners are the two preset ends
+        assert.ok(dist(gradientColorAt(D, 0, 0), gradientColorAt(D, 1, 1)) > 60, `${kind}/${preset} diagonal corners`);
+        // switching direction changes sampled pixels (the field fault)
+        assert.ok(dist(gradientColorAt(V, 0, .5), gradientColorAt(H, 0, .5)) > 30, `${kind}/${preset} V->H pixels change`);
+        const pts = [[0,0],[1,0],[0,1],[1,1],[.5,0],[0,.5]];
+        assert.ok(Math.max(...pts.map(([x,y]) => dist(gradientColorAt(V, x, y), gradientColorAt(D, x, y)))) > 5, `${kind}/${preset} V->D pixels change`);
+        // signature (node remount key) differs per direction/preset
+        assert.notEqual(gradientSignature(V), gradientSignature(H));
+        assert.notEqual(gradientSignature(V), gradientSignature(D));
+        assert.equal(gradientSignature(JSON.parse(JSON.stringify(V))), gradientSignature(V), 'signature persists');
+        // SVG coords per direction (export)
+        assert.match(svgGradientDef(V, 'g'), /x1="0.5" y1="0" x2="0.5" y2="1"/);
+        assert.match(svgGradientDef(H, 'g'), /x1="0" y1="0.5" x2="1" y2="0.5"/);
+        assert.match(svgGradientDef(D, 'g'), /x1="0" y1="0" x2="1" y2="1"/);
+        // direction survives save/reopen with same pixels
+        const reopened = JSON.parse(JSON.stringify(V));
+        assert.equal(gradientDirection(reopened), 'vertical');
+        assert.deepEqual(gradientColorAt(reopened, .5, 0), gradientColorAt(V, .5, 0));
+      }
+    }
+  }
+  const canvas = readFileSync(new URL('../src/editor/DesignCanvas.jsx', import.meta.url), 'utf8');
+  assert.ok(canvas.includes("gradientSignature(it)+'|'+shadowSignature(it)"), 'shape node remounts on gradient change');
+  const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  for (const m of ['صار تدرج الشكل أفقيًا', 'صار تدرج الشكل عموديًا', 'صار تدرج الشكل قطريًا'])
+    assert.ok(app.includes(m), 'notice: ' + m);
 });
 
 console.log(`shape-gradient: ${n} PASS`);

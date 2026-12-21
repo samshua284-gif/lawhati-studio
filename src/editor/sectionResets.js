@@ -105,15 +105,55 @@ export function resetTextStyle(item, primaryColor) {
   return { ...item, ...textStyleDefaults(primaryColor) };
 }
 
-// Shape properties (خصائص الشكل): solid default fill, no gradient.
-export function shapeStyleDefaults(primaryColor) {
-  // Opacity/shadow only: a template frame shape keeps its own fill
-  // (often transparent/cream) and gradient, so it can never become an
-  // opaque rectangle covering the design.
-  return { opacity: 1, shadowBlur: 0, shadowColor: '#000000' };
+// Shape properties (خصائص الشكل). 0.4.9 (Hilal: «اعادة الضبط
+// الافتراضي لخصائص الشكل لاتعمل»): the reset only touched
+// opacity/shadow, so on a gradient/fill/border-changed shape
+// nothing visibly changed and the success notice still showed.
+// It now restores the shape's own original properties: gradient
+// cleared, fill back to its original (paper-template shape's own
+// fill; an added shape's creation fill = primary colour; an
+// unknown legacy/template frame keeps its fill so it can never
+// become an opaque rectangle covering the design), border to its
+// original, opacity full, shadow off. Position/size/rotation and
+// other elements are never touched.
+export function originalShapeFill(item, primaryColor) {
+  const stamped = item?.effectDefaults;
+  if (stamped && typeof stamped.fill === 'string') return stamped.fill;
+  for (const t of PAPER_TEMPLATES) {
+    const f = t.items.find(x => x.id === item?.id && x.type === 'shape');
+    if (f) return f.fill;
+  }
+  if (/^shape\d+$/.test(String(item?.id || ''))) return primaryColor || '#e9b94f';
+  return item?.fill;
+}
+export function shapeStyleDefaults(item, primaryColor) {
+  return {
+    fill: originalShapeFill(item, primaryColor),
+    gradientStops: null, gradientPreset: null, gradientDirection: null,
+    gradientStart: null, gradientEnd: null,
+    ...originalElementBorder(item),
+    opacity: 1, shadowBlur: 0, shadowColor: '#000000',
+  };
 }
 export function resetShapeStyle(item, primaryColor) {
-  return { ...item, ...shapeStyleDefaults(primaryColor) };
+  return { ...item, ...shapeStyleDefaults(item, primaryColor) };
+}
+// Changed/already plan for an honest notice in every mode.
+export function shapeResetPlan(item, primaryColor) {
+  const patch = shapeStyleDefaults(item, primaryColor);
+  const current = {
+    fill: item?.fill, gradientStops: item?.gradientStops ?? null,
+    gradientPreset: item?.gradientPreset ?? null,
+    gradientDirection: item?.gradientDirection ?? null,
+    gradientStart: item?.gradientStart ?? null,
+    gradientEnd: item?.gradientEnd ?? null,
+    stroke: item?.stroke || '', strokeWidth: Number(item?.strokeWidth) || 0,
+    opacity: item?.opacity ?? 1, shadowBlur: Number(item?.shadowBlur) || 0,
+    shadowColor: item?.shadowColor || '#000000',
+  };
+  const changed = Object.keys(patch).some(k =>
+    JSON.stringify(current[k]) !== JSON.stringify(patch[k]));
+  return { patch, changed };
 }
 
 // Layers (الطبقات): every layer visible and unlocked; order unchanged.

@@ -94,6 +94,52 @@ export function setGradientDirection(item, direction) {
   return { ...patch, ...legacyPoints(next) };
 }
 
+// 0.4.9 (Hilal: «إذا جعلت تدرج المستطيل عمودي لايتغير»): the
+// direction patch changed state, but the already-mounted Konva
+// node on his phone kept painting the old gradient. The canvas
+// keys each shape node by this signature, so any preset/direction
+// change remounts the node and the new gradient paints at once.
+export function gradientSignature(item) {
+  if (!hasGradient(item)) return 'solid';
+  return [item.gradientPreset || 'custom', gradientDirection(item),
+    normalizeGradientStops(item.gradientStops).join(',')].join('|');
+}
+
+// Pixel model of the painted gradient: colour at fraction
+// (fx,fy) of the shape box, by projecting onto the direction
+// axis exactly as canvas createLinearGradient does. Used by the
+// test to prove vertical varies top-to-bottom (and not
+// left-to-right), horizontal the reverse, diagonal corner to
+// corner, for every kind/preset/orientation.
+export function gradientColorAt(item, fx, fy) {
+  const stops = normalizeGradientStops(item?.gradientStops);
+  if (!stops) return null;
+  const dir = gradientDirection(item);
+  let t;
+  if (dir === 'horizontal') t = fx;
+  else if (dir === 'vertical') t = fy;
+  else {
+    const w = Math.max(1, Number(item?.width) || 1);
+    const h = Math.max(1, Number(item?.height) || 1);
+    t = (fx * w * w + fy * h * h) / (w * w + h * h);
+  }
+  t = Math.max(0, Math.min(1, t));
+  const rgb = hex => {
+    const v = hex.slice(1);
+    const full = v.length === 3 ? v.split('').map(c => c + c).join('') : v;
+    return [0, 2, 4].map(i => parseInt(full.slice(i, i + 2), 16));
+  };
+  for (let i = 0; i + 3 < stops.length; i += 2) {
+    const [a, ca, b, cb] = [stops[i], stops[i + 1], stops[i + 2], stops[i + 3]];
+    if (t >= a && t <= b) {
+      const f = b === a ? 0 : (t - a) / (b - a);
+      const A = rgb(ca), B = rgb(cb);
+      return A.map((v, k) => Math.round(v + (B[k] - v) * f));
+    }
+  }
+  return rgb(stops[stops.length - 1]);
+}
+
 export function clearGradient() {
   return { gradientStops: null, gradientPreset: null, gradientDirection: null, gradientStart: null, gradientEnd: null };
 }
