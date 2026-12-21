@@ -9,6 +9,7 @@ import {frozenActive,thawForMode} from './imageFreeze.js';
 import {pressModeButton} from './handlesToggle.js';
 import {boundShapeBox,SHAPE_ANCHOR_SIZE,SHAPE_ANCHOR_HIT} from './shapeTransform.js';
 import {konvaGradientProps} from './shapeGradient.js';
+import {pickShapeDragTarget,dragShapePosition} from './shapeDrag.js';
 
 // Near-white margin bands baked into the photo's own edges (a photo
 // of a printed photo on white paper) are not part of the photo
@@ -56,7 +57,7 @@ function useImage(src) {
   },[src]);
   return loaded.src===src?loaded.image:null;
 }
-function VectorShape({item,onPick,onPatch,canDrag,canvasHeight=300,canvasWidth=900,frozen=false}) {const common={id:item.id,x:item.x,y:item.y,width:item.width,height:item.height,fill:item.fill||'#e9b94f',...konvaGradientProps(item),stroke:item.stroke||undefined,strokeWidth:(item.shapeKind==='line'&&item.gradientStops&&!(item.strokeWidth>0))?4:(item.strokeWidth||0),shadowColor:item.shadowColor||'#000000',shadowBlur:item.shadowBlur||0,shadowOffsetX:0,shadowOffsetY:Math.round((item.shadowBlur||0)/2),shadowEnabled:(item.shadowBlur||0)>0,opacity:item.opacity??1,rotation:item.rotation||0,locked:!!item.locked,frozen:!!item.frozen,listening:!frozen,draggable:canDrag&&!item.locked&&!frozen,dragBoundFunc:pos=>({x:Math.max(0,Math.min(canvasWidth-item.width,pos.x)),y:Math.max(0,Math.min(canvasHeight-item.height,pos.y))}),onClick:onPick,onTap:onPick,onDragEnd:e=>onPatch({x:e.target.x(),y:e.target.y()}),onTransformEnd:e=>{const n=e.target;onPatch({x:n.x(),y:n.y(),width:Math.max(8,n.width()*n.scaleX()),height:Math.max(8,n.height()*n.scaleY()),rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}};if(item.shapeKind==='ellipse')return <Ellipse {...common} radiusX={item.width/2} radiusY={item.height/2}/>;if(item.shapeKind==='triangle')return <RegularPolygon {...common} sides={3} radius={Math.min(item.width,item.height)/1.45}/>;if(item.shapeKind==='star')return <Star {...common} numPoints={5} innerRadius={Math.min(item.width,item.height)*.22} outerRadius={Math.min(item.width,item.height)*.48}/>;if(item.shapeKind==='line')return <Line {...common} points={[0,0,item.width,item.height]} fill="none"/>;if(item.shapeKind==='arrow')return <Arrow {...common} points={[0,0,item.width,item.height]} pointerLength={14} pointerWidth={14}/>;return <Rect {...common} cornerRadius={item.radius||0}/>;}
+function VectorShape({item,onPick,onPatch,canDrag,canvasHeight=300,canvasWidth=900,frozen=false}) {const common={id:item.id,x:item.x,y:item.y,width:item.width,height:item.height,fill:item.fill||'#e9b94f',...konvaGradientProps(item),stroke:item.stroke||undefined,strokeWidth:(item.shapeKind==='line'&&item.gradientStops&&!(item.strokeWidth>0))?4:(item.strokeWidth||0),shadowColor:item.shadowColor||'#000000',shadowBlur:item.shadowBlur||0,shadowOffsetX:0,shadowOffsetY:Math.round((item.shadowBlur||0)/2),shadowEnabled:(item.shadowBlur||0)>0,opacity:item.opacity??1,rotation:item.rotation||0,locked:!!item.locked,frozen:!!item.frozen,listening:!frozen,draggable:false,onClick:onPick,onTap:onPick,onTransformEnd:e=>{const n=e.target;onPatch({x:n.x(),y:n.y(),width:Math.max(8,n.width()*n.scaleX()),height:Math.max(8,n.height()*n.scaleY()),rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}};if(item.shapeKind==='ellipse')return <Ellipse {...common} radiusX={item.width/2} radiusY={item.height/2}/>;if(item.shapeKind==='triangle')return <RegularPolygon {...common} sides={3} radius={Math.min(item.width,item.height)/1.45}/>;if(item.shapeKind==='star')return <Star {...common} numPoints={5} innerRadius={Math.min(item.width,item.height)*.22} outerRadius={Math.min(item.width,item.height)*.48}/>;if(item.shapeKind==='line')return <Line {...common} points={[0,0,item.width,item.height]} fill="none"/>;if(item.shapeKind==='arrow')return <Arrow {...common} points={[0,0,item.width,item.height]} pointerLength={14} pointerWidth={14}/>;return <Rect {...common} cornerRadius={item.radius||0}/>;}
 function Picture({item,selected,onPick,onPatch,canvasHeight=300,baseCanvasHeight,canvasWidth=900,scale=1,canDrag,frozen=false,onBodyDragStart,onBodyDrag}) {
   const image=useImage(item.src);
   // Display position is clamped into the board frame, so even a design
@@ -286,6 +287,55 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
  const startPan=e=>{const onStage=e.target===e.target.getStage();if(!panMode&&!(zoom>1&&onStage)){if(onStage)setSelected(null);return;}const p=evtPoint(e),w=wrapRef.current;panRef.current={startX:p.x,startY:p.y,left:w?w.scrollLeft:0,top:w?w.scrollTop:0,pageTop:window.scrollY||0,moved:false,onStage};};
  // A press in the enlarged frame area around the board also
  // starts the view-pan; a press on the stage refines onStage.
+ // 0.4.6, Hilal: «عند وضع مستطيل تتحرك الكتابه خلفه ولايمكن تحريكه
+ // كاملا في اي اتجاه فقط بالمقابظ» — texts render above shapes, so
+ // his finger on the rectangle grabbed the writing behind it. A press
+ // inside a shape placed over the writing (or the selected shape)
+ // now drags the whole shape body any direction with the photo's
+ // custom touch path, for every shape kind/orientation/gradient; the
+ // text behind stays put and handles still resize/rotate. Frozen or
+ // locked shapes are tap-through (pickShapeDragTarget skips them).
+ const startShapeDrag=e=>{
+  if(panMode)return false;
+  const target=e.target;
+  if(!target||target===target.getStage())return false;
+  if(target.getParent()?.className==='Transformer')return false;
+  const stage=target.getStage();const rect=stage?.container()?.getBoundingClientRect();
+  const p0=evtPoint(e);if(!rect||!(rect.width>0))return false;
+  const displayScale=rect.width/effW;
+  const point={x:(p0.x-rect.left)/displayScale,y:(p0.y-rect.top)/displayScale};
+  const shape=pickShapeDragTarget(items,point,{selectedId:selected,targetId:target.id(),canvasWidth:effW,canvasHeight:effH,isFrozen:it=>frozenActive(it,thawed)});
+  if(!shape)return false;
+  e.cancelBubble=true;if(e.evt?.cancelable)e.evt.preventDefault();
+  setSelected(shape.id);
+  const node=stage.findOne('#'+shape.id);if(!node)return true;
+  // The writing above may already hold a pending Konva drag from this
+  // same press; disabling it drops that pending drag so only the
+  // shape moves. Restored when the gesture ends.
+  const victim=target!==node&&target.draggable?.()?target:null;
+  if(victim)victim.draggable(false);
+  const orig={x:node.x(),y:node.y()};let moved=false,last=orig;
+  const pt=ev=>{const t=ev.touches?.[0]||ev.changedTouches?.[0];return t?{x:t.clientX,y:t.clientY}:{x:ev.clientX,y:ev.clientY};};
+  const move=ev=>{
+   if(ev.cancelable)ev.preventDefault();
+   last=dragShapePosition(p0,pt(ev),orig,shape,effW,effH,displayScale);
+   if(Math.abs(last.x-orig.x)+Math.abs(last.y-orig.y)>0.5)moved=true;
+   node.x(last.x);node.y(last.y);node.getLayer()?.batchDraw();
+   trRef.current?.forceUpdate?.();trRef.current?.getLayer()?.batchDraw();
+  };
+  const end=()=>{
+   window.removeEventListener('touchmove',move);window.removeEventListener('touchend',end);
+   window.removeEventListener('touchcancel',end);window.removeEventListener('mousemove',move);
+   window.removeEventListener('mouseup',end);
+   if(victim)victim.draggable(true);
+   if(moved)patch(shape.id,{x:last.x,y:last.y});
+  };
+  window.addEventListener('touchmove',move,{passive:false});
+  window.addEventListener('touchend',end);window.addEventListener('touchcancel',end);
+  window.addEventListener('mousemove',move);window.addEventListener('mouseup',end);
+  return true;
+ };
+ const startStagePress=e=>{if(startShapeDrag(e))return;startPan(e);};
  const startWrapPan=e=>{if(!panMode)return;const w=wrapRef.current;panRef.current={startX:e.clientX,startY:e.clientY,left:w?w.scrollLeft:0,top:w?w.scrollTop:0,pageTop:window.scrollY||0,moved:false,onStage:false};};
  const movePan=e=>{const pan=panRef.current,w=wrapRef.current;if(!pan||!w)return;const dx=e.clientX-pan.startX,dy=e.clientY-pan.startY;if(Math.abs(dx)+Math.abs(dy)>4)pan.moved=true;const maxTop=w.scrollHeight-w.clientHeight;const next=dragCanvasScroll(pan,dx,dy,{maxLeft:w.scrollWidth-w.clientWidth,maxTop,rtl:getComputedStyle(w).direction==='rtl'});w.scrollLeft=next.left;w.scrollTop=next.top;if(maxTop<=0&&window.scrollTo)window.scrollTo(0,Math.max(0,(pan.pageTop||0)-dy));};
  const endPan=()=>{const pan=panRef.current;panRef.current=null;if(pan&&!pan.moved&&pan.onStage&&mode!=='move')setSelected(null);}; // 0.2.49: in element-move the photo handles must stay visible («احيان تختفي مقابض الصوره لتحريكها») — an empty-frame tap/scroll there never drops the selection
@@ -379,7 +429,7 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
  // frame edges in both orientations, natural aspect, photo slide,
  // texts above images.
  const modeBtn=(value,label,disabled)=><button type="button" className="secondary" aria-pressed={mode===value} disabled={disabled} onClick={()=>{const next=pressModeButton({mode,selected,lastSelected:lastSelectedRef.current},value,items);lastSelectedRef.current=next.lastSelected;setMode(next.mode);setSelected(next.selected);setThawed(thawForMode(items,next.mode));}} style={{minWidth:44,fontSize:12,lineHeight:1.4,padding:'6px 10px',...(mode===value?{background:'#e9b94f',color:'#171411',fontWeight:'bold'}:{})}}>{label}</button>;
- return <div><div style={{display:'flex',justifyContent:'center',alignItems:'center',gap:12,marginBottom:8,flexWrap:'wrap'}}><button type="button" className="secondary" aria-label={tr("تصغير اللوحة")} disabled={zoom<=1} onClick={()=>setZoom(z=>Math.max(1,Math.round((z-.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>−</button><b style={{minWidth:52,textAlign:'center',fontSize:12}}>{Math.round(zoom*100)}{tr("٪")}</b><button type="button" className="secondary" aria-label={tr("تكبير اللوحة")} disabled={zoom>=4} onClick={()=>setZoom(z=>Math.min(4,Math.round((z+.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>+</button>{modeBtn('pan',tr("تحريك العرض"),false)}{modeBtn('move',tr("تحريك العنصر"),false)}<button type="button" className="secondary" disabled={!selectedItem||!!selectedItem.locked||frozenActive(selectedItem,thawed)} onClick={()=>{const a=autoAlignGeometry(selectedItem,effH,effW);if(a)patch(selectedItem.id,a);}} style={{minWidth:44,fontSize:12,lineHeight:1.4,padding:'6px 10px'}}>{tr("محاذاة تلقائيًا")}</button></div><div ref={wrapRef} className="konva-wrap" dir="ltr" onPointerDown={startWrapPan} onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} style={{overflow:'hidden',justifyContent:effW*scale>frame.w?'flex-start':'center',alignItems:'center',height:frameHeight,touchAction:'none',cursor:panMode?'grab':'default'}}><Stage ref={stageRef} width={Math.round(effW*scale)} height={Math.round(effH*scale)} scaleX={scale} scaleY={scale} onMouseDown={startPan} onTouchStart={startPan}>
+ return <div><div style={{display:'flex',justifyContent:'center',alignItems:'center',gap:12,marginBottom:8,flexWrap:'wrap'}}><button type="button" className="secondary" aria-label={tr("تصغير اللوحة")} disabled={zoom<=1} onClick={()=>setZoom(z=>Math.max(1,Math.round((z-.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>−</button><b style={{minWidth:52,textAlign:'center',fontSize:12}}>{Math.round(zoom*100)}{tr("٪")}</b><button type="button" className="secondary" aria-label={tr("تكبير اللوحة")} disabled={zoom>=4} onClick={()=>setZoom(z=>Math.min(4,Math.round((z+.25)*100)/100))} style={{minWidth:44,fontSize:20,lineHeight:1}}>+</button>{modeBtn('pan',tr("تحريك العرض"),false)}{modeBtn('move',tr("تحريك العنصر"),false)}<button type="button" className="secondary" disabled={!selectedItem||!!selectedItem.locked||frozenActive(selectedItem,thawed)} onClick={()=>{const a=autoAlignGeometry(selectedItem,effH,effW);if(a)patch(selectedItem.id,a);}} style={{minWidth:44,fontSize:12,lineHeight:1.4,padding:'6px 10px'}}>{tr("محاذاة تلقائيًا")}</button></div><div ref={wrapRef} className="konva-wrap" dir="ltr" onPointerDown={startWrapPan} onPointerMove={movePan} onPointerUp={endPan} onPointerCancel={endPan} style={{overflow:'hidden',justifyContent:effW*scale>frame.w?'flex-start':'center',alignItems:'center',height:frameHeight,touchAction:'none',cursor:panMode?'grab':'default'}}><Stage ref={stageRef} width={Math.round(effW*scale)} height={Math.round(effH*scale)} scaleX={scale} scaleY={scale} onMouseDown={startStagePress} onTouchStart={startStagePress}>
  {/* 0.2.33: items and handles clip at the GOLD editor frame itself
      (inset FRAME_INSET), not merely the board edges — Hilal: «نجح
      التوسيع لكن الصوره تخرج خارج إطار المحرر». The background alone

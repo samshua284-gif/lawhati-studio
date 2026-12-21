@@ -18,7 +18,7 @@ check('patch gate', /const patch=\(id,p,opts\)=>\{if\(items\.find\(x=>x\.id===id
   'no geometry patch reaches a locked element');
 check('body drag gate', /if\(!canDrag\|\|item\.locked\|\|frozen\)return;/.test(canvas),
   'finger drag on a locked photo body does nothing');
-check('text/shape drag gate', /draggable:canDrag&&!item\.locked/.test(canvas) &&
+check('text/shape drag gate', /draggable:false/.test(canvas) && /it\.locked/.test(readFileSync(new URL('../src/editor/shapeDrag.js', import.meta.url), 'utf8')) &&
   /draggable=\{!panMode&&!it\.locked\}/.test(canvas), 'locked shape/text not draggable');
 
 // Touch simulation: finger drags the body and pulls a corner handle
