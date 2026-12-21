@@ -81,3 +81,8 @@ html[dir="ltr"] .divider-v{border-left:0;border-right:1px solid #3a342c}
 .dialog-actions{display:flex;gap:8px;margin-top:12px}
 .dialog-actions button{flex:1;min-height:44px;padding:8px 12px;font-size:13px;line-height:1.35;border-radius:8px;display:flex;align-items:center;justify-content:center;gap:6px;text-align:center}
 .print-modal .primary,.print-modal .secondary,.print-modal .print-cta{min-height:44px;padding:8px 12px;font-size:13px;line-height:1.35}
+
+/* 0.3.5: clear board background colour swatches in Design colors. */
+.background-swatches{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:8px 0 12px}
+.background-swatch{height:44px;min-height:44px;border:2px solid #5a5042;border-radius:10px;padding:0}
+.background-swatch.selected{border-color:#e9b94f;box-shadow:0 0 0 2px #171411,0 0 0 4px #e9b94f}

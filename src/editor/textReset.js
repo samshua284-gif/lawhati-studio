@@ -146,8 +146,11 @@ export function resetSelectedText(item, { primaryColor, company, boardHeight, bo
     || !Number.isFinite(curX) || !Number.isFinite(curY)
     || curX < -50 || curX > bw - 40 || curY < -20 || curY > bh - 20
     || (scaleOff && curW > bw * 0.98);
-  if (geometryInsane && GEOMETRY_KEYS.every(k => Number.isFinite(Number(base[k])))) {
-    base.width = Math.min(Number(base.width), bw);
+  // 0.3.5, Hilal: «اعادة الضبط لاتعمل» with font already 25 — a
+  // moved text kept its moved place, so reset looked like a no-op.
+  // Reset now visibly restores the baseline position/box too.
+  if (GEOMETRY_KEYS.every(k => Number.isFinite(Number(base[k])))) {
+    base.width = Math.max(40, Math.min(Number(base.width), bw));
     base.x = Math.max(0, Math.min(bw - base.width, Number(base.x)));
     base.y = Math.max(0, Math.min(Math.max(0, bh - textH), Number(base.y)));
   } else {

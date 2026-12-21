@@ -73,9 +73,9 @@ assert.ok(app.includes('removeStrayPlaceholderTexts(p.items,company)'), 'cleanup
 assert.ok(app.includes('[company.address,company.website]'), 'cleanup when fields cleared');
 assert.ok(app.includes('dir="ltr" data-lawhati-font-size'), 'font slider LTR, thumb matches value');
 assert.ok(app.includes('value={clampTextSize(active.fontSize)}'), 'slider value = clamped rendered size');
-assert.ok(app.includes('أُعيد ضبط هذا النص إلى كلماته وحجمه وخطه ولونه الأصلي'), 'notice confirms reset');
+assert.ok(app.includes('أُعيد ضبط هذا النص إلى حجمه وموضعه وخطه ولونه الأصلي'), 'notice confirms reset');
 const i18n = readFileSync(new URL('../src/i18n.js', import.meta.url), 'utf8');
-assert.ok(i18n.includes('reset to its original words'), 'English notice');
+assert.ok(i18n.includes('original size, position, font and color'), 'English notice');
 console.log('PASS text reset: 8->23 template size/font/colour/alignment restored, words/position kept; stray «نص جديد» removed; slider synced LTR');
 
 // 0.2.99, Hilal: reset notice showed, text unchanged in editor AND
@@ -94,7 +94,7 @@ assert.equal(synced.text, role.text, 'canvas text = textarea value (same item)')
 // Already at baseline: honest 'already', no fake success.
 const again = resetSelectedText(synced, { primaryColor: '#244b42', company: {} });
 assert.equal(again.action, 'already', 'already original reported honestly');
-assert.ok(app.includes('هذا النص على أصله كما هو'), 'already notice wired');
+assert.ok(app.includes('هذا النص في حجمه وموضعه الأصليين'), 'already notice wired');
 assert.ok(app.includes('value={active.text}'), 'textarea controlled by item text');
 console.log('PASS text reset content: edited role words restored in canvas+box; already-original honest');
 
@@ -221,11 +221,13 @@ console.log('PASS brand reset: edited name -> template words, font 62, already h
     'fits board height');
   assert.equal(resetSelectedText(after, { company: {}, boardHeight: bh, boardWidth: 900 }).action,
     'already', 'second reset honest already');
-  // Sane chosen position/width preserved, scale still cleared.
+  // 0.3.5: moved menu text returns to its baseline place/box.
   const moved = { ...items1, text: editedText, x: 60, y: 400, width: 700, scaleX: 3, scaleY: 3 };
   const rv = resetSelectedText(moved, { company: {}, boardHeight: bh, boardWidth: 900 });
-  assert.deepEqual([rv.patch.x, rv.patch.y, rv.patch.width], [60, 400, 700],
-    'sane position/width kept');
+  assert.equal(rv.action, 'reset', 'moved text reset is a visible change');
+  assert.deepEqual([rv.patch.x, rv.patch.y, rv.patch.width],
+    [items1.x, items1.y, items1.width], 'baseline position/box restored');
+  assert.equal(rv.patch.text, editedText, 'words/prices preserved');
   assert.deepEqual([rv.patch.scaleX, rv.patch.scaleY], [1, 1]);
   // Wiring: canvas renders item scale so the reset patch reaches
   // the Konva node; transform commit never stores a scale.
