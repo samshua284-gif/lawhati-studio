@@ -17,6 +17,7 @@ const PublicDownload=registerPlugin('PublicDownload');
 const EnhancementWakeLock=registerPlugin('EnhancementWakeLock');
 const NativeImageEnhancement=registerPlugin('NativeImageEnhancement');
 const LawhatiBack=registerPlugin('LawhatiBack');
+const LawhatiNetwork=registerPlugin('LawhatiNetwork');
 import {blendWithNaturalBase,enhancePixels,targetSize} from './editor/localEnhance.js';
 import {encodeCanvas,canvasHasTransparency,hasTransparentPixels} from './editor/imageEncode.js';
 import {parseImageDataUrl,gallerySavePayload} from './editor/gallerySave.js';
@@ -48,6 +49,7 @@ import {applyGradientPreset,setGradientDirection,clearGradient,hasGradient,gradi
 import {applyShadowColor,setShadowStrength,hasShadow,svgShadowFilter,svgShadowId} from './editor/shadow.js';
 import {applyShapeEffect,activeShapeEffect} from './editor/shapeEffect.js';
 import {alignPatch,isAligned} from './editor/arrange.js';
+import {resolveOnline} from './editor/networkStatus.js';
 const CAT_ICONS={sign:Store,banner:FileImage,fabric:Shirt,sticker:Sticker,paper:Printer};
 const CAT_LABELS={sign:tr("لافتات ولوحات"),banner:tr("بنرات وإعلانات"),fabric:tr("أقمشة وملابس"),sticker:tr("استيكر وملصقات"),paper:tr("مطبوعات ورقية")};
 const CATS=PRINT_FIELDS.map(f=>({...f,label:CAT_LABELS[f.id],icon:CAT_ICONS[f.id]}));
@@ -149,7 +151,20 @@ export default function App(){
   return()=>{window.removeEventListener('popstate',onPop);if(backHandle)backHandle.remove();};
  },[]);
  useEffect(()=>installFocusGuard(),[]); // 0.2.89: value changes never steal focus into the text box
- useEffect(()=>{const up=()=>setOnline(true),down=()=>setOnline(false);window.addEventListener('online',up);window.addEventListener('offline',down);return()=>{window.removeEventListener('online',up);window.removeEventListener('offline',down)}},[]);
+ useEffect(()=>{ // 0.5.4: native network status wins; navigator.onLine lies in airplane mode
+  let nativeStatus=null,handle=null,alive=true,wasOnline=null;
+  const apply=()=>{if(!alive)return;const now=resolveOnline({nativeStatus,navigatorOnline:navigator.onLine});setOnline(now);
+   // Hilal 16:57: offline notice shows 4 seconds; «دون اتصال» label stays fixed.
+   if(!now&&wasOnline!==false)setNotice(tr("هذا التطبيق يحتاج اتصال إنترنت"),4000);
+   wasOnline=now;};
+  const up=()=>apply(),down=()=>{if(!nativeStatus){setOnline(false);if(wasOnline!==false)setNotice(tr("هذا التطبيق يحتاج اتصال إنترنت"),4000);wasOnline=false;}else apply();};
+  window.addEventListener('online',up);window.addEventListener('offline',down);
+  if(Capacitor.isNativePlatform()){
+   LawhatiNetwork.getStatus().then(st=>{nativeStatus=st;apply();}).catch(()=>{});
+   LawhatiNetwork.addListener('networkChange',st=>{nativeStatus=st;apply();}).then(h=>{handle=h;}).catch(()=>{});
+  }
+  return()=>{alive=false;window.removeEventListener('online',up);window.removeEventListener('offline',down);if(handle)handle.remove();};
+ },[]);
  useEffect(()=>{safeSet('lawhati-quality',quality);},[quality]);
  // 0.2.50 honest saving: the full design (large/enhanced images
  // included) lives in IndexedDB; localStorage is only a slim backup.
@@ -776,7 +791,7 @@ setNotice(r.action==='already'?tr("هذا النص بكلمات القالب ا�
  const resetEnhanceSection=()=>{setUpscaleFactor(ENHANCE_DEFAULTS.factor);setEnhancementLook(ENHANCE_DEFAULTS.look);setNotice(tr("أعيد ضبط إعدادات التحسين وحدها إلى الأصلية؛ الصورة كما هي."));};
  const boardOrientationButtons=<div><div className="shape-list"><button type="button" aria-pressed={boardOrientation(print)==='horizontal'} onClick={()=>changeBoardOrientation('horizontal')}>{tr("أفقي")}</button><button type="button" aria-pressed={boardOrientation(print)==='vertical'} onClick={()=>changeBoardOrientation('vertical')}>{tr("عمودي")}</button><button type="button" onClick={resetCurrentField}>{tr("إعادة الضبط الافتراضي لهذا المجال")}</button></div><small className="muted tiny">{tr("إعادة الضبط تعيد خامة هذا المجال وتشطيبه ودقته وهوامش قصه وتعليماته ومقاس طباعته الموصى به إلى ما يناسبه، ولا تغيّر التصميم أو نصوصه أو إعدادات المجالات الأخرى.")}</small></div>;
  const tools=[['templates',Store,tr("القوالب")],['text',Type,tr("النصوص")],['images',ImagePlus,tr("الصور")],['shapes',Shapes,tr("الأشكال")],['layers',Layers,tr("الطبقات")],['style',Palette,tr("الألوان")],['signature',PenLine,tr("التوقيع")]];
- return <div className="app-shell"><header className="topbar"><div className="brand"><div className="brand-mark">{tr("ل")}</div><div><b>{tr("لوحتي")}</b><small>{tr("استوديو التصميم والطباعة")}</small></div></div><div className="top-actions"><span className={online?"connection online":"connection offline"}>{online?tr("متصل بالإنترنت"):tr("وضع عدم الاتصال")}</span><span className="save-state"><Check size={14}/> {tr("حفظ تلقائي على الجهاز")}</span><button type="button" className="lang-btn" aria-label={tr("اللغة")} onClick={()=>{setLang(getLang()==='en'?'ar':'en');if(designReadyRef.current)saveDesignNow(itemsRef.current);setTimeout(()=>location.reload(),350);}}>{getLang()==='en'?'العربية':'English'}</button><button className="primary" onClick={openPrintModal}><Printer size={17}/> {tr("تجهيز للطباعة")}</button></div></header>
+ return <div className="app-shell"><header className="topbar"><div className="brand"><div className="brand-mark">{tr("ل")}</div><div><b>{tr("لوحتي")}</b><small>{tr("استوديو التصميم والطباعة")}</small></div></div><div className="top-actions"><span className={online?"connection online":"connection offline"}>{online?tr("متصل بالإنترنت"):tr("دون اتصال")}</span><span className="save-state"><Check size={14}/> {tr("حفظ تلقائي على الجهاز")}</span><button type="button" className="lang-btn" aria-label={tr("اللغة")} onClick={()=>{setLang(getLang()==='en'?'ar':'en');if(designReadyRef.current)saveDesignNow(itemsRef.current);setTimeout(()=>location.reload(),350);}}>{getLang()==='en'?'العربية':'English'}</button><button className="primary" onClick={openPrintModal}><Printer size={17}/> {tr("تجهيز للطباعة")}</button></div></header>
  <main className="workspace"><aside className="rail">{tools.map(([id,I,label])=><button key={id} className={tool===id?'selected':''} onClick={()=>setTool(id)}><I/><span>{label}</span></button>)}<button className={tool==='location'?'selected':''} onClick={()=>setTool('location')}><MapPin/><span>{tr("الموقع")}</span></button></aside>
  <section className="editor-area"><div className="editor-heading"><div><span className="eyebrow">{tr("محرر التصميم")}</span><h1>{tr("صمّم لافتتك بحرية")}</h1><div className="muted tiny">{tr("المشروع:")} {projectName||'lawhati-project'} - {orientationLabel(boardOrientation(print))}</div><div className="template-name" data-lawhati-template-name>{tr("القالب الحالي:")} <b>{resolveTemplateDisplay({activeTemplateId,items,paperTemplates:PAPER_TEMPLATES,activityVariants:TEMPLATE_VARIANTS,inferTemplateId:inferTemplateIdFromItems}).name}</b></div></div><div className="history"><span className="muted tiny">{tr("حدد العنصر ثم اضغط «حذف العنصر» · Ctrl+D تكرار · الأسهم تحريك")}</span><button onClick={undo} disabled={!history.length}><Undo2/></button><button onClick={redo} disabled={!future.length}><Redo2/></button>{active&&<button type="button" className="delete-element-btn" onClick={deleteActive}><Trash2 size={15}/> {tr("حذف العنصر")}</button>}<button onClick={openSaveProject}><Save/> {tr("حفظ المشروع")}</button><button onClick={()=>projectFile.current?.click()}><Copy/> {tr("فتح مشروع")}</button><button type="button" className="delete-project-btn" data-lawhati-delete-project onClick={()=>setDeleteProjectOpen(true)}><Trash2 size={15}/> {tr("حذف المشروع")}</button><input ref={projectFile} hidden type="file" accept="application/json,.json" onChange={e=>{importProject(e.target.files?.[0]);e.target.value=''}}/><button onClick={exportPng}><Download/> PNG</button><button onClick={exportSvg}><Download/> SVG</button><button onClick={exportPdf}><Printer/> {tr("PDF للطباعة")}</button></div></div>
  <div className="quality-bar"><label>{tr("جودة تصدير المعاينة")}</label><select value={quality} onChange={e=>setQuality(e.target.value)}><option value="quick">{tr("سريعة · 1×")}</option><option value="standard">{tr("عادية · 2×")}</option><option value="high">{tr("عالية · 3×")}</option></select><small>{tr("كلما زادت الجودة زاد حجم الملف واستهلاك الذاكرة.")}</small><button type="button" className="text-btn" onClick={()=>{const r=resetExportQuality(quality);setQuality(r.quality);safeSet('lawhati-quality',r.quality);setNotice(r.changed?tr("أعيد ضبط جودة تصدير المعاينة وحدها إلى العادية 2×."):tr("جودة تصدير المعاينة على الافتراضي أصلًا: العادية 2×."),4000);}}>{tr("إعادة الضبط الافتراضي للجودة")}</button></div><div className="canvas-stage"><DesignCanvas items={items} onCommit={commit} selected={selected} setSelected={setSelected} background={bg} canvasHeight={canvasHeight} baseCanvasHeight={baseCanvasHeight} canvasWidth={canvasWidth} frameGrow={frameGrow} onFrameGrow={onFrameGrow}/><div className="canvas-caption"><span>{tr("حدد العنصر واسحبه، واستخدم مقابض التحويل لتغيير الحجم والتدوير")}</span><span>{Math.round(effectiveWidthCm*10)/10} × {Math.round(effectiveHeightCm*10)/10} {tr("سم")}</span></div></div>

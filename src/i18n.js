@@ -90,6 +90,8 @@ export const STRINGS={
  "الطبقات": "Layers",
  "لوحتي": "Lawhati",
  "وضع عدم الاتصال": "Offline Mode",
+ "دون اتصال": "Offline",
+ "هذا التطبيق يحتاج اتصال إنترنت": "This app needs an internet connection",
  "الموقع": "Location",
  "المشروع:": "Project:",
  "حفظ المشروع": "Save Project",
