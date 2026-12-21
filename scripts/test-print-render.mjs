@@ -57,7 +57,7 @@ assert.equal((text.match(/\/Subtype \/Image/g) || []).length, strips.length);
 // Wiring: PDF renders from stage, no nested-SVG strip route,
 // outside-frame warning in the success notice, SVG clipped+wrapped.
 const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
-assert.ok(app.includes('bounds:designContentBounds(boundsItems,canvasWidth,canvasHeight)'), 'placement planned from content bounds');
+assert.ok(app.includes('bounds:designContentBounds(boundsItems,canvasWidth,canvasHeight,{background:bg})'), 'placement planned from content bounds');
 assert.ok(app.includes('getTextWidth'), 'measured glyph width feeds bounds');
 assert.ok(app.includes('stage.toCanvas({x:(slice.srcX||0)*stageScale,y:slice.srcY*stageScale'), 'strips drawn from editor stage');
 assert.ok(!app.includes('nestedSvg'), 'nested SVG strip route removed');
@@ -192,4 +192,45 @@ console.log(`print render ok: Hilal 100x33.33+3mm ${plan.pixelWidth}x${plan.pixe
     'landscape content inside trim, nothing clipped');
   assert.ok(Math.abs((cBR.x - cTL.x) / b4.width - (cBR.y - cTL.y) / b4.height) < 1e-9, 'landscape uniform scale');
   console.log(`print auto-fit landscape ok: bounds ${b4.width}x${b4.height} of 4050x2250 frame, content ${Math.round(cBR.x-cTL.x)}x${Math.round(cBR.y-cTL.y)} in trim ${Math.round(pl4.trimWidthPx)}x${Math.round(pl4.trimHeightPx)}`);
+}
+
+// 0.6.1, Hilal's landscape PDF: portrait filled the page,
+// landscape stayed small centred in huge empty space. The
+// frame/background rectangle is base-board sized, so on the
+// grown landscape canvas it misses the 80% cover gate and
+// inflated bounds with empty frame. Background-coloured frame
+// containing the design must be excluded in BOTH orientations;
+// a differently-coloured panel stays content (never clipped).
+{
+  const mk = (frame, items) => [frame, ...items];
+  const content = [
+    { id: 'p1', type: 'image', x: 600, y: 150, width: 300, height: 380 },
+    { id: 'p2', type: 'image', x: 600, y: 560, width: 300, height: 380 },
+    { id: 't1', type: 'text', x: 950, y: 620, width: 500, fontSize: 60, lineHeight: 1.2, text: 'x', align: 'center', measuredTextWidth: 260 },
+    { id: 'el', type: 'shape', shapeKind: 'ellipse', x: 1080, y: 850, width: 300, height: 200, shadowBlur: 14 },
+    { id: 'sig', type: 'image', signature: true, x: 520, y: 980, width: 300, height: 110 },
+  ];
+  // Landscape grown canvas 2250x1250, frame rect 1600x1150 cream.
+  const frameL = { id: 'frame', type: 'shape', shapeKind: 'rectangle', x: 80, y: 40, width: 1600, height: 1150, fill: '#f7f1e3' };
+  const bL = designContentBounds(mk(frameL, content), 2250, 1250, { background: '#f7f1e3' });
+  assert.deepEqual([bL.x, bL.y, bL.width, bL.height], [520, 150, 810, 940],
+    `landscape bounds exclude background frame: ${JSON.stringify(bL)}`);
+  const planL = planPrintPdf({ widthCm: 22.5, heightCm: 12.5, bleedMm: 3 });
+  const plL = planDesignPlacement({ canvasWidth: 2250, canvasHeight: 1250, plan: planL, bounds: bL });
+  const cTL = editorPointToPdf(plL, bL.x, bL.y);
+  const cBR = editorPointToPdf(plL, bL.x + bL.width, bL.y + bL.height);
+  assert.ok(Math.abs((cBR.y - cTL.y) - plL.trimHeightPx) < 1,
+    `landscape content fills trim height ${Math.round(cBR.y-cTL.y)}/${Math.round(plL.trimHeightPx)}`);
+  assert.ok(Math.abs(((cTL.x - plL.bleedPxX)) - ((plL.bleedPxX + plL.trimWidthPx) - cBR.x)) < 1, 'landscape centred');
+  assert.ok(Math.abs((cBR.x-cTL.x)/bL.width - (cBR.y-cTL.y)/bL.height) < 1e-9, 'landscape uniform, no distort');
+  // Portrait twin: same rule, fills trim width.
+  const frameP = { id: 'frame', type: 'shape', shapeKind: 'rectangle', x: 40, y: 80, width: 1150, height: 1600, fill: '#f7f1e3' };
+  const contentP = content.map(it => ({ ...it, x: it.y, y: it.x }));
+  const bP = designContentBounds(mk(frameP, contentP), 1250, 2250, { background: '#f7f1e3' });
+  assert.deepEqual([bP.x, bP.y, bP.width, bP.height], [150, 520, 1100, 674], `portrait bounds exclude frame: ${JSON.stringify(bP)}`);
+  // Differently-coloured panel is real content: bounds keep it.
+  const panel = { ...frameL, fill: '#1d3557' };
+  const bPanel = designContentBounds([...content, panel], 2250, 1250, { background: '#f7f1e3' });
+  assert.equal(bPanel.x, 80, 'coloured panel kept in bounds, not clipped');
+  console.log(`print landscape frame-exclusion ok: bounds ${bL.width}x${bL.height}, content fills trim height ${Math.round(cBR.y-cTL.y)}/${Math.round(plL.trimHeightPx)}`);
 }

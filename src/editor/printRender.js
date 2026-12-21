@@ -16,7 +16,7 @@
 // PDF now fits the CONTENT bounds into the trim: every element
 // keeps its exact relative position, nothing is clipped by bleed
 // or crop, and the board background fills the rest of the page.
-export function designContentBounds(items, canvasWidth, canvasHeight) {
+export function designContentBounds(items, canvasWidth, canvasHeight, options = {}) {
   const cw = Number(canvasWidth), ch = Number(canvasHeight);
   if (!(cw > 0) || !(ch > 0)) return null;
   const visible = (items || []).filter(it => it && !it.hidden);
@@ -30,28 +30,32 @@ export function designContentBounds(items, canvasWidth, canvasHeight) {
   // contains these bounds in the trim, uniform scale, centred.
   const isCover = it => it.type === 'shape'
     && (Number(it.width) || 0) >= cw * 0.8 && (Number(it.height) || 0) >= ch * 0.8;
-  const hasContent = visible.some(it => !isCover(it));
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const it of visible) {
-    if (hasContent && isCover(it)) continue;
+  // 0.6.1, Hilal's landscape PDF: portrait auto-fit filled the
+  // page, landscape stayed small centred in huge empty space.
+  // The frame/background rectangle is sized to the base board,
+  // so on the grown landscape canvas it no longer reaches the
+  // 80%-of-canvas cover gate above and inflated the bounds with
+  // empty frame area. A rectangle that contains the rest of the
+  // design and is painted the board background colour is frame,
+  // not content, whatever fraction of the grown canvas it spans.
+  const bg = typeof options.background === 'string'
+    ? options.background.toLowerCase() : '';
+  const boxOf = it => {
     const w = Math.max(0, Number(it.width) || 0);
     const h = it.type === 'text'
       ? String(it.text || '').split(/\r?\n/).length
         * (Number(it.fontSize) || 24) * (Number(it.lineHeight) || 1.2)
       : Math.max(0, Number(it.height) || 0);
-    if (!(w > 0) || !(h > 0)) continue;
-    // Element box in board coords (x/y = top-left), and the point
-    // rotation turns about (text: its x/y origin; others: centre).
+    if (!(w > 0) || !(h > 0)) return null;
     let bx = Number(it.x) || 0, by = Number(it.y) || 0, bw = w, bh = h;
     let ox = bx + bw / 2, oy = by + bh / 2;
-    if (it.type === 'shape' && ['ellipse', 'triangle', 'star'].includes(it.shapeKind)) {
+    if (it.type === 'shape' && it.shapeKind === 'ellipse') {
       bx -= w / 2; by -= h / 2; ox = Number(it.x) || 0; oy = Number(it.y) || 0;
     }
     if (it.type === 'text') {
       ox = bx; oy = by;
       const measured = Number(it.measuredTextWidth);
       if (measured > 0 && measured < w) {
-        // Glyphs only, placed by alignment inside the box.
         if (it.align === 'left') { /* bx unchanged */ }
         else if (it.align === 'right') bx += w - measured;
         else bx += (w - measured) / 2;
@@ -60,15 +64,57 @@ export function designContentBounds(items, canvasWidth, canvasHeight) {
     }
     const rad = (Number(it.rotation) || 0) * Math.PI / 180;
     const cos = Math.cos(rad), sin = Math.sin(rad);
-    // Shadow/stroke spill must not clip at the trim edge.
     const pad = (Number(it.shadowBlur) || 0) + (Number(it.strokeWidth) || 0);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const [px, py] of [[bx, by], [bx + bw, by], [bx, by + bh], [bx + bw, by + bh]]) {
       const dx = px - ox, dy = py - oy;
       const rx = ox + dx * cos - dy * sin, ry = oy + dx * sin + dy * cos;
-      minX = Math.min(minX, rx - pad); maxX = Math.max(maxX, rx + pad);
-      minY = Math.min(minY, ry - pad); maxY = Math.max(maxY, ry + pad);
+      x0 = Math.min(x0, rx - pad); x1 = Math.max(x1, rx + pad);
+      y0 = Math.min(y0, ry - pad); y1 = Math.max(y1, ry + pad);
     }
+    return { x0, y0, x1, y1 };
+  };
+  const union = list => {
+    let u = null;
+    for (const it of list) {
+      const b = boxOf(it);
+      if (!b) continue;
+      u = u ? { x0: Math.min(u.x0, b.x0), y0: Math.min(u.y0, b.y0),
+        x1: Math.max(u.x1, b.x1), y1: Math.max(u.y1, b.y1) } : b;
+    }
+    return u;
+  };
+  const isFrameRect = it => it.type === 'shape'
+    && (!it.shapeKind || it.shapeKind === 'rectangle')
+    && !it.gradientStops && (it.opacity ?? 1) >= 0.9
+    && ((bg && typeof it.fill === 'string' && it.fill.toLowerCase() === bg)
+      // Or the rearmost layer: a frame panel behind everything,
+      // whose empty margin auto-fit must not keep (it still
+      // paints behind the content out to the bleed when placed).
+      || visible.indexOf(it) === 0);
+  let pool = visible.filter(it => !(visible.some(o => !isCover(o)) && isCover(it)));
+  // Drop background-coloured frame rectangles that contain the
+  // rest of the design (repeat: nested frames).
+  for (;;) {
+    const frames = pool.filter(isFrameRect);
+    if (!frames.length || pool.length <= 1) break;
+    const rest = union(pool.filter(it => !isFrameRect(it)));
+    if (!rest) break;
+    const restArea = Math.max(1, (rest.x1 - rest.x0) * (rest.y1 - rest.y0));
+    const drop = frames.filter(f => {
+      const b = boxOf(f);
+      if (!b) return false;
+      const ix = Math.max(0, Math.min(b.x1, rest.x1) - Math.max(b.x0, rest.x0));
+      const iy = Math.max(0, Math.min(b.y1, rest.y1) - Math.max(b.y0, rest.y0));
+      return ix * iy >= restArea * 0.8
+        && (b.x1 - b.x0) * (b.y1 - b.y0) > restArea * 1.15;
+    });
+    if (!drop.length) break;
+    pool = pool.filter(it => !drop.includes(it));
   }
+  const u = union(pool);
+  let minX = u ? u.x0 : Infinity, minY = u ? u.y0 : Infinity;
+  let maxX = u ? u.x1 : -Infinity, maxY = u ? u.y1 : -Infinity;
   if (!Number.isFinite(minX)) return null;
   minX = Math.max(0, minX); minY = Math.max(0, minY);
   maxX = Math.min(cw, maxX); maxY = Math.min(ch, maxY);

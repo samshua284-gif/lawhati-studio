@@ -682,7 +682,7 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
   // the first empty dark on Hilal's phone and ran unwrapped text
   // past the frame edge.
   const boundsItems=items.map(x=>{if(x.type!=='text')return x;const node=stage.findOne('#'+x.id);const mw=node&&typeof node.getTextWidth==='function'?node.getTextWidth():0;return mw>0?{...x,measuredTextWidth:mw}:x;});
-  const placement=planDesignPlacement({canvasWidth,canvasHeight,plan,bounds:designContentBounds(boundsItems,canvasWidth,canvasHeight)});
+  const placement=planDesignPlacement({canvasWidth,canvasHeight,plan,bounds:designContentBounds(boundsItems,canvasWidth,canvasHeight,{background:bg})});
   if(!placement){setNotice(tr("تعذر تجهيز هندسة الطباعة؛ لم يتم إنشاء PDF."));return;}
   const outsideCount=items.filter(x=>!x.hidden&&x.type!=='image').filter(x=>{const h=x.type==='text'?String(x.text||'').split(/\r?\n/).length*(Number(x.fontSize)||24)*(Number(x.lineHeight)||1.2):Number(x.height)||0;return Number(x.x)<0||Number(x.y)<0||Number(x.x)+(Number(x.width)||0)>canvasWidth||Number(x.y)+h>canvasHeight;}).length;
   const stripPlan=planPrintStrips(plan);
