@@ -194,7 +194,9 @@ export function buildFieldTemplateItems(t, company = {}) {
 // the base 900xH the template was built on, band still 900 wide).
 // Full-width/full-frame decorative panels must follow the grown
 // frame: modern top/bottom gradient panel spans the whole canvas
-// width (height stays the same 16% share), its accent bar/dot keep
+// width (height keeps its base 16% proportion, anchored to the
+// template height so growth/zoom never sinks it onto the title),
+// its accent bar/dot keep
 // their centred/corner places, and the classic double frame, corner
 // stars and centred rules follow the frame edges. Recognised by the
 // template element ids, so a design already saved with a short band
@@ -215,17 +217,23 @@ export function fitFieldTemplatePanels(items, canvasWidth, canvasHeight) {
     const m = tall ? 42 : 22;
     let patch = null;
     if (part === 'panel' && t.style === 'modern') {
+      // 0.6.7, Hilal at 175%: vertical geometry is anchored to the
+      // template's base height H, never the grown canvas height.
+      // Texts stay at base coordinates when the frame grows, so a
+      // band sized 16% of the grown height grew too tall and its
+      // accent bar sank onto the title. Width still spans the
+      // whole grown frame; height/position keep base proportion.
       patch = t.layout === 0
-        ? { x: 0, y: 0, width: W, height: R(CH * 0.16) }
-        : { x: 0, y: R(CH * 0.84), width: W, height: R(CH * 0.16) };
+        ? { x: 0, y: 0, width: W, height: R(H * 0.16) }
+        : { x: 0, y: R(H * 0.84), width: W, height: R(H * 0.16) };
     } else if (part === 'bar' && t.style === 'modern') {
       patch = t.layout === 0
-        ? { x: R((W - 200) / 2), y: R(CH * 0.16) + 14, width: 200, height: 8 }
-        : { x: 60, y: R(CH * 0.12), width: 120, height: 10 };
+        ? { x: R((W - 200) / 2), y: R(H * 0.16) + 14, width: 200, height: 8 }
+        : { x: 60, y: R(H * 0.12), width: 120, height: 10 };
     } else if (part === 'dot' && t.style === 'modern') {
       patch = t.layout === 0
-        ? { x: W - 110, y: CH - 92, width: 64, height: 64 }
-        : { x: 46, y: R(CH * 0.12) + 34, width: 44, height: 44 };
+        ? { x: W - 110, y: H - 92, width: 64, height: 64 }
+        : { x: 46, y: R(H * 0.12) + 34, width: 44, height: 44 };
     } else if (part === 'frame-outer' && t.style === 'classic') {
       patch = { x: m, y: m, width: W - 2 * m, height: CH - 2 * m };
     } else if (part === 'frame-inner' && t.style === 'classic') {

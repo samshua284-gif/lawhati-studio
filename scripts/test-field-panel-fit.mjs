@@ -10,7 +10,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight, fi
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.6.6');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.6.7');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -24,13 +24,13 @@ assert.equal(FIELD_TEMPLATES.length, 20);
   const p2 = fitted.find((x) => x.id.endsWith('-panel'));
   assert.equal(p2.x, 0, 'band starts at left edge');
   assert.equal(p2.x + p2.width, 1350, 'band reaches right edge, no gap');
-  assert.equal(p2.height, Math.round(1350 * 0.16), 'band keeps 16% height share');
+  assert.equal(p2.height, Math.round(900 * 0.16), 'band keeps base 16% proportion, not grown height');
   const bar = fitted.find((x) => x.id.endsWith('-bar'));
   assert.equal(bar.x + bar.width / 2, 675, 'accent bar centred in grown frame');
   assert.equal(bar.y, p2.height + 14, 'bar sits under the band');
   const dot = fitted.find((x) => x.id.endsWith('-dot'));
   assert.equal(dot.x + dot.width, 1350 - 46, 'dot keeps right margin');
-  assert.equal(dot.y + dot.height, 1350 - 28, 'dot keeps bottom margin');
+  assert.equal(dot.y + dot.height, 900 - 28, 'dot keeps base bottom margin');
   // Texts/pill untouched by the fit.
   for (const x of items.filter((i) => i.type === 'text' || i.id.endsWith('-pill')))
     assert.deepEqual(fitted.find((i) => i.id === x.id), x, `${x.id} untouched`);
@@ -39,6 +39,30 @@ assert.equal(FIELD_TEMPLATES.length, 20);
   // Shrinking back to 100% restores the base geometry exactly.
   const back = fitFieldTemplatePanels(fitted, 900, 900);
   assert.deepEqual(back.find((x) => x.id.endsWith('-panel')), panel, 'back to base band');
+}
+
+// 0.6.7, Hilal at 175% (175x175): band too tall and accent bar
+// shifted down onto the title. Base-anchored vertical geometry:
+// band height stays 144, bar centred under it at y=158, title at
+// its base y=270 untouched and clear of both.
+{
+  const t = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-modern-minimal');
+  const items = buildFieldTemplateItems(t, {});
+  const fitted = fitFieldTemplatePanels(items, 1575, 1575);
+  const panel = fitted.find((x) => x.id.endsWith('-panel'));
+  const bar = fitted.find((x) => x.id.endsWith('-bar'));
+  const title = fitted.find((x) => x.id.endsWith('-title'));
+  assert.deepEqual([panel.x, panel.y, panel.width, panel.height], [0, 0, 1575, 144], '175: band full width, base height');
+  assert.ok(Math.abs(bar.x + bar.width / 2 - 1575 / 2) <= 0.5, '175: bar centred under band');
+  assert.equal(bar.y, panel.height + 14, '175: bar under band');
+  assert.ok(bar.y + bar.height < title.y, `175: bar clear of title (${bar.y + bar.height} < ${title.y})`);
+  assert.ok(panel.y + panel.height < title.y, '175: band clear of title');
+  // Every width/zoom: same base band height and bar position.
+  for (const grow of [1, 1.25, 1.5, 1.75, 2, 3]) {
+    const f = fitFieldTemplatePanels(items, Math.round(900 * grow), Math.round(900 * grow));
+    assert.equal(f.find((x) => x.id.endsWith('-panel')).height, 144, `grow ${grow}: band height proportion`);
+    assert.equal(f.find((x) => x.id.endsWith('-bar')).y, 158, `grow ${grow}: bar y anchored`);
+  }
 }
 
 // Every field template, grown frames both ways (wide+tall growth,
@@ -53,9 +77,9 @@ for (const t of FIELD_TEMPLATES) {
       const panel = byPart('panel');
       assert.equal(panel.x, 0, `${t.id} ${W}x${CH}: panel left edge`);
       assert.equal(panel.x + panel.width, W, `${t.id} ${W}x${CH}: panel full width, no short band`);
-      assert.equal(panel.height, Math.round(CH * 0.16), `${t.id}: panel height share`);
+      assert.equal(panel.height, Math.round(H * 0.16), `${t.id}: panel base height proportion`);
       assert.equal(t.layout === 0 ? panel.y : panel.y + panel.height,
-        t.layout === 0 ? 0 : CH, `${t.id}: panel flush with its frame edge`);
+        t.layout === 0 ? 0 : H, `${t.id}: panel anchored to base height`);
       const bar = byPart('bar'), dot = byPart('dot');
       assert.ok(bar.x >= 0 && bar.x + bar.width <= W, `${t.id}: bar inside frame`);
       assert.ok(dot.x >= 0 && dot.x + dot.width <= W && dot.y + dot.height <= CH, `${t.id}: dot inside frame`);

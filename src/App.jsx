@@ -40,6 +40,12 @@ import {baseProjectName,buildProjectPayload,cleanProjectName,orientationLabel,pr
 import {tr,getLang,setLang} from './i18n.js';
 import {planPrintPdf,buildPrintPdfParts,printPdfFileName,planPrintStrips,fitPrintSizeToFrame} from './editor/printPdf.js';
 import {planDesignPlacement,stripDesignSlice,designContentBounds} from './editor/printRender.js';
+import {createPrintStripCache,printStripCacheKey} from './editor/printStripCache.js';
+// 0.6.7 (Hilal's idea): rendered PDF strips are cached in memory
+// per design fingerprint + size/settings, so saving the same
+// unchanged design at the same size again skips strip drawing.
+// Any design or settings change changes the key and redraws.
+const printStripCache=createPrintStripCache();
 import {TEMPLATE_VARIANTS,PAPER_TEMPLATES,buildActivityTemplateItems,buildPaperTemplateItems,applyCompanyDataToPaperItems} from './editor/templates.js';
 import {FIELD_TEMPLATES,fieldTemplatesFor,buildFieldTemplateItems,fitFieldTemplatePanels} from './editor/fieldTemplates.js';
 import {resolveTemplateDisplay} from './editor/templateName.js';
@@ -696,6 +702,8 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
   if(!placement){setNotice(tr("تعذر تجهيز هندسة الطباعة؛ لم يتم إنشاء PDF."));return;}
   const outsideCount=items.filter(x=>!x.hidden&&x.type!=='image').filter(x=>{const h=x.type==='text'?String(x.text||'').split(/\r?\n/).length*(Number(x.fontSize)||24)*(Number(x.lineHeight)||1.2):Number(x.height)||0;return Number(x.x)<0||Number(x.y)<0||Number(x.x)+(Number(x.width)||0)>canvasWidth||Number(x.y)+h>canvasHeight;}).length;
   const stripPlan=planPrintStrips(plan);
+  const stripCacheKey=printStripCacheKey({items,canvasWidth,canvasHeight,background:bg,primaryColor:gold,print,orientation:boardOrientation(print),plan,placement});
+  const cachedStrips=printStripCache.get(stripCacheKey);
   let stageLabel=tr("رسم التصميم");
   let transformer=null,wasVisible=false,frameRect=null,frameWasVisible=false;
   const signatureItems=items.filter(x=>x.signature&&x.strokes?.length&&!x.hidden);
@@ -709,8 +717,8 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
    signatureNodes.forEach(n=>n.hide());
    stage.draw();
    const stageScale=stage.scaleX()||1;
-   const strips=[];
-   for(let i=0;i<stripPlan.length;i++){
+   const strips=cachedStrips||[];
+   for(let i=0;!cachedStrips&&i<stripPlan.length;i++){
     const strip=stripPlan[i];
     stageLabel=tr("رسم شريط ")+(i+1)+'/'+stripPlan.length;
     setNotice(tr("جارٍ تجهيز ملف PDF للطباعة بالمقاس الفعلي… ")+stageLabel,0);
@@ -730,6 +738,7 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
     strips.push({jpegBytes:new Uint8Array(await jpeg.arrayBuffer()),y:strip.y,height:strip.height});
     await new Promise(r=>setTimeout(r,0));
    }
+   if(!cachedStrips)printStripCache.set(stripCacheKey,strips);
    stageLabel=tr("تجميع ملف PDF");
    setNotice(tr("جارٍ تجهيز ملف PDF للطباعة بالمقاس الفعلي… ")+stageLabel,0);
    const pdfParts=buildPrintPdfParts({strips,plan,title:(projectName||'lawhati-project')+' - '+fmtCm(plan.trimWidthCm)+'x'+fmtCm(plan.trimHeightCm)+'cm'});strips.length=0;
