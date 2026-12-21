@@ -682,6 +682,17 @@ export const STRINGS={
  "الصورة مجمدة: لا تتحرك ولا تُحدد باللمس، واللمس يمر إلى ما فوقها. اضغط «تحريك العنصر» لفتحها وتحريكها، و«تحريك العرض» يعيد تجميدها.": "The image is frozen: it does not move or select by touch, and touches pass to what is above it. Press Move element to unlock and move it; Pan view refreezes it.",
  "جمّد الصورة بعد وضعها في مكانها، فلا تتحرك خطأً أثناء تحريك النصوص فوقها.": "Freeze the image once it is placed, so it never moves by mistake while you move the texts above it.",
  "يعيد المحاذاة وتباعد الأسطر والمؤثرات إلى الأصلي، ويبقي كلمات النص وخطه ومقاسه ولونه وموضعه كما هي.": "Resets alignment, line spacing and effects only; the words, font, size, colour and place stay as they are.",
+ "إعادة ضبط": "Reset",
+ "التوقيع": "Signature",
+ "رسم التوقيع بالإصبع": "Draw Signature with Finger",
+ "ارسم توقيعك بإصبعك داخل المربع، ثم أضفه إلى التصميم.": "Draw your signature with your finger in the box, then add it to the design.",
+ "لون القلم": "Pen Colour",
+ "سماكة القلم:": "Pen Thickness:",
+ "تراجع عن خط": "Undo Stroke",
+ "مسح التوقيع": "Clear Signature",
+ "إضافة التوقيع إلى التصميم": "Add Signature to Design",
+ "يُضاف التوقيع صورة شفافة فوق الاسم، ويمكن تحريكه وتكبيره وتدويره وتجميده كأي صورة.": "The signature is added as a transparent image over the name; move, resize, rotate and freeze it like any image.",
+ "أُضيف التوقيع فوق الاسم؛ حرّكه وكبّره بالمقابض كما تريد.": "Signature added over the name; move and resize it with the handles as you like.",
  "يعيد شفافية هذا الشكل وظله إلى الأصلي، ويبقي تعبئته وحدوده وموضعه ومقاسه كما هي.": "Resets this shape's opacity and shadow only; its fill, border, place and size stay as they are."
 };
 const REVERSE={};

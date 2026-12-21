@@ -12,20 +12,113 @@ export function canvasHeightFor(width, height) {
   return Math.max(300, Math.round(900 * Number(height || 100) / Number(width || 300)));
 }
 
+// Estimated rendered text height, including wrapping: Arabic glyphs
+// ~0.52em, Latin/digits ~0.55em, spaces/punctuation ~0.3em. Used only
+// for overlap detection, so a slight overestimate is the safe side.
+export function estimatedTextLines(item) {
+  const font = Number(item.fontSize) || 24;
+  const width = Math.max(40, Number(item.width) || 40);
+  return String(item.text || '').split(/\r?\n/).reduce((sum, line) => {
+    let em = 0;
+    for (const ch of line) {
+      if (ch === ' ' || '·.,:;|/\\-()'.includes(ch)) em += 0.3;
+      else if (/[\u0600-\u06FF]/.test(ch)) em += 0.52;
+      else em += 0.55;
+    }
+    return sum + Math.max(1, Math.ceil(em * font / width));
+  }, 0);
+}
+export function itemBoxHeight(item) {
+  return item.type === 'text'
+    ? estimatedTextLines(item) * (Number(item.fontSize) || 24) * (Number(item.lineHeight) || 1.2)
+    : Number(item.height) || 0;
+}
+function textOverlaps(items) {
+  const texts = items.filter(it => it.type === 'text' && !it.hidden);
+  for (let i = 0; i < texts.length; i++) for (let j = i + 1; j < texts.length; j++) {
+    const a = texts[i], b = texts[j];
+    const xOverlap = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+    const yOverlap = Math.min(a.y + itemBoxHeight(a), b.y + itemBoxHeight(b)) - Math.max(a.y, b.y);
+    if (xOverlap > 2 && yOverlap > 2) return true;
+  }
+  return false;
+}
+// Push overlapping texts apart vertically; if that runs past the
+// board, scale fonts/heights (and image widths, keeping aspect)
+// down until the whole layout fits. Shapes/images behind text are
+// intentional and untouched in x/width (images scale about centre).
+export function deoverlapTexts(items, canvasHeight) {
+  if (!textOverlaps(items)) return items;
+  let next = items.map(it => ({ ...it }));
+  for (let pass = 0; pass < 3; pass++) {
+    const placed = [];
+    const order = next.filter(it => it.type === 'text' && !it.hidden)
+      .sort((a, b) => a.y - b.y);
+    for (const t of order) {
+      for (const p of placed) {
+        const xOverlap = Math.min(t.x + t.width, p.x + p.width) - Math.max(t.x, p.x);
+        if (xOverlap > 2 && t.y < p.y + itemBoxHeight(p) + 4
+            && t.y + itemBoxHeight(t) > p.y) t.y = p.y + itemBoxHeight(p) + 4;
+      }
+      placed.push(t);
+    }
+    const bottom = Math.max(...next.map(it => (Number(it.y) || 0) + itemBoxHeight(it)), 0);
+    if (bottom <= canvasHeight) break;
+    const s = canvasHeight * 0.98 / bottom;
+    next = next.map(it => scaleItem(it, s, 0));
+  }
+  return next;
+}
+function scaleItem(it, s, yOffset, yBase = 0) {
+  const next = { ...it, y: yOffset + ((Number(it.y) || 0) - yBase) * s };
+  if (it.type === 'text') next.fontSize = Math.max(8, (Number(it.fontSize) || 24) * s);
+  if (it.type === 'image') {
+    const w = (Number(it.width) || 0) * s;
+    next.x = (Number(it.x) || 0) + ((Number(it.width) || 0) - w) / 2;
+    next.width = w; next.height = (Number(it.height) || 0) * s;
+  }
+  if (it.type === 'shape') {
+    next.height = Math.max(1, (Number(it.height) || 0) * s);
+    if (Number(it.strokeWidth) > 0) next.strokeWidth = Math.max(1, it.strokeWidth * s);
+    if (Number(it.radius) > 0) next.radius = it.radius * s;
+  }
+  return next;
+}
+
 export function setBoardOrientation(print, items, target) {
   if (boardOrientation(print) === target) return null;
   const width = print.height, height = print.width;
   const oldH = canvasHeightFor(print.width, print.height);
   const newH = canvasHeightFor(width, height);
   const ratio = newH / oldH;
-  const scaled = items.map(it => {
-    const h = it.type === 'text'
-      ? String(it.text || '').split(/\r?\n/).length * (Number(it.fontSize) || 24) * (Number(it.lineHeight) || 1.2)
-      : Number(it.height) || 0;
+  // Legacy layout: y spread/compressed, sizes unchanged. Kept exact
+  // when it neither overlaps texts nor runs off the board (the
+  // confirmed sign behaviour).
+  const legacy = items.map(it => {
+    const h = itemBoxHeight(it);
     const y = Math.max(0, Math.min(newH - Math.min(h, newH), (Number(it.y) || 0) * ratio));
     return { ...it, y };
   });
-  return { print: { ...print, width, height }, items: scaled, canvasHeight: newH };
+  const legacyFits = !textOverlaps(legacy)
+    && legacy.every(it => it.y + itemBoxHeight(it) <= newH + 1);
+  if (ratio >= 1 || legacyFits) {
+    return { print: { ...print, width, height },
+      items: deoverlapTexts(legacy, newH), canvasHeight: newH };
+  }
+  // 0.2.95, Hilal: «الاتجاه الافقي اسم الشركه فوق العنوان» — on a
+  // shorter board the legacy y-compression halved the gaps while
+  // fonts stayed full size, so the company name sat on the address
+  // line. Re-layout proportionally instead: scale fonts, heights
+  // and gaps together so the whole design fits the new board
+  // height, centred, x/width (and image aspect) preserved.
+  const top = Math.min(...items.map(it => Number(it.y) || 0), 0);
+  const bottom = Math.max(...items.map(it => (Number(it.y) || 0) + itemBoxHeight(it)), 0);
+  const bboxH = Math.max(1, bottom - top);
+  const s = Math.min(1, newH * 0.96 / bboxH);
+  const yOffset = (newH - bboxH * s) / 2;
+  const fitted = items.map(it => scaleItem(it, s, yOffset, top));
+  return { print: { ...print, width, height },
+    items: deoverlapTexts(fitted, newH), canvasHeight: newH };
 }
 
 // 0.2.48, Hilal: «تعديل العمودي لا يثبت بعد التعديل الافقي
@@ -102,7 +195,9 @@ export function switchBoardOrientation(print, items, target) {
   return {
     print: { ...print, width, height, frameGrow, frameWidth,
       orientationStates: nextStates },
-    items: nextItems,
+    // A snapshot saved before 0.2.95 may restore the overlapped
+    // horizontal layout; de-overlap it, exact otherwise.
+    items: deoverlapTexts(nextItems, Math.round(baseH * frameGrow)),
     canvasHeight: Math.round(baseH * frameGrow),
     canvasWidth: frameGrow > 1 ? frameWidth : 900,
   };

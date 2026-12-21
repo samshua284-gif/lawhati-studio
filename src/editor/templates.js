@@ -6,6 +6,7 @@
 // (business card, invoice, letterhead, product label, food menu).
 import { tr } from '../i18n.js';
 import { companyLine, isolateValue } from './companyLine.js';
+import { estimatedTextLines } from './boardOrientation.js';
 
 export const TEMPLATES=[
  {id:'fashion',name:tr("ملابس وأزياء"),tag:tr("أناقة وبساطة"),bg:'#171b24',gold:'#e7c66d',title:tr("عالم الأناقة"),sub:tr("أحدث صيحات الموضة • جودة تليق بك"),offer:tr("تشكيلات جديدة")},
@@ -84,19 +85,44 @@ export const PAPER_TEMPLATES=[
 // Applying a template builds fresh items every time (deep copy), so
 // edits/resets on one application never mutate the library template.
 export function buildActivityTemplateItems(t) {
-  return [
+  const items = [
     {id:'brand',type:'text',text:t.title,x:110,y:65,width:680,fontSize:92,fontFamily:'Tahoma',align:'center',lineHeight:1.2,letterSpacing:0,fill:t.gold,bold:true},
     {id:'sub',type:'text',text:t.sub,x:100,y:175,width:700,fontSize:32,fontFamily:'Tahoma',align:'center',lineHeight:1.25,letterSpacing:0,fill:'#fff1d1',bold:true},
     {id:'offer',type:'text',text:t.offer,x:270,y:238,width:360,fontSize:23,fontFamily:'Tahoma',align:'center',lineHeight:1.2,letterSpacing:0,fill:t.gold,bold:true},
   ];
+  // Long titles/subs shrink to one line instead of wrapping onto
+  // the line below (0.2.95 overlap audit, both orientations).
+  for (const item of items) {
+    let guard = 0;
+    while (estimatedTextLines(item) > 1 && item.fontSize > 14 && guard++ < 80) item.fontSize -= 1;
+  }
+  return items;
 }
 export function buildPaperTemplateItems(t, company = {}) {
   const next = JSON.parse(JSON.stringify(t.items));
-  const identity = {name:(company.name||'').trim()||tr("اسم الشركة"),address:(company.address||'').trim()||tr("العنوان"),phone:(company.phone||'').trim()||'+968 0000 0000',email:(company.email||'').trim()||tr("البريد الإلكتروني"),website:(company.website||'').trim()||tr("الموقع الإلكتروني")};
+  // 0.2.95: placeholders only when NO company data exists at all
+  // (fresh template preview). Once the user has data, a field they
+  // cleared (address/website/…) is omitted cleanly — no placeholder
+  // and no stray «نص جديد» element appears in the header.
+  const hasCompanyData = ['name','address','phone','email','website']
+    .some(k => String(company[k] || '').trim()) || !!company.logo;
+  const field = (value, placeholder) =>
+    String(value || '').trim() || (hasCompanyData ? '' : placeholder);
+  const identity = {name:field(company.name,tr("اسم الشركة")),address:field(company.address,tr("العنوان")),phone:field(company.phone,'+968 0000 0000'),email:field(company.email,tr("البريد الإلكتروني")),website:field(company.website,tr("الموقع الإلكتروني"))};
   if (company.logo && ['business-card','invoice','letterhead','label'].includes(t.id)) {
     const box = t.id==='business-card'?{x:735,y:65,width:100,height:100}:t.id==='invoice'?{x:720,y:55,width:110,height:110}:t.id==='letterhead'?{x:720,y:65,width:105,height:105}:{x:385,y:65,width:130,height:100};
     next.push({id:'company-logo',type:'image',src:company.logo,...box,sourceWidth:company.logoWidth||1,sourceHeight:company.logoHeight||1});
   }
+  // 0.2.95: with a logo at the top corner the brand/contact text
+  // boxes stop before it, and long company values shrink to fit
+  // their line(s) instead of wrapping onto the next line below.
+  if (company.logo) next.forEach(item=>{
+    if(['pc-brand','pc-role','lh-brand','lh-sub','inv-title','inv-company'].includes(item.id)) item.width=620;
+  });
+  const fitFont=(item,maxLines)=>{
+    let guard=0;
+    while(estimatedTextLines(item)>maxLines && item.fontSize>14 && guard++<40) item.fontSize-=1;
+  };
   next.forEach(item=>{
     if(item.type!=='text')return;
     if(item.id==='pc-brand'||item.id==='lh-brand'||item.id==='lb-brand')item.text=identity.name;
@@ -106,9 +132,11 @@ export function buildPaperTemplateItems(t, company = {}) {
     const contact=[{label:tr("العنوان:"),value:identity.address},{label:tr("الهاتف:"),value:identity.phone},{label:tr("البريد:"),value:identity.email},{label:tr("الموقع:"),value:identity.website}];
     if(item.id==='pc-contact')item.text=companyLine([contact[1]]);
     if(item.id==='pc-web')item.text=companyLine([contact[2],contact[3]]);
-    if(item.id==='inv-company')item.text=isolateValue(identity.name)+' · '+companyLine(contact);
+    if(item.id==='inv-company')item.text=[identity.name?isolateValue(identity.name):'',companyLine(contact)].filter(Boolean).join(' · ');
     if(item.id==='lh-sub')item.text=companyLine(contact);
     if((item.id==='lb-footer'||item.id==='mn-footer')&&(company.address||company.phone||company.email||company.website))item.text=companyLine(contact.filter(f=>String(f.value).trim()&&![tr("العنوان"),tr("البريد الإلكتروني"),tr("الموقع الإلكتروني"),'+968 0000 0000'].includes(String(f.value).trim())));
+    if(['pc-brand','lh-brand','lb-brand'].includes(item.id))fitFont(item,1);
+    if(['lh-sub','inv-company','pc-contact','pc-web','lb-footer','mn-footer'].includes(item.id))fitFont(item,2);
   });
   return next;
 }

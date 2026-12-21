@@ -1,0 +1,91 @@
+// 0.2.95, Hilal: «ابني خاصية رسم التوقيع بالإصبع» — draw with a
+// finger, add as a transparent image over the name, move/resize/
+// rotate/freeze like any image, persists in project, exports.
+import assert from 'node:assert';
+import { readFileSync } from 'node:fs';
+import { strokeBounds, renderSignaturePng, buildSignatureItem, signaturePlacement }
+  from '../src/editor/signature.js';
+import { buildPaperTemplateItems, PAPER_TEMPLATES } from '../src/editor/templates.js';
+import { isFrozenImage, frozenActive, exportableItems, toggleFrozen }
+  from '../src/editor/imageFreeze.js';
+import { buildProjectPayload } from '../src/editor/projectName.js';
+
+const strokes = [
+  { color: '#1a2a6b', width: 5, points: [{ x: 200, y: 200 }, { x: 350, y: 120 }, { x: 500, y: 210 }] },
+  { color: '#7a1f1f', width: 4, points: [{ x: 250, y: 260 }, { x: 600, y: 250 }] },
+];
+const bounds = strokeBounds(strokes);
+assert.ok(bounds.x < 200 && bounds.width > 400 && bounds.height > 100, 'bounds trim to ink');
+assert.equal(strokeBounds([]), null, 'empty signature has no bounds');
+assert.equal(renderSignaturePng([], () => { throw new Error('no canvas'); }), null,
+  'empty signature renders nothing');
+
+// Fake canvas records drawing: transparent (clearRect, never a
+// background fillRect), pen colours used, PNG data URL out.
+const calls = [];
+const fakeCanvas = () => ({
+  width: 0, height: 0,
+  getContext: () => ({
+    clearRect: (...a) => calls.push(['clearRect', ...a]),
+    fillRect: (...a) => calls.push(['fillRect', ...a]),
+    beginPath: () => calls.push(['beginPath']),
+    moveTo: (...a) => calls.push(['moveTo', ...a]),
+    lineTo: (...a) => calls.push(['lineTo', ...a]),
+    stroke: function () { calls.push(['stroke', this.strokeStyle, this.lineWidth]); },
+  }),
+  toDataURL: (type) => `data:${type};base64,FAKEPNG`,
+});
+const rendered = renderSignaturePng(strokes, fakeCanvas);
+assert.ok(rendered.src.startsWith('data:image/png'), 'transparent PNG data URL');
+assert.ok(calls.some(c => c[0] === 'clearRect'), 'canvas cleared (transparent)');
+assert.ok(!calls.some(c => c[0] === 'fillRect'), 'no background fill — transparent');
+assert.deepEqual(calls.filter(c => c[0] === 'stroke').map(c => c[1]),
+  ['#1a2a6b', '#7a1f1f'], 'pen colours per stroke');
+assert.ok(rendered.sourceWidth > bounds.width, 'rendered scaled up for print');
+
+// Placed over the name/signature line of the letterhead.
+const lh = PAPER_TEMPLATES.find(t => t.id === 'letterhead');
+const items = buildPaperTemplateItems(lh, {});
+const sign = items.find(i => i.id === 'lh-sign');
+const item = buildSignatureItem(strokes, rendered, items, 900, 1273, 'signature1');
+assert.equal(item.type, 'image', 'signature is an image element (handles/freeze/export)');
+assert.equal(item.signature, true);
+assert.ok(item.y < sign.y && item.y + item.height > sign.y - 20,
+  `signature over the name line (y=${Math.round(item.y)} h=${Math.round(item.height)} name y=${sign.y})`);
+assert.ok(item.x >= 0 && item.x + item.width <= 900
+  && item.y >= 0 && item.y + item.height <= 1273, 'inside frame');
+// No name line: centred lower half, inside frame.
+const place = signaturePlacement([], 900, 636, 0.35);
+assert.ok(place.x > 0 && place.y > 300 && place.y + place.height <= 636, 'fallback placement');
+
+// Persistence: strokes + PNG survive project JSON round-trip.
+const payload = buildProjectPayload({ name: 'x', orientation: 'vertical',
+  items: [...items, item], print: { width: 21, height: 29.7 },
+  background: '#ffffff', primaryColor: '#244b42' });
+const reopened = JSON.parse(JSON.stringify(payload));
+const sig2 = reopened.items.find(i => i.id === 'signature1');
+assert.deepEqual(sig2.strokes, strokes, 'strokes persist in project');
+assert.equal(sig2.src, item.src, 'transparent PNG persists');
+
+// Freeze works; export includes it.
+const frozen = { ...item, ...toggleFrozen(item) };
+assert.ok(isFrozenImage(frozen) && frozenActive(frozen, new Set()), 'signature freezes');
+assert.ok(exportableItems([frozen]).some(i => i.id === 'signature1'),
+  'frozen signature still exports/prints');
+
+// Wiring: pad with pointer drawing, undo/clear/colour, App tool,
+// image export paths carry data-URL images (PNG/PDF stage, SVG href).
+const pad = readFileSync(new URL('../src/editor/SignaturePad.jsx', import.meta.url), 'utf8');
+for (const needle of ['onPointerDown', 'onPointerMove', 'touchAction',
+  'تراجع عن خط', 'مسح التوقيع', 'لون القلم', 'إضافة التوقيع إلى التصميم',
+  'data-lawhati-signature-pad'])
+  assert.ok(pad.includes(needle), `pad wiring: ${needle}`);
+const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+assert.ok(app.includes("['signature',PenLine"), 'signature tool in rail');
+assert.ok(app.includes('buildSignatureItem(strokes,rendered,items,canvasWidth,canvasHeight,id)'),
+  'add signature wired');
+assert.ok(app.includes("x.signature?tr(\"التوقيع\")"), 'layers label');
+const i18n = readFileSync(new URL('../src/i18n.js', import.meta.url), 'utf8');
+assert.ok(i18n.includes('"رسم التوقيع بالإصبع": "Draw Signature with Finger"'), 'English label');
+
+console.log('PASS signature: finger strokes -> transparent PNG element over name, colours, undo/clear pad, persists in project, freeze + export include it');
