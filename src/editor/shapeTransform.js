@@ -7,7 +7,7 @@
 // shape body and dragged that. Shape handles now match the text
 // handles that work on his phone: a constant 14px light square
 // with a 30px invisible hit band, at every board scale.
-export const SHAPE_ANCHOR_SIZE = 14;
+export const SHAPE_ANCHOR_SIZE = 11; // 0.5.2 Hilal: «تصغير المقابض قليلا» (hit band stays 30)
 export const SHAPE_ANCHOR_HIT = 30;
 // Anchor centres stay at least this far (logical units) inside the
 // board, so a handle on an edge-filling frame is still reachable
@@ -46,4 +46,30 @@ export function commitShapeTransform(item, node) {
     height: Math.max(8, node.height() * node.scaleY()),
     rotation: node.rotation(),
   };
+}
+
+// 0.5.2, Hilal video: «في الافقي تكبير الشكل يعود صغيرا» — the
+// star/triangle were drawn from min(width,height), so enlarging a
+// shape on the short landscape board committed a wide box but the
+// drawing snapped back to the small side. Points now span the full
+// width AND height (elliptical star), centred on item x/y like the
+// ellipse, so the enlarged size is what stays on screen, in save/
+// reopen and in export.
+export function starPoints(width, height) {
+  const rx = Math.max(4, Number(width) || 8) / 2, ry = Math.max(4, Number(height) || 8) / 2;
+  const pts = [];
+  for (let k = 0; k < 10; k++) {
+    const a = -Math.PI / 2 + k * Math.PI / 5, f = k % 2 ? 0.45 : 1;
+    pts.push(Math.cos(a) * rx * f, Math.sin(a) * ry * f);
+  }
+  return pts;
+}
+export function trianglePoints(width, height) {
+  const w = Math.max(8, Number(width) || 8), h = Math.max(8, Number(height) || 8);
+  return [0, -h / 2, w / 2, h / 2, -w / 2, h / 2];
+}
+export function shapePoints(item) {
+  if (item?.shapeKind === 'star') return starPoints(item.width, item.height);
+  if (item?.shapeKind === 'triangle') return trianglePoints(item.width, item.height);
+  return null;
 }

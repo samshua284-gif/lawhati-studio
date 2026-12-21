@@ -514,8 +514,8 @@ assert.match(canvas, /boundTransformBox\(oldBox,newBox,scale,effH,selectedAspect
   // top handle flips the photo), default
   // anchor size/shape, no enabledAnchors restriction, and none of
   // the 0.2.23-0.2.25 custom-handle machinery remains.
-  assert.match(canvas, /<Transformer ref=\{trRef\} rotateEnabled rotateAnchorOffset=\{rotateOffset\} keepRatio=\{false\} flipEnabled=\{selectedItem\?\.type!=='text'\} anchorSize=\{selectedItem\?\.type==='text'\?TEXT_ANCHOR_SIZE:selectedItem\?\.type==='shape'\?SHAPE_ANCHOR_SIZE:8\} anchorCornerRadius=\{selectedItem\?\.type==='image'\?0:2\} anchorStrokeWidth=\{selectedItem\?\.type==='image'\?1:1\.5\} anchorStyleFunc=\{node=>node\.hitStrokeWidth\(selectedItem\?\.type==='text'\?TEXT_ANCHOR_HIT:selectedItem\?\.type==='shape'\?SHAPE_ANCHOR_HIT:'auto'\)\} borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill=\{selectedItem\?\.type==='image'\?'#171411':'#fff8e6'\}/,
-    'previous Transformer handles restored for images (anchorSize 8, dark fill), constant 14px light gold text anchors with hit band (0.2.85), rotate (long top) handle enabled');
+  assert.match(canvas, /<Transformer ref=\{trRef\} rotateEnabled rotateAnchorOffset=\{rotateOffset\} keepRatio=\{false\} flipEnabled=\{selectedItem\?\.type!=='text'\} anchorSize=\{selectedItem\?\.type==='text'\?TEXT_ANCHOR_SIZE:SHAPE_ANCHOR_SIZE\} anchorCornerRadius=\{selectedItem\?\.type==='image'\?0:2\} anchorStrokeWidth=\{selectedItem\?\.type==='image'\?1:1\.5\} anchorStyleFunc=\{node=>node\.hitStrokeWidth\(selectedItem\?\.type==='text'\?TEXT_ANCHOR_HIT:SHAPE_ANCHOR_HIT\)\} borderStroke="#e9b94f" anchorStroke="#e9b94f" anchorFill=\{selectedItem\?\.type==='image'\?'#171411':'#fff8e6'\}/,
+    'previous Transformer handles restored for images (anchorSize 8, dark fill), constant 11px light gold text anchors with hit band (0.2.85), rotate (long top) handle enabled');
   assert.doesNotMatch(canvas, /enabledAnchors|startHandleDrag|handleDefs|hitSize|anchorVisual|liveGeom/,
     'no custom handles / enlarged hit areas / live-geom frame (0.2.23-0.2.25 removed)');
   assert.doesNotMatch(canvas, /الصورة في أكبر مقاس داخل الإطار/,

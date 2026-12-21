@@ -1,7 +1,7 @@
 // 0.2.99, Hilal: «بعد تكبير الاطار الشفاف لايمكن تكبيره او تصغير
 // والتسميات خلفه تتحرك». Drags the REAL Konva Transformer anchors
 // of an edge-filling frame shape (business-card geometry), wired as
-// DesignCanvas wires shapes now: 14px anchors, 30px hit band,
+// DesignCanvas wires shapes now: 11px anchors, 30px hit band,
 // boundShapeBox inside the board, unclipped transformer layer.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -96,7 +96,7 @@ function drag(sc, anchorName, dx, dy, steps = 20) {
     assert.ok(p.y >= SHAPE_FRAME_INSET * SCALE - 1 && p.y <= (EFF_H - SHAPE_FRAME_INSET) * SCALE + 1,
       `${name} centre y ${p.y} inside board`);
   }
-  console.log('PASS shape anchors 14px + 30px hit band, centres inside board');
+  console.log('PASS shape anchors 11px + 30px hit band, centres inside board');
 }
 
 // Shrink the enlarged frame by its corner: shape only, label untouched.

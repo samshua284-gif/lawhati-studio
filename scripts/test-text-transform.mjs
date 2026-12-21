@@ -263,10 +263,10 @@ for (const [name, dx, dy] of [['bottom-right', 4, 0.59], ['top-left', -4, -0.59]
     console.log(`  scale ${sc}: anchor ${before(sc)}px (0.2.84) -> ${a.width()}px visual, hit band ${a.hitStrokeWidth()}px`);
     s2.stage.destroy();
   }
-  assert.ok(TEXT_ANCHOR_SIZE >= 14 && TEXT_ANCHOR_SIZE <= 18, 'anchor size range');
+  assert.ok(TEXT_ANCHOR_SIZE >= 10 && TEXT_ANCHOR_SIZE <= 12, 'anchor size range');
   // Hit area generous: Konva draws the anchor's hit stroke at
   // hitStrokeWidth on the hit canvas (Shape.hasHitStroke /
-  // drawHit), so a 30px band around the 14px visual square is
+  // drawHit), so a 30px band around the 11px visual square is
   // tappable. The mock canvas cannot rasterise hit pixels, so
   // assert the mechanism values on the real anchor node.
   const sc = scene();
@@ -281,7 +281,7 @@ const canvas = readFileSync(new URL('../src/editor/DesignCanvas.jsx', import.met
 assert.ok(canvas.includes('boundTextBox(oldBox,newBox'), 'text bound box not wired');
 assert.ok(canvas.includes('commitTextTransform(st,anchor'), 'commit-on-release not wired');
 assert.ok(!canvas.includes('stepTextTransform'), 'live step mutation remains');
-assert.ok(canvas.includes("anchorSize={selectedItem?.type==='text'?TEXT_ANCHOR_SIZE:selectedItem?.type==='shape'?SHAPE_ANCHOR_SIZE:8}"), 'constant text anchor size not wired');
+assert.ok(canvas.includes("anchorSize={selectedItem?.type==='text'?TEXT_ANCHOR_SIZE:SHAPE_ANCHOR_SIZE}"), 'constant text anchor size not wired');
 assert.ok(!canvas.includes('7/scale'), 'scale-divided anchor size remains');
 assert.ok(canvas.includes('TEXT_ANCHOR_HIT'), 'anchor hit band not wired');
 assert.ok(canvas.includes('keepRatio={false}'), 'keepRatio diagonal constraint remains');

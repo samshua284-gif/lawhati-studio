@@ -45,7 +45,7 @@ import { TEXT_SIZE_MIN, TEXT_SIZE_MAX } from './textSize.js';
 // small light gold-outlined squares, with a generous invisible
 // hit band (hitStrokeWidth) so the finger target stays large
 // without giant visuals.
-export const TEXT_ANCHOR_SIZE = 14;
+export const TEXT_ANCHOR_SIZE = 11; // 0.5.2: smaller handles, hit band stays 30
 export const TEXT_ANCHOR_HIT = 30;
 
 export const TEXT_MIN_WIDTH = 50;
