@@ -14,6 +14,17 @@ import {pickShapeDragTarget,dragShapePosition} from './shapeDrag.js';
 import {TEXT_BODY_DRAGGABLE,canMoveTextByBody,pickTextAtPoint,dragTextPosition} from './textFixed.js';
 import {resolveStagePress} from './selectionTransfer.js';
 import {handlesBoxForBody,bodyForProxyCentre} from './imageDragSync.js';
+import {createPressGate,scrollMomentumTravel} from './scrollGesture.js';
+
+// 0.6.0: after a page-scroll swipe over the board, a flick keeps
+// travelling briefly like native scrolling; a slow release stops.
+function applyScrollMomentum(velocityY){
+ const travel=scrollMomentumTravel(velocityY);
+ if(!travel||typeof window==='undefined'||!window.scrollTo)return;
+ const from=window.scrollY||0,to=Math.max(0,from+travel),t0=performance.now();
+ const step=now=>{const k=Math.min(1,(now-t0)/260);const e=1-Math.pow(1-k,3);window.scrollTo(0,from+(to-from)*e);if(k<1)requestAnimationFrame(step);};
+ requestAnimationFrame(step);
+}
 
 // Near-white margin bands baked into the photo's own edges (a photo
 // of a printed photo on white paper) are not part of the photo
@@ -63,7 +74,7 @@ function useImage(src) {
 }
 function VectorShape({item,onPick,onPatch,canDrag,canvasHeight=300,canvasWidth=900,frozen=false}) {const common={id:item.id,x:item.x,y:item.y,width:item.width,height:item.height,fill:item.fill||'#e9b94f',...konvaGradientProps(item),stroke:item.stroke||undefined,strokeWidth:(item.shapeKind==='line'&&item.gradientStops&&!(item.strokeWidth>0))?4:(item.strokeWidth||0),...konvaShadowProps(item),opacity:item.opacity??1,rotation:item.rotation||0,locked:!!item.locked,frozen:!!item.frozen,listening:!frozen,draggable:false,onClick:onPick,onTap:onPick,onTransformEnd:e=>{const n=e.target;onPatch({x:n.x(),y:n.y(),width:Math.max(8,n.width()*n.scaleX()),height:Math.max(8,n.height()*n.scaleY()),rotation:n.rotation()});n.scaleX(1);n.scaleY(1);}};if(item.shapeKind==='ellipse')return <Ellipse {...common} radiusX={item.width/2} radiusY={item.height/2}/>;if(item.shapeKind==='triangle')return <Line {...common} points={shapePoints(item)} closed/>;if(item.shapeKind==='star')return <Line {...common} points={shapePoints(item)} closed/>;if(item.shapeKind==='line')return <Line {...common} points={[0,0,item.width,item.height]} fill="none"/>;if(item.shapeKind==='arrow')return <Arrow {...common} points={[0,0,item.width,item.height]} pointerLength={14} pointerWidth={14}/>;return <Rect {...common} cornerRadius={item.radius||0}/>;}
 function Picture({item,selected,onPick,onPatch,canvasHeight=300,baseCanvasHeight,canvasWidth=900,scale=1,canDrag,frozen=false,onBodyDragStart,onBodyDrag,onBodyDragMove}) {
-  const image=useImage(item.src);
+  const image=useImage(item.src);const suppressPickRef=useRef(0);
   // Display position is clamped into the board frame, so even a design
   // saved by an older version with the image outside the frame shows it
   // back inside immediately (Hilal 0.2.12: «الصوره تخرج من حواف الإطار
@@ -122,7 +133,6 @@ function Picture({item,selected,onPick,onPatch,canvasHeight=300,baseCanvasHeight
     // the Transformer and lock the node's angle for the whole drag;
     // only the long top handle rotates, by how much it is dragged.
     e.cancelBubble=true;
-    onPick();
     const node=e.target,stage=node.getStage();
     const t0=e.evt?.touches?.[0];
     const start={x:t0?t0.clientX:e.evt.clientX,y:t0?t0.clientY:e.evt.clientY};
@@ -131,8 +141,16 @@ function Picture({item,selected,onPick,onPatch,canvasHeight=300,baseCanvasHeight
     const displayScale=rect&&rect.width>0?rect.width/canvasWidth:scale;
     let moved=false,last={body:orig,cropOffset:origCrop};
     const point=ev=>{const t=ev.touches?.[0]||ev.changedTouches?.[0];return t?{x:t.clientX,y:t.clientY}:{x:ev.clientX,y:ev.clientY};};
-    if(onBodyDragStart)onBodyDragStart();
+    // 0.6.0: vertical swipe on an unselected photo/signature
+    // scrolls the page; tap selects; selected drags any direction.
+    const gate=createPressGate({wasSelected:selected,isTouch:!!t0,start,startScrollY:window.scrollY||0});
+    let dragBegan=gate.kind==='drag';
+    if(dragBegan){onPick();if(onBodyDragStart)onBodyDragStart();}
     const move=ev=>{
+      const kind=gate.move(point(ev),performance.now());
+      if(kind==='pending')return;
+      if(kind==='scroll'){suppressPickRef.current=performance.now()+500;if(ev.cancelable)ev.preventDefault();window.scrollTo(0,gate.scrollTop(point(ev)));return;}
+      if(!dragBegan){dragBegan=true;onPick();if(onBodyDragStart)onBodyDragStart();}
       if(ev.cancelable)ev.preventDefault();
       // 0.2.48, Hilal corrected: «إطار المحرر لا يبقى في
       // المنتصف عليه ان يتحرك يمينًا ويسارًا مع تحريك الصورة»
@@ -164,7 +182,10 @@ function Picture({item,selected,onPick,onPatch,canvasHeight=300,baseCanvasHeight
       window.removeEventListener('touchmove',move);window.removeEventListener('touchend',end);
       window.removeEventListener('touchcancel',end);window.removeEventListener('mousemove',move);
       window.removeEventListener('mouseup',end);
-      if(moved)onPatch({x:last.body.x,y:last.body.y,cropOffset:last.cropOffset,cropAspect:origAspect});
+      const done=gate.end(performance.now());
+      if(done.kind==='pending')onPick();
+      else if(done.kind==='scroll')applyScrollMomentum(done.velocityY);
+      else if(moved)onPatch({x:last.body.x,y:last.body.y,cropOffset:last.cropOffset,cropAspect:origAspect});
     };
     window.addEventListener('touchmove',move,{passive:false});
     window.addEventListener('touchend',end);window.addEventListener('touchcancel',end);
@@ -179,7 +200,8 @@ function Picture({item,selected,onPick,onPatch,canvasHeight=300,baseCanvasHeight
   // the same centre the Transformer rotates its handles box
   // about. Corner origin left the flipped photo a full height
   // away from its handles (Hilal's screenshot).
-  const handlers={onClick:onPick,onTap:onPick,onTouchStart:startTouchDrag,onMouseDown:startTouchDrag};
+  const pickUnlessScrolled=()=>{if(performance.now()<suppressPickRef.current)return;onPick();};
+  const handlers={onClick:pickUnlessScrolled,onTap:pickUnlessScrolled,onTouchStart:startTouchDrag,onMouseDown:startTouchDrag};
   if(!image)return null;
   // 0.3.6, Hilal: «التوقيع يظهر في صوره شفافه» — the signature
   // is a transparent PNG, so the logo checkerboard aid drew a
@@ -194,7 +216,7 @@ function Picture({item,selected,onPick,onPatch,canvasHeight=300,baseCanvasHeight
   return <>{item.signature&&<Rect id={item.id+'-hit'} x={pos.x+pos.width/2} y={pos.y+pos.height/2} offsetX={pos.width/2} offsetY={pos.height/2} width={pos.width} height={pos.height} rotation={item.rotation||0} fill="rgba(0,0,0,0)" listening={!frozen} {...handlers}/>}{checkerPatternImage&&<Rect id={item.id+'-checker'} name="lawhati-transparency-checker" x={pos.x+pos.width/2} y={pos.y+pos.height/2} offsetX={pos.width/2} offsetY={pos.height/2} width={pos.width} height={pos.height} rotation={item.rotation||0} fillPatternImage={checkerPatternImage} listening={false}/>}<KImage id={item.id} image={image} x={pos.x+pos.width/2} y={pos.y+pos.height/2} offsetX={pos.width/2} offsetY={pos.height/2} width={pos.width} height={pos.height} cropX={crop?crop.cropX:undefined} cropY={crop?crop.cropY:undefined} cropWidth={crop?crop.cropWidth:undefined} cropHeight={crop?crop.cropHeight:undefined} opacity={item.opacity??1} stroke={item.stroke||undefined} strokeWidth={item.strokeWidth||0} {...konvaShadowProps(item)} rotation={item.rotation||0} locked={!!item.locked} frozen={!!item.frozen} listening={!frozen} draggable={false} {...handlers}/></>;
 }
 export default function DesignCanvas({items,onCommit,selected,setSelected,background='#171411',canvasHeight=300,baseCanvasHeight,canvasWidth,frameGrow,onFrameGrow}) {
- const stageRef=useRef(null),trRef=useRef(null),textTransformRef=useRef(null),wrapRef=useRef(null),panRef=useRef(null),expandRef=useRef(null),[frame,setFrame]=useState({w:900,h:520}),[localGrow,setLocalGrow]=useState(1),[localGrowW,setLocalGrowW]=useState(900),[mode,setMode]=useState('move'),[thawed,setThawed]=useState(()=>new Set());const lastSelectedRef=useRef(null);
+ const stageRef=useRef(null),trRef=useRef(null),textTransformRef=useRef(null),wrapRef=useRef(null),panRef=useRef(null),expandRef=useRef(null),suppressPickRef=useRef(0),[frame,setFrame]=useState({w:900,h:520}),[localGrow,setLocalGrow]=useState(1),[localGrowW,setLocalGrowW]=useState(900),[mode,setMode]=useState('move'),[thawed,setThawed]=useState(()=>new Set());const lastSelectedRef=useRef(null);
  useEffect(()=>{window.__lawhatiStage=stageRef.current;return()=>{if(window.__lawhatiStage===stageRef.current)delete window.__lawhatiStage};},[]);
  // Measure the wrap's real width (0.2.22): guessing innerWidth-78
  // made the horizontal stage wider than its container, so in RTL
@@ -301,7 +323,8 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
  // vertical scroll range, so the vertical half scrolls the
  // page itself: drag up, the frame moves up and its empty
  // bottom comes into view.
- const startPan=e=>{const onStage=e.target===e.target.getStage();if(!panMode&&!(zoom>1&&onStage)){if(onStage)setSelected(null);return;}const p=evtPoint(e),w=wrapRef.current;panRef.current={startX:p.x,startY:p.y,left:w?w.scrollLeft:0,top:w?w.scrollTop:0,pageTop:window.scrollY||0,moved:false,onStage};};
+ const startPan=e=>{const onStage=e.target===e.target.getStage();if(!panMode&&!onStage)return; // 0.6.0: empty-board swipe scrolls/pans in move mode too; tap still deselects (endPan)
+ const p=evtPoint(e),w=wrapRef.current;panRef.current={startX:p.x,startY:p.y,left:w?w.scrollLeft:0,top:w?w.scrollTop:0,pageTop:window.scrollY||0,moved:false,onStage};};
  // A press in the enlarged frame area around the board also
  // starts the view-pan; a press on the stage refines onStage.
  // 0.4.6, Hilal: «عند وضع مستطيل تتحرك الكتابه خلفه ولايمكن تحريكه
@@ -324,7 +347,6 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
   const shape=pickShapeDragTarget(items,point,{selectedId:selected,targetId:target.id(),canvasWidth:effW,canvasHeight:effH,isFrozen:it=>frozenActive(it,thawed)});
   if(!shape)return false;
   e.cancelBubble=true;if(e.evt?.cancelable)e.evt.preventDefault();
-  setSelected(shape.id);
   const node=stage.findOne('#'+shape.id);if(!node)return true;
   // The writing above may already hold a pending Konva drag from this
   // same press; disabling it drops that pending drag so only the
@@ -333,7 +355,13 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
   if(victim)victim.draggable(false);
   const orig={x:node.x(),y:node.y()};let moved=false,last=orig;
   const pt=ev=>{const t=ev.touches?.[0]||ev.changedTouches?.[0];return t?{x:t.clientX,y:t.clientY}:{x:ev.clientX,y:ev.clientY};};
+  const gate=createPressGate({wasSelected:selected===shape.id,isTouch:!!e.evt?.touches?.[0],start:p0,startScrollY:window.scrollY||0});
+  let dragBegan=gate.kind==='drag';if(dragBegan)setSelected(shape.id);
   const move=ev=>{
+   const kind=gate.move(pt(ev),performance.now());
+   if(kind==='pending')return;
+   if(kind==='scroll'){suppressPickRef.current=performance.now()+500;if(ev.cancelable)ev.preventDefault();window.scrollTo(0,gate.scrollTop(pt(ev)));return;}
+   if(!dragBegan){dragBegan=true;setSelected(shape.id);}
    if(ev.cancelable)ev.preventDefault();
    last=dragShapePosition(p0,pt(ev),orig,shape,effW,effH,displayScale);
    if(Math.abs(last.x-orig.x)+Math.abs(last.y-orig.y)>0.5)moved=true;
@@ -345,7 +373,10 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
    window.removeEventListener('touchcancel',end);window.removeEventListener('mousemove',move);
    window.removeEventListener('mouseup',end);
    if(victim)victim.draggable(true);
-   if(moved)patch(shape.id,{x:last.x,y:last.y});
+   const done=gate.end(performance.now());
+   if(done.kind==='pending')setSelected(shape.id);
+   else if(done.kind==='scroll')applyScrollMomentum(done.velocityY);
+   else if(moved)patch(shape.id,{x:last.x,y:last.y});
   };
   window.addEventListener('touchmove',move,{passive:false});
   window.addEventListener('touchend',end);window.addEventListener('touchcancel',end);
@@ -378,10 +409,17 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
   const height=node.height();
   if(!canMoveTextByBody(item,point,{panMode,pad:4/displayScale,height,isFrozen:it=>frozenActive(it,thawed)}))return false;
   e.cancelBubble=true;if(e.evt?.cancelable)e.evt.preventDefault();
-  setSelected(item.id);
   const orig={x:node.x(),y:node.y()};let moved=false,last=orig;
   const pt=ev=>{const t=ev.touches?.[0]||ev.changedTouches?.[0];return t?{x:t.clientX,y:t.clientY}:{x:ev.clientX,y:ev.clientY};};
+  // 0.6.0: vertical swipe on unselected words scrolls the page
+  // (Hilal's video); tap selects, then drag moves any direction.
+  const gate=createPressGate({wasSelected:selected===item.id,isTouch:!!e.evt?.touches?.[0],start:p0,startScrollY:window.scrollY||0});
+  let dragBegan=gate.kind==='drag';if(dragBegan)setSelected(item.id);
   const move=ev=>{
+   const kind=gate.move(pt(ev),performance.now());
+   if(kind==='pending')return;
+   if(kind==='scroll'){suppressPickRef.current=performance.now()+500;if(ev.cancelable)ev.preventDefault();window.scrollTo(0,gate.scrollTop(pt(ev)));return;}
+   if(!dragBegan){dragBegan=true;setSelected(item.id);}
    if(ev.cancelable)ev.preventDefault();
    last=dragTextPosition(p0,pt(ev),orig,item,effW,effH,displayScale,height);
    if(Math.abs(last.x-orig.x)+Math.abs(last.y-orig.y)>0.5)moved=true;
@@ -392,11 +430,31 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
    window.removeEventListener('touchmove',move);window.removeEventListener('touchend',end);
    window.removeEventListener('touchcancel',end);window.removeEventListener('mousemove',move);
    window.removeEventListener('mouseup',end);
-   if(moved)patch(item.id,{x:last.x,y:last.y});
+   const done=gate.end(performance.now());
+   if(done.kind==='pending')setSelected(item.id);
+   else if(done.kind==='scroll')applyScrollMomentum(done.velocityY);
+   else if(moved)patch(item.id,{x:last.x,y:last.y});
   };
   window.addEventListener('touchmove',move,{passive:false});
   window.addEventListener('touchend',end);window.addEventListener('touchcancel',end);
   window.addEventListener('mousemove',move);window.addEventListener('mouseup',end);
+  return true;
+ };
+ // 0.6.0: a touch press no element drag claims (locked/frozen
+ // element) still scrolls the page vertically; a tap runs the
+ // deferred selection action.
+ const startScrollFallback=(e,onTap)=>{
+  if(!e.evt?.touches?.[0])return false;
+  const p0=evtPoint(e);
+  const gate=createPressGate({wasSelected:false,isTouch:true,start:p0,startScrollY:window.scrollY||0});
+  const pt=ev=>{const t=ev.touches?.[0]||ev.changedTouches?.[0];return t?{x:t.clientX,y:t.clientY}:{x:ev.clientX,y:ev.clientY};};
+  const move=ev=>{const kind=gate.move(pt(ev),performance.now());if(kind==='scroll'){suppressPickRef.current=performance.now()+500;if(ev.cancelable)ev.preventDefault();window.scrollTo(0,gate.scrollTop(pt(ev)));}};
+  const end=()=>{window.removeEventListener('touchmove',move);window.removeEventListener('touchend',end);window.removeEventListener('touchcancel',end);
+   const done=gate.end(performance.now());
+   if(done.kind==='pending'&&onTap)onTap();
+   else if(done.kind==='scroll')applyScrollMomentum(done.velocityY);};
+  window.addEventListener('touchmove',move,{passive:false});
+  window.addEventListener('touchend',end);window.addEventListener('touchcancel',end);
   return true;
  };
  const startStagePress=e=>{
@@ -428,17 +486,21 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
      if(r.action==='transfer'){
       // Shape-over-writing drag (0.4.6) still wins when the press
       // is on writing above a selected/placed shape.
-      if(!(target?.id&&items.find(it=>it.id===target.id())?.type==='text'&&startShapeDrag(e))){
-       e.cancelBubble=true;setSelected(r.selectedId);return;
-      }
-      return;
+      if(target?.id&&items.find(it=>it.id===target.id())?.type==='text'&&startShapeDrag(e))return;
+      // 0.6.0: a touch press on the element itself defers the
+      // transfer to the gesture gate/tap, so a vertical scroll
+      // swipe keeps the old selection; the back-rect cover case
+      // (0.5.7) still transfers at once, as does the mouse.
+      if(e.evt?.touches?.[0]&&tname!=='back'){if(startShapeDrag(e))return;const ti=items.find(it=>it.id===r.selectedId);if(ti&&(ti.locked||frozenActive(ti,thawed)))startScrollFallback(e,()=>setSelected(r.selectedId));return;}
+      e.cancelBubble=true;setSelected(r.selectedId);return;
      }
      if(r.action==='deselect'&&onStage){startPan(e);return;}
     }
    }
   }
-  if(startTextDrag(e))return;if(startShapeDrag(e))return;startPan(e);};
- const startWrapPan=e=>{if(!panMode)return;const w=wrapRef.current;panRef.current={startX:e.clientX,startY:e.clientY,left:w?w.scrollLeft:0,top:w?w.scrollTop:0,pageTop:window.scrollY||0,moved:false,onStage:false};};
+  if(startTextDrag(e))return;if(startShapeDrag(e))return;const ti2=items.find(it=>it.id===e.target?.id?.());if(!panMode&&ti2&&(ti2.locked||frozenActive(ti2,thawed))&&startScrollFallback(e,null))return;startPan(e);};
+ const startWrapPan=e=>{if(!panMode&&e.target!==wrapRef.current)return; // 0.6.0: wrap-margin swipe scrolls the page in move mode too; canvas presses belong to elements
+ const w=wrapRef.current;panRef.current={startX:e.clientX,startY:e.clientY,left:w?w.scrollLeft:0,top:w?w.scrollTop:0,pageTop:window.scrollY||0,moved:false,onStage:false};};
  const movePan=e=>{const pan=panRef.current,w=wrapRef.current;if(!pan||!w)return;const dx=e.clientX-pan.startX,dy=e.clientY-pan.startY;if(Math.abs(dx)+Math.abs(dy)>4)pan.moved=true;const maxTop=w.scrollHeight-w.clientHeight;const next=dragCanvasScroll(pan,dx,dy,{maxLeft:w.scrollWidth-w.clientWidth,maxTop,rtl:getComputedStyle(w).direction==='rtl'});w.scrollLeft=next.left;w.scrollTop=next.top;if(maxTop<=0&&window.scrollTo)window.scrollTo(0,Math.max(0,(pan.pageTop||0)-dy));};
  const endPan=()=>{const pan=panRef.current;panRef.current=null;if(pan&&!pan.moved&&pan.onStage)setSelected(null);}; // 0.5.7: empty tap deselects in every mode (a moved drag still pans and keeps selection)
  const selectedItem=items.find(it=>it.id===selected);
@@ -570,7 +632,7 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
      (Hilal: «الصوره تتحرك والاطار يختفي»). */}
  <Layer><Rect width={effW} height={effH} fill={background} listening={false}/></Layer>
  <Layer clipX={FRAME_INSET} clipY={FRAME_INSET} clipWidth={effW-2*FRAME_INSET} clipHeight={effH-2*FRAME_INSET}>
- {orderFrameFillBehind(items,effH).filter(it=>!it.hidden).map(it=>it.type==='image'?<Picture key={it.id+'|'+shadowSignature(it)} item={it} selected={selected===it.id} canvasHeight={effH} baseCanvasHeight={baseH} canvasWidth={effW} scale={scale} canDrag={!panMode} frozen={frozenActive(it,thawed)} onBodyDragStart={frameDragStart} onBodyDrag={frameDragMove} onBodyDragMove={(body,rotation)=>syncImageHandles(it.id,body,rotation)} onPick={()=>setSelected(it.id)} onPatch={(p,opts)=>patch(it.id,p,opts)}/>:it.type==='shape'?<VectorShape key={it.id+'|'+gradientSignature(it)+'|'+shadowSignature(it)} item={it} canvasHeight={effH} canvasWidth={effW} canDrag={!panMode} frozen={frozenActive(it,thawed)} onPick={()=>setSelected(it.id)} onPatch={p=>patch(it.id,p)}/>:<Text key={it.id+'|'+shadowSignature(it)} id={it.id} x={it.x} y={it.y} width={it.width} scaleX={1} scaleY={1} text={it.text} fontSize={it.fontSize} fontFamily={it.fontFamily||'Tahoma'} fontStyle={it.bold?'bold':'normal'} lineHeight={it.lineHeight||1.2} letterSpacing={effectiveLetterSpacing(it)} fill={it.fill} opacity={it.opacity??1} stroke={it.stroke||undefined} strokeWidth={it.strokeWidth||0} {...konvaShadowProps(it)} rotation={it.rotation||0} locked={!!it.locked} align={it.align||'center'} draggable={TEXT_BODY_DRAGGABLE} onClick={()=>setSelected(it.id)} onTap={()=>setSelected(it.id)} onTransformStart={e=>{const n=e.target;textTransformRef.current=startTextTransform(it,{x:it.x*scale,y:it.y*scale,width:(it.width||340)*scale,height:Math.max(1,n.height())*scale,rotation:(it.rotation||0)*Math.PI/180},scale,{x:n.scaleX(),y:n.scaleY()});}} onTransform={()=>{const st=textTransformRef.current;if(st&&st.id===it.id)st.anchor=st.anchor||trRef.current?.getActiveAnchor?.();}} onTransformEnd={e=>{const n=e.target;const st=textTransformRef.current&&textTransformRef.current.id===it.id?textTransformRef.current:startTextTransform(it,null,scale);const anchor=st.anchor||trRef.current?.getActiveAnchor?.();textTransformRef.current=null;const p=commitTextTransform(st,anchor,n.scaleX(),n.scaleY(),{x:n.x(),y:n.y(),rotation:n.rotation()});n.scaleX(1);n.scaleY(1);patch(it.id,p);}}/>)}
+ {orderFrameFillBehind(items,effH).filter(it=>!it.hidden).map(it=>it.type==='image'?<Picture key={it.id+'|'+shadowSignature(it)} item={it} selected={selected===it.id} canvasHeight={effH} baseCanvasHeight={baseH} canvasWidth={effW} scale={scale} canDrag={!panMode} frozen={frozenActive(it,thawed)} onBodyDragStart={frameDragStart} onBodyDrag={frameDragMove} onBodyDragMove={(body,rotation)=>syncImageHandles(it.id,body,rotation)} onPick={()=>setSelected(it.id)} onPatch={(p,opts)=>patch(it.id,p,opts)}/>:it.type==='shape'?<VectorShape key={it.id+'|'+gradientSignature(it)+'|'+shadowSignature(it)} item={it} canvasHeight={effH} canvasWidth={effW} canDrag={!panMode} frozen={frozenActive(it,thawed)} onPick={()=>{if(performance.now()<suppressPickRef.current)return;setSelected(it.id);}} onPatch={p=>patch(it.id,p)}/>:<Text key={it.id+'|'+shadowSignature(it)} id={it.id} x={it.x} y={it.y} width={it.width} scaleX={1} scaleY={1} text={it.text} fontSize={it.fontSize} fontFamily={it.fontFamily||'Tahoma'} fontStyle={it.bold?'bold':'normal'} lineHeight={it.lineHeight||1.2} letterSpacing={effectiveLetterSpacing(it)} fill={it.fill} opacity={it.opacity??1} stroke={it.stroke||undefined} strokeWidth={it.strokeWidth||0} {...konvaShadowProps(it)} rotation={it.rotation||0} locked={!!it.locked} align={it.align||'center'} draggable={TEXT_BODY_DRAGGABLE} onClick={()=>{if(performance.now()<suppressPickRef.current)return;setSelected(it.id);}} onTap={()=>{if(performance.now()<suppressPickRef.current)return;setSelected(it.id);}} onTransformStart={e=>{const n=e.target;textTransformRef.current=startTextTransform(it,{x:it.x*scale,y:it.y*scale,width:(it.width||340)*scale,height:Math.max(1,n.height())*scale,rotation:(it.rotation||0)*Math.PI/180},scale,{x:n.scaleX(),y:n.scaleY()});}} onTransform={()=>{const st=textTransformRef.current;if(st&&st.id===it.id)st.anchor=st.anchor||trRef.current?.getActiveAnchor?.();}} onTransformEnd={e=>{const n=e.target;const st=textTransformRef.current&&textTransformRef.current.id===it.id?textTransformRef.current:startTextTransform(it,null,scale);const anchor=st.anchor||trRef.current?.getActiveAnchor?.();textTransformRef.current=null;const p=commitTextTransform(st,anchor,n.scaleX(),n.scaleY(),{x:n.x(),y:n.y(),rotation:n.rotation()});n.scaleX(1);n.scaleY(1);patch(it.id,p);}}/>)}
  </Layer>
  <Layer><Rect id="lawhati-editor-frame" x={FRAME_INSET} y={FRAME_INSET} width={effW-2*FRAME_INSET} height={effH-2*FRAME_INSET} stroke="#e9b94f" strokeWidth={5} cornerRadius={15} listening={false}/></Layer>
  <Layer>

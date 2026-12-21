@@ -19,21 +19,55 @@
 export function designContentBounds(items, canvasWidth, canvasHeight) {
   const cw = Number(canvasWidth), ch = Number(canvasHeight);
   if (!(cw > 0) || !(ch > 0)) return null;
+  const visible = (items || []).filter(it => it && !it.hidden);
+  // 0.6.0, Hilal at 250% view: «هل يمكن ضبطها تلقائيا بعد الحفظ»
+  // — the grown frame is mostly empty space and the PDF must
+  // auto-fit the DESIGN, not the frame. Three things inflated
+  // the bounds: a board-cover background shape (frame fill, not
+  // content), centred shapes (ellipse/triangle/star store x/y as
+  // centre, not corner), and wide text boxes (glyphs narrower
+  // than the box). All three are corrected below; placement then
+  // contains these bounds in the trim, uniform scale, centred.
+  const isCover = it => it.type === 'shape'
+    && (Number(it.width) || 0) >= cw * 0.8 && (Number(it.height) || 0) >= ch * 0.8;
+  const hasContent = visible.some(it => !isCover(it));
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const it of items || []) {
-    if (!it || it.hidden) continue;
+  for (const it of visible) {
+    if (hasContent && isCover(it)) continue;
     const w = Math.max(0, Number(it.width) || 0);
     const h = it.type === 'text'
       ? String(it.text || '').split(/\r?\n/).length
         * (Number(it.fontSize) || 24) * (Number(it.lineHeight) || 1.2)
       : Math.max(0, Number(it.height) || 0);
     if (!(w > 0) || !(h > 0)) continue;
-    const cx = (Number(it.x) || 0) + w / 2, cy = (Number(it.y) || 0) + h / 2;
+    // Element box in board coords (x/y = top-left), and the point
+    // rotation turns about (text: its x/y origin; others: centre).
+    let bx = Number(it.x) || 0, by = Number(it.y) || 0, bw = w, bh = h;
+    let ox = bx + bw / 2, oy = by + bh / 2;
+    if (it.type === 'shape' && ['ellipse', 'triangle', 'star'].includes(it.shapeKind)) {
+      bx -= w / 2; by -= h / 2; ox = Number(it.x) || 0; oy = Number(it.y) || 0;
+    }
+    if (it.type === 'text') {
+      ox = bx; oy = by;
+      const measured = Number(it.measuredTextWidth);
+      if (measured > 0 && measured < w) {
+        // Glyphs only, placed by alignment inside the box.
+        if (it.align === 'left') { /* bx unchanged */ }
+        else if (it.align === 'right') bx += w - measured;
+        else bx += (w - measured) / 2;
+        bw = measured;
+      }
+    }
     const rad = (Number(it.rotation) || 0) * Math.PI / 180;
-    const cos = Math.abs(Math.cos(rad)), sin = Math.abs(Math.sin(rad));
-    const bw = w * cos + h * sin, bh = w * sin + h * cos;
-    minX = Math.min(minX, cx - bw / 2); maxX = Math.max(maxX, cx + bw / 2);
-    minY = Math.min(minY, cy - bh / 2); maxY = Math.max(maxY, cy + bh / 2);
+    const cos = Math.cos(rad), sin = Math.sin(rad);
+    // Shadow/stroke spill must not clip at the trim edge.
+    const pad = (Number(it.shadowBlur) || 0) + (Number(it.strokeWidth) || 0);
+    for (const [px, py] of [[bx, by], [bx + bw, by], [bx, by + bh], [bx + bw, by + bh]]) {
+      const dx = px - ox, dy = py - oy;
+      const rx = ox + dx * cos - dy * sin, ry = oy + dx * sin + dy * cos;
+      minX = Math.min(minX, rx - pad); maxX = Math.max(maxX, rx + pad);
+      minY = Math.min(minY, ry - pad); maxY = Math.max(maxY, ry + pad);
+    }
   }
   if (!Number.isFinite(minX)) return null;
   minX = Math.max(0, minX); minY = Math.max(0, minY);

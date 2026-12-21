@@ -128,13 +128,20 @@ export async function pressMatrix(canvasHeight) {
       getLayer: () => ({ batchDraw(){} }) };
     return { target: node, evt: { touches: [{ clientX: 100, clientY: 100 }], cancelable: true, preventDefault(){} } }; };
 
+  // 0.6.0: selection lands on tap release (vertical swipe scrolls
+  // the page instead), so a photo press is touchstart + touchend.
+  const tapPhoto = () => { photo().props.onTouchStart(photoEvent());
+    for (const f of [...(listeners.touchend || [])]) f({ changedTouches: [{ clientX: 100, clientY: 100 }], cancelable: true, preventDefault(){} }); };
   const log = [];
   await render();
   log.push(['initial', selected]);
   // 100%, move mode: press photo, text, background.
-  log.push(['100% photo', await press('photo', () => photo().props.onTouchStart(photoEvent()))]);
+  log.push(['100% photo', await press('photo', tapPhoto)]);
   log.push(['100% text', await press('text', () => text().props.onTap())]);
-  log.push(['100% background', await press('bg', () => stage().props.onTouchStart(stageEvent()))]);
+  log.push(['100% background', await press('bg', () => {
+    stage().props.onTouchStart(stageEvent());
+    wrap().props.onPointerUp({ clientX: 10, clientY: 10 });
+  })]);
   // Zoom in (lands in pan mode): press photo, text, background.
   await press('zoom+', () => button('+').props.onClick());
   await press('zoom+', () => button('+').props.onClick());
@@ -143,7 +150,7 @@ export async function pressMatrix(canvasHeight) {
   log.push(['zoomed pan background', await press('bg', () => stage().props.onTouchStart(stageEvent()))]);
   // Switch to element-move while zoomed: press photo, text, background.
   await press('move mode', () => button('تحريك العنصر').props.onClick());
-  log.push(['zoomed move photo', await press('photo', () => photo().props.onTouchStart(photoEvent()))]);
+  log.push(['zoomed move photo', await press('photo', tapPhoto)]);
   log.push(['zoomed move text', await press('text', () => text().props.onTap())]);
   // 0.5.7 (Hilal: handles box sticks, only view-move releases):
   // empty-frame tap in element-move deselects on release; a moved
@@ -156,7 +163,7 @@ export async function pressMatrix(canvasHeight) {
   await press('pan mode', () => button('تحريك العرض').props.onClick());
   await press('zoom-', () => button('−').props.onClick());
   await press('zoom-', () => button('−').props.onClick());
-  log.push(['back 100% photo', await press('photo', () => photo().props.onTouchStart(photoEvent()))]);
+  log.push(['back 100% photo', await press('photo', tapPhoto)]);
   const transformer = findAll(container, n => n.type === 'konva-Transformer')[0];
   return { log, rotateAnchorOffset: transformer.props.rotateAnchorOffset };
 }

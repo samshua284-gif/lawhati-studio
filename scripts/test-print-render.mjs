@@ -57,7 +57,8 @@ assert.equal((text.match(/\/Subtype \/Image/g) || []).length, strips.length);
 // Wiring: PDF renders from stage, no nested-SVG strip route,
 // outside-frame warning in the success notice, SVG clipped+wrapped.
 const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
-assert.ok(app.includes('bounds:designContentBounds(items,canvasWidth,canvasHeight)'), 'placement planned from content bounds');
+assert.ok(app.includes('bounds:designContentBounds(boundsItems,canvasWidth,canvasHeight)'), 'placement planned from content bounds');
+assert.ok(app.includes('getTextWidth'), 'measured glyph width feeds bounds');
 assert.ok(app.includes('stage.toCanvas({x:(slice.srcX||0)*stageScale,y:slice.srcY*stageScale'), 'strips drawn from editor stage');
 assert.ok(!app.includes('nestedSvg'), 'nested SVG strip route removed');
 assert.ok(app.includes('outsideCount'), 'outside-frame count computed');
@@ -126,4 +127,69 @@ console.log(`print render ok: Hilal 100x33.33+3mm ${plan.pixelWidth}x${plan.pixe
     assert.ok(x2 <= tx0 || x1 >= tx1 || y2 <= ty0 || y1 >= ty1,
       `crop mark ${[x1,y1,x2,y2]} outside trim`);
   console.log(`print content-fit ok: sig pdf x ${Math.round(sigTL.x)}..${Math.round(sigBR.x)} trim ${Math.round(trimL)}..${Math.round(trimR)}, scale ${pl.scale.toFixed(3)}`);
+}
+
+// 0.6.0, Hilal at 250% view: «هل يمكن ضبطها تلقائيا بعد الحفظ»
+// — grown frame mostly empty right/bottom; PDF auto-fits the
+// design content to the trim. Cover shape, centred ellipse and
+// wide text box must not inflate the bounds.
+{
+  const plan3 = planPrintPdf({ widthCm: 12.5, heightCm: 22.5, bleedMm: 3 });
+  const items3 = [
+    { id: 'cover', type: 'shape', shapeKind: 'rectangle', x: 0, y: 0, width: 2250, height: 4050 },
+    { id: 'p1', type: 'image', x: 300, y: 100, width: 500, height: 640 },
+    { id: 'p2', type: 'image', x: 180, y: 500, width: 500, height: 640 },
+    { id: 't1', type: 'text', x: 700, y: 1300, width: 900, fontSize: 90, lineHeight: 1.2, text: 'x', align: 'center', measuredTextWidth: 420 },
+    { id: 'el', type: 'shape', shapeKind: 'ellipse', x: 950, y: 1800, width: 520, height: 340, shadowBlur: 14 },
+    { id: 'sig', type: 'image', signature: true, x: 120, y: 1850, width: 380, height: 140 },
+  ];
+  const b3 = designContentBounds(items3, 2250, 4050);
+  // Left = signature 120; right = ellipse centre 950+260+shadow 14;
+  // top = photo 100; bottom = signature 1990 (ellipse 1970+14).
+  assert.deepEqual([b3.x, b3.y, b3.width, b3.height], [120, 100, 1240, 1890],
+    `auto-fit bounds exclude empty frame: ${JSON.stringify(b3)}`);
+  const pl3 = planDesignPlacement({ canvasWidth: 2250, canvasHeight: 4050, plan: plan3, bounds: b3 });
+  const trimL = pl3.bleedPxX, trimR = pl3.bleedPxX + pl3.trimWidthPx;
+  const trimT = pl3.bleedPxY, trimB = pl3.bleedPxY + pl3.trimHeightPx;
+  const cTL = editorPointToPdf(pl3, b3.x, b3.y);
+  const cBR = editorPointToPdf(pl3, b3.x + b3.width, b3.y + b3.height);
+  // Content fills the trim on the limiting axis, centred on both,
+  // nothing clipped, uniform scale (no distortion).
+  assert.ok(Math.abs((cBR.x - cTL.x) - pl3.trimWidthPx) < 1 || Math.abs((cBR.y - cTL.y) - pl3.trimHeightPx) < 1,
+    'content fills trim on limiting axis');
+  assert.ok(Math.abs((cTL.x - trimL) - (trimR - cBR.x)) < 1, 'content centred horizontally');
+  assert.ok(Math.abs((cTL.y - trimT) - (trimB - cBR.y)) < 1, 'content centred vertically');
+  assert.ok(cTL.x >= trimL - 0.01 && cBR.x <= trimR + 0.01 && cTL.y >= trimT - 0.01 && cBR.y <= trimB + 0.01,
+    'content inside trim, nothing clipped');
+  assert.ok(Math.abs((cBR.x - cTL.x) / b3.width - (cBR.y - cTL.y) / b3.height) < 1e-9, 'uniform scale, no distortion');
+  console.log(`print auto-fit ok: bounds ${b3.width}x${b3.height} of 2250x4050 frame, content ${Math.round(cBR.x-cTL.x)}x${Math.round(cBR.y-cTL.y)} in trim ${Math.round(pl3.trimWidthPx)}x${Math.round(pl3.trimHeightPx)}`);
+}
+
+// 0.6.0 auto-fit in LANDSCAPE too (Hilal: «في العمودي والافقي»):
+// grown horizontal frame, content top-left, empty right/bottom.
+{
+  const plan4 = planPrintPdf({ widthCm: 22.5, heightCm: 12.5, bleedMm: 3 });
+  const items4 = [
+    { id: 'cover', type: 'shape', shapeKind: 'rectangle', x: 0, y: 0, width: 4050, height: 2250 },
+    { id: 'p1', type: 'image', x: 100, y: 120, width: 640, height: 500 },
+    { id: 't1', type: 'text', x: 900, y: 200, width: 900, fontSize: 90, lineHeight: 1.2, text: 'x', align: 'center', measuredTextWidth: 420 },
+    { id: 'el', type: 'shape', shapeKind: 'ellipse', x: 1700, y: 800, width: 520, height: 340, shadowBlur: 14 },
+    { id: 'sig', type: 'image', signature: true, x: 140, y: 850, width: 380, height: 140 },
+  ];
+  const b4 = designContentBounds(items4, 4050, 2250);
+  assert.deepEqual([b4.x, b4.y, b4.width, b4.height], [100, 120, 1874, 870],
+    `landscape auto-fit bounds: ${JSON.stringify(b4)}`);
+  const pl4 = planDesignPlacement({ canvasWidth: 4050, canvasHeight: 2250, plan: plan4, bounds: b4 });
+  const trimL = pl4.bleedPxX, trimR = pl4.bleedPxX + pl4.trimWidthPx;
+  const trimT = pl4.bleedPxY, trimB = pl4.bleedPxY + pl4.trimHeightPx;
+  const cTL = editorPointToPdf(pl4, b4.x, b4.y);
+  const cBR = editorPointToPdf(pl4, b4.x + b4.width, b4.y + b4.height);
+  assert.ok(Math.abs((cBR.x - cTL.x) - pl4.trimWidthPx) < 1 || Math.abs((cBR.y - cTL.y) - pl4.trimHeightPx) < 1,
+    'landscape content fills trim on limiting axis');
+  assert.ok(Math.abs((cTL.x - trimL) - (trimR - cBR.x)) < 1, 'landscape centred horizontally');
+  assert.ok(Math.abs((cTL.y - trimT) - (trimB - cBR.y)) < 1, 'landscape centred vertically');
+  assert.ok(cTL.x >= trimL - 0.01 && cBR.x <= trimR + 0.01 && cTL.y >= trimT - 0.01 && cBR.y <= trimB + 0.01,
+    'landscape content inside trim, nothing clipped');
+  assert.ok(Math.abs((cBR.x - cTL.x) / b4.width - (cBR.y - cTL.y) / b4.height) < 1e-9, 'landscape uniform scale');
+  console.log(`print auto-fit landscape ok: bounds ${b4.width}x${b4.height} of 4050x2250 frame, content ${Math.round(cBR.x-cTL.x)}x${Math.round(cBR.y-cTL.y)} in trim ${Math.round(pl4.trimWidthPx)}x${Math.round(pl4.trimHeightPx)}`);
 }
