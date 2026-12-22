@@ -21,16 +21,16 @@ for (const kind of kinds) {
       assert.equal(hasGradient(item), true);
       const props = konvaGradientProps(item);
       if (kind === 'line') {
-        assert.deepEqual(props.strokeLinearGradientColorStops, GRADIENT_PRESETS[preset]);
+        assert.equal(props.strokeLinearGradientColorStops.length, 66, 'densified OKLab stops'); assert.equal(props.strokeLinearGradientColorStops[1], GRADIENT_PRESETS[preset][1]); assert.equal(props.strokeLinearGradientColorStops[65], GRADIENT_PRESETS[preset][5]);
         assert.equal(typeof props.strokeLinearGradientStartPoint.x, 'number');
         assert.equal(typeof props.strokeLinearGradientEndPoint.y, 'number');
       } else {
         assert.equal(props.fillPriority, 'linear-gradient');
-        assert.deepEqual(props.fillLinearGradientColorStops, GRADIENT_PRESETS[preset]);
+        assert.equal(props.fillLinearGradientColorStops.length, 66, 'densified OKLab stops'); assert.equal(props.fillLinearGradientColorStops[1], GRADIENT_PRESETS[preset][1]); assert.equal(props.fillLinearGradientColorStops[65], GRADIENT_PRESETS[preset][5]);
         assert.equal(typeof props.fillLinearGradientStartPoint.x, 'number');
         assert.equal(typeof props.fillLinearGradientEndPoint.y, 'number');
       }
-      if (kind === 'arrow') assert.deepEqual(props.strokeLinearGradientColorStops, GRADIENT_PRESETS[preset]);
+      if (kind === 'arrow') { assert.equal(props.strokeLinearGradientColorStops.length, 66); assert.equal(props.strokeLinearGradientColorStops[65], GRADIENT_PRESETS[preset][5]); }
     });
     check(`${kind}/${preset} survives save/reopen JSON`, () => {
       const reopened = JSON.parse(JSON.stringify(item));

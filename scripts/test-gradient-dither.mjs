@@ -12,12 +12,12 @@ import { readFileSync } from 'node:fs';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fitFieldTemplatePanels } from '../src/editor/fieldTemplates.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 import { designContentBounds, planDesignPlacement, gradientDitherRects, gradientDitherSpecs } from '../src/editor/printRender.js';
-import { ditherPixels, ditherNoiseAt, designHasGradient, parseGradientStops, gradientFloatColor, GRADIENT_DITHER_AMP, GRADIENT_DITHER_BLOCK } from '../src/editor/gradientDither.js';
+import { ditherPixels, ditherNoiseAt, coarseNoiseAt, designHasGradient, parseGradientStops, gradientFloatColor, densifyGradientStops, rgbToOklab, GRADIENT_DITHER_AMP, GRADIENT_DITHER_BLOCK, GRADIENT_COARSE_BLOCK } from '../src/editor/gradientDither.js';
 import { buildPrintPdfParts, PRINT_LOSSLESS_MAX_PIXELS } from '../src/editor/printPdf.js';
 import { createPrintStripCache } from '../src/editor/printStripCache.js';
 import { deflateSync, inflateSync } from 'node:zlib';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.37');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.38');
 let modern = 0, classic = 0, cells = 0;
 
 for (const t of FIELD_TEMPLATES) {
@@ -152,7 +152,7 @@ assert.notEqual(ditherNoiseAt(8, 8, 0), ditherNoiseAt(12, 8, 0), 'noise changes 
   assert.deepEqual(bot, whole.slice(W * cut * 4), 'odd-offset strip matches whole (no seam)');
 }
 
-// 0.7.37 all solutions at once: analytic float re-render.
+// 0.7.38 all solutions at once: analytic float re-render.
 // Quantized indigo ramp (his sticker) + white text block on it;
 // after spec dither the column-mean profile tracks the ideal
 // float ramp (wobble << 0.7.36 noise-on-quantized), and the
@@ -207,7 +207,7 @@ assert.notEqual(ditherNoiseAt(8, 8, 0), ditherNoiseAt(12, 8, 0), 'noise changes 
 }
 // Lossless flate strip in the PDF parts + cache round-trip.
 {
-  assert.ok(PRINT_LOSSLESS_MAX_PIXELS >= 10_000_000, 'lossless cap covers sticker/paper');
+  assert.ok(PRINT_LOSSLESS_MAX_PIXELS >= 20_000_000, 'lossless cap covers sticker/paper/banner');
   const plan = planPrintPdf({ widthCm: 10, heightCm: 10, bleedMm: 3 });
   const w = plan.pixelWidth, h = 4;
   const rows = new Uint8Array((1 + w * 3) * h);
@@ -223,4 +223,24 @@ assert.notEqual(ditherNoiseAt(8, 8, 0), ditherNoiseAt(12, 8, 0), 'noise changes 
   assert.deepEqual(cache.get('k')[0].flateBytes, flateBytes, 'cache preserves flate strip');
 }
 
-console.log(`PASS 0.7.37 gradient all-solutions (analytic float + TPDF + lossless/q99), all fields/templates/orientations cells=${cells} modern=${modern} classic=${classic}`);
+// 0.7.38, Hilal «ما زال توجد ظلال لونيه»: OKLab monotone-spline
+// path (uniform lightness steps, exact endpoints/mid stop),
+// densified painter stops, coarse multi-scale dither.
+{
+  const raw = [0, '#12182b', 0.5, '#4238ca', 1, '#07b2d3'];
+  const parsed = parseGradientStops(raw); const fc = [0, 0, 0]; const Ls = [];
+  for (let i = 0; i <= 40; i++) { gradientFloatColor(parsed, i / 40, fc); Ls.push(rgbToOklab(fc)[0]); }
+  const steps = Ls.slice(1).map((v, i) => v - Ls[i]);
+  assert.ok(Math.min(...steps) > 0.011 && Math.max(...steps) < 0.0135,
+    `uniform lightness steps ${Math.min(...steps).toFixed(4)}-${Math.max(...steps).toFixed(4)} (sRGB was 0.0075-0.0148)`);
+  gradientFloatColor(parsed, 0, fc); assert.deepEqual(fc, [18, 24, 43], 'start stop exact');
+  gradientFloatColor(parsed, 0.5, fc); assert.deepEqual(fc.map(Math.round), [66, 56, 202], 'mid stop exact');
+  gradientFloatColor(parsed, 1, fc); assert.deepEqual(fc, [7, 178, 211], 'end stop exact');
+  const dense = densifyGradientStops(raw);
+  assert.equal(dense.length, 66, '33 densified painter stops');
+  assert.equal(dense[1], '#12182b'); assert.equal(dense[65], '#07b2d3');
+  assert.equal(GRADIENT_COARSE_BLOCK, 16);
+  assert.equal(coarseNoiseAt(16, 16, 0), coarseNoiseAt(31, 31, 0), 'coarse noise constant in 16x16');
+  assert.notEqual(coarseNoiseAt(16, 16, 0), coarseNoiseAt(32, 16, 0), 'coarse noise changes across blocks');
+}
+console.log(`PASS 0.7.38 gradient shades (OKLab spline + multi-scale dither + lossless 20MP/q99), all fields/templates/orientations cells=${cells} modern=${modern} classic=${classic}`);

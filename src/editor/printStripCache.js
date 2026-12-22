@@ -67,7 +67,7 @@ export function printStripCacheKey({
   hashValue({
     // 0.7.10: key version bumped so strips rendered with the
     // tight Arabic line spacing (shadda overlap) are never reused.
-    v: 37, // 0.7.37: analytic gradient re-render + lossless/q99 strips; old strips never reused
+    v: 38, // 0.7.38: OKLab spline gradient + multi-scale dither + lossless to 20MP; old strips never reused
     items: items || [],
     canvasWidth, canvasHeight, background, primaryColor,
     print: print || null, orientation: orientation || null,

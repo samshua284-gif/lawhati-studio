@@ -30,7 +30,7 @@ export const PRINT_MAX_DIMENSION = 8192;
 // 11 -> 6 — with identical pixels/DPI/quality. Cache behaviour
 // unchanged (unchanged design at same size still skips drawing).
 export const PRINT_STRIP_MAX_PIXELS = 4_000_000;
-export const PRINT_LOSSLESS_MAX_PIXELS = 10_000_000;
+export const PRINT_LOSSLESS_MAX_PIXELS = 20_000_000; // 0.7.38: was 10MP; strips stay <=4MP so memory is unchanged
 
 export function planPrintStrips(plan, maxStripPixels = PRINT_STRIP_MAX_PIXELS) {
   if (!plan) return [];

@@ -40,7 +40,7 @@ import {baseProjectName,buildProjectPayload,cleanProjectName,orientationLabel,pr
 import {tr,getLang,setLang} from './i18n.js';
 import {planPrintPdf,buildPrintPdfParts,printPdfFileName,planPrintStrips,fitPrintSizeToFrame,PRINT_LOSSLESS_MAX_PIXELS} from './editor/printPdf.js';
 import {planDesignPlacement,stripDesignSlice,designContentBounds,bandStripRect,gradientDitherRects,gradientDitherSpecs} from './editor/printRender.js';
-import {ditherCanvas,designHasGradient} from './editor/gradientDither.js';
+import {ditherCanvas,designHasGradient,densifyGradientStops} from './editor/gradientDither.js';
 import {createPrintStripCache,printStripCacheKey} from './editor/printStripCache.js';
 // 0.6.7 (Hilal's idea): rendered PDF strips are cached in memory
 // per design fingerprint + size/settings, so saving the same
@@ -49,7 +49,7 @@ import {createPrintStripCache,printStripCacheKey} from './editor/printStripCache
 const printStripCache=createPrintStripCache();
 // 0.7.37, Hilal «استعملي كل الحلول مره واحده»: lossless PDF
 // strip (zlib RGB rows, PNG Sub predictor) for gradient designs
-// up to PRINT_LOSSLESS_MAX_PIXELS, so JPEG step edges never
+// up to PRINT_LOSSLESS_MAX_PIXELS (20MP since 0.7.38), so JPEG step edges never
 // return to the analytically dithered gradient. Returns null
 // when CompressionStream is unavailable; caller falls back to
 // JPEG q99. Alpha is dropped: the strip canvas is opaque
@@ -771,7 +771,7 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
      // band always in PDF, exactly as in the editor. The slice
      // (band behind texts inside the board) covers the middle;
      // the extension remains only outside the board edges.
-     for(const panel of items.filter(x=>!x.hidden&&x.type==='shape'&&/-panel$/.test(x.id))){const br=bandStripRect(placement,panel,strip);if(!br)continue;ctx.save();ctx.globalAlpha=br.opacity;const stops=Array.isArray(br.gradientStops)?br.gradientStops:null;if(stops&&stops.length>=4){const g=br.gradientDirection==='vertical'?ctx.createLinearGradient(0,br.gradientY0??br.y,0,br.gradientY1??(br.y+br.height)):br.gradientDirection==='diagonal'?ctx.createLinearGradient(br.gradientX0??0,br.gradientY0??br.y,br.gradientX1??br.width,br.gradientY1??(br.y+br.height)):ctx.createLinearGradient(br.gradientX0??0,0,br.gradientX1??br.width,0);for(let i=0;i+1<stops.length;i+=2)g.addColorStop(Math.min(1,Math.max(0,Number(stops[i])||0)),stops[i+1]);ctx.fillStyle=g;}else ctx.fillStyle=br.fill;ctx.fillRect(br.x,br.y,br.width,br.height);ctx.restore();}
+     for(const panel of items.filter(x=>!x.hidden&&x.type==='shape'&&/-panel$/.test(x.id))){const br=bandStripRect(placement,panel,strip);if(!br)continue;ctx.save();ctx.globalAlpha=br.opacity;const stops=Array.isArray(br.gradientStops)?densifyGradientStops(br.gradientStops):null;if(stops&&stops.length>=4){const g=br.gradientDirection==='vertical'?ctx.createLinearGradient(0,br.gradientY0??br.y,0,br.gradientY1??(br.y+br.height)):br.gradientDirection==='diagonal'?ctx.createLinearGradient(br.gradientX0??0,br.gradientY0??br.y,br.gradientX1??br.width,br.gradientY1??(br.y+br.height)):ctx.createLinearGradient(br.gradientX0??0,0,br.gradientX1??br.width,0);for(let i=0;i+1<stops.length;i+=2)g.addColorStop(Math.min(1,Math.max(0,Number(stops[i])||0)),stops[i+1]);ctx.fillStyle=g;}else ctx.fillStyle=br.fill;ctx.fillRect(br.x,br.y,br.width,br.height);ctx.restore();}
      ctx.drawImage(sliceCanvas,slice.destX,slice.destY,slice.destWidth,slice.destHeight);
      sliceCanvas.width=0;sliceCanvas.height=0;
      signatureItems.forEach(x=>drawSignatureStrokes(ctx,x,placement,strip.y));

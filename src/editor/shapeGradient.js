@@ -19,6 +19,12 @@
 // forest=أخضر زمردي violet=بنفسجي ليلي sunset=غروب برتقالي
 // turquoise=فيروزي بحري crimson=عنابي وردي gold=بني ذهبي
 // night=نيلي قزحي.
+// 0.7.38, Hilal «ما زال توجد ظلال لونيه»: painter stops are the
+// OKLab spline densified (gradientDither.densifyGradientStops),
+// so the editor shows the same shade-free path the saved file
+// gets; stored stops/presets are unchanged.
+import { densifyGradientStops, parseGradientStops, gradientFloatColor } from './gradientDither.js';
+
 export const GRADIENT_PRESETS = {
   rose: [0, '#dbe8fc', 0.5, '#f8a7d3', 1, '#ec4a9a'],
   amber: [0, '#131829', 0.5, '#b45309', 1, '#f39c0a'],
@@ -141,21 +147,9 @@ export function gradientColorAt(item, fx, fy) {
     const h = Math.max(1, Number(item?.height) || 1);
     t = (fx * w * w + fy * h * h) / (w * w + h * h);
   }
-  t = Math.max(0, Math.min(1, t));
-  const rgb = hex => {
-    const v = hex.slice(1);
-    const full = v.length === 3 ? v.split('').map(c => c + c).join('') : v;
-    return [0, 2, 4].map(i => parseInt(full.slice(i, i + 2), 16));
-  };
-  for (let i = 0; i + 3 < stops.length; i += 2) {
-    const [a, ca, b, cb] = [stops[i], stops[i + 1], stops[i + 2], stops[i + 3]];
-    if (t >= a && t <= b) {
-      const f = b === a ? 0 : (t - a) / (b - a);
-      const A = rgb(ca), B = rgb(cb);
-      return A.map((v, k) => Math.round(v + (B[k] - v) * f));
-    }
-  }
-  return rgb(stops[stops.length - 1]);
+  const fc = [0, 0, 0];
+  gradientFloatColor(parseGradientStops(stops), Math.max(0, Math.min(1, t)), fc);
+  return fc.map((v) => Math.round(v));
 }
 
 export function clearGradient() {
@@ -170,15 +164,16 @@ export function konvaGradientProps(item) {
   const stops = normalizeGradientStops(item?.gradientStops);
   if (!stops) return { fillPriority: 'color' };
   const { start, end } = gradientPoints(item);
+  const paintStops = densifyGradientStops(stops);
   const props = {};
   if (item.shapeKind !== 'line') {
     props.fillPriority = 'linear-gradient';
-    props.fillLinearGradientColorStops = stops;
+    props.fillLinearGradientColorStops = paintStops;
     props.fillLinearGradientStartPoint = start;
     props.fillLinearGradientEndPoint = end;
   }
   if (item.shapeKind === 'line' || item.shapeKind === 'arrow') {
-    props.strokeLinearGradientColorStops = stops;
+    props.strokeLinearGradientColorStops = paintStops;
     props.strokeLinearGradientStartPoint = start;
     props.strokeLinearGradientEndPoint = end;
   }
@@ -194,9 +189,10 @@ export function svgGradientDef(item, id) {
   const coords = dir === 'horizontal' ? 'x1="0" y1="0.5" x2="1" y2="0.5"'
     : dir === 'vertical' ? 'x1="0.5" y1="0" x2="0.5" y2="1"'
     : 'x1="0" y1="0" x2="1" y2="1"';
+  const paintStops = densifyGradientStops(stops);
   const stopEls = [];
-  for (let i = 0; i < stops.length; i += 2) {
-    stopEls.push(`<stop offset="${stops[i]}" stop-color="${stops[i + 1]}"/>`);
+  for (let i = 0; i < paintStops.length; i += 2) {
+    stopEls.push(`<stop offset="${paintStops[i]}" stop-color="${paintStops[i + 1]}"/>`);
   }
   return `<linearGradient id="${id}" ${coords}>${stopEls.join('')}</linearGradient>`;
 }

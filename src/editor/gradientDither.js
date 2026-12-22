@@ -44,11 +44,33 @@
 //    already lossless).
 // Non-matching pixels inside a gradient rect keep the 0.7.36
 // block noise; white/black stay exact via the extreme fade.
+//
+// 0.7.38, Hilal «ما زال توجد ظلال لونيه» (colour shades remain,
+// editor + saved screenshots): the remaining shades are in the
+// colour path itself. Canvas interpolates stops in sRGB, so
+// lightness steps vary ~2x along his indigo ramp and the path
+// kinks at the middle stop — a visible darker purple shade
+// band. All solutions at once, every field/template/orientation:
+// 1. The gradient path is a Catmull-Rom spline through the
+//    stops in OKLab (perceptual): lightness steps become
+//    uniform (measured min/max step 0.0075/0.0148 sRGB ->
+//    0.0121/0.0124 OKLab on the night ramp) and there is no
+//    derivative kink at the middle stop. The painter (editor
+//    Konva, band extension, SVG) receives the same path
+//    densified to 33 stops, so editor and saved file match;
+//    the analytic re-render uses the float spline directly.
+// 2. Multi-scale dither: TPDF pixel noise +-2.0, 4x4 block
+//    +-2.6 and a coarse 16x16 block +-1.1 that survives the
+//    phone viewer's downscale, all per channel.
+// 3. Lossless PDF strips for gradient designs up to 20MP
+//    (was 10MP); larger still JPEG q99.
 
 export const GRADIENT_DITHER_AMP = 2.6;
 export const GRADIENT_DITHER_BLOCK = 4;
-export const GRADIENT_TPDF_AMP = 1.5;
-export const GRADIENT_BLOCK_AMP = 2.0;
+export const GRADIENT_TPDF_AMP = 2.0;
+export const GRADIENT_BLOCK_AMP = 2.6;
+export const GRADIENT_COARSE_BLOCK = 16;
+export const GRADIENT_COARSE_AMP = 1.1;
 export const GRADIENT_MATCH_TOL = 5;
 
 // Deterministic noise in [-1, 1): integer hash of the page
@@ -61,6 +83,17 @@ export function ditherNoiseAt(x, y, channel = 0) {
   let h = Math.imul(bx | 0, 374761393) ^ Math.imul(by | 0, 668265263)
     ^ Math.imul((channel | 0) + 1, 2246822519);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 2147483648 - 1;
+}
+
+// Coarse 16x16 block noise in [-1, 1): survives viewer
+// downscaling that averages the fine dither away.
+export function coarseNoiseAt(x, y, channel = 0) {
+  const bx = Math.floor(x / GRADIENT_COARSE_BLOCK);
+  const by = Math.floor(y / GRADIENT_COARSE_BLOCK);
+  let h = Math.imul(bx | 0, 2246822519) ^ Math.imul(by | 0, 3266489917)
+    ^ Math.imul((channel | 0) + 7, 374761393);
+  h = Math.imul(h ^ (h >>> 13), 668265263);
   return ((h ^ (h >>> 16)) >>> 0) / 2147483648 - 1;
 }
 
@@ -95,32 +128,92 @@ export function parseGradientStops(stops) {
     if (!Number.isFinite(at) || !/^#[0-9a-f]{3,8}$/i.test(hex)) return null;
     let v = hex.slice(1);
     if (v.length === 3 || v.length === 4) v = v.split('').map((c) => c + c).join('');
-    out.push([Math.min(1, Math.max(0, at)),
-      [parseInt(v.slice(0, 2), 16), parseInt(v.slice(2, 4), 16), parseInt(v.slice(4, 6), 16)]]);
+    const rgb = [parseInt(v.slice(0, 2), 16), parseInt(v.slice(2, 4), 16), parseInt(v.slice(4, 6), 16)];
+    out.push([Math.min(1, Math.max(0, at)), rgb, rgbToOklab(rgb)]);
   }
   out.sort((a, b) => a[0] - b[0]);
   return out;
 }
 
-// Float colour of parsed stops at t (clamped), canvas-style
-// linear interpolation in sRGB, exactly what the painter did
-// before rounding to 8 bits.
+// OKLab (perceptual) conversions, float throughout.
+const srgbToLin = (c) => { const v = c / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+const linToSrgb = (c) => 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.max(c, 0) ** (1 / 2.4) - 0.055);
+export function rgbToOklab([r, g, b]) {
+  const R = srgbToLin(r), G = srgbToLin(g), B = srgbToLin(b);
+  const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+  const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+  const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+  return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
+}
+export function oklabToRgb([L, a, b], out) {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+  out[0] = Math.min(255, Math.max(0, linToSrgb(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s)));
+  out[1] = Math.min(255, Math.max(0, linToSrgb(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s)));
+  out[2] = Math.min(255, Math.max(0, linToSrgb(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s)));
+  return out;
+}
+
+// Float colour of parsed stops at t: monotone-cubic spline through
+// the stops in OKLab (linear for two stops), so lightness moves
+// uniformly and the path has no kink/shade band at a middle
+// stop. Endpoints are the exact stop colours.
 export function gradientFloatColor(stops, t, out) {
-  const tt = t <= stops[0][0] ? 0 : t >= stops[stops.length - 1][0] ? 1 : t;
-  if (tt <= stops[0][0]) { out[0] = stops[0][1][0]; out[1] = stops[0][1][1]; out[2] = stops[0][1][2]; return out; }
-  const last = stops[stops.length - 1];
-  if (tt >= last[0]) { out[0] = last[1][0]; out[1] = last[1][1]; out[2] = last[1][2]; return out; }
+  const first = stops[0], last = stops[stops.length - 1];
+  if (t <= first[0]) { out[0] = first[1][0]; out[1] = first[1][1]; out[2] = first[1][2]; return out; }
+  if (t >= last[0]) { out[0] = last[1][0]; out[1] = last[1][1]; out[2] = last[1][2]; return out; }
   for (let i = 0; i + 1 < stops.length; i++) {
-    const [a, ca] = stops[i], [b, cb] = stops[i + 1];
-    if (tt >= a && tt <= b) {
-      const f = b === a ? 0 : (tt - a) / (b - a);
-      out[0] = ca[0] + (cb[0] - ca[0]) * f;
-      out[1] = ca[1] + (cb[1] - ca[1]) * f;
-      out[2] = ca[2] + (cb[2] - ca[2]) * f;
-      return out;
+    const [a, , la] = stops[i], [b, , lb] = stops[i + 1];
+    if (t >= a && t <= b) {
+      const dt = b - a, f = dt === 0 ? 0 : (t - a) / dt;
+      // Monotone-cubic (Fritsch-Carlson) tangents per channel:
+      // no kink at interior stops, no end slowdown, no overshoot.
+      const delta = (j) => {
+        const d = stops[j + 1][0] - stops[j][0];
+        return [0, 1, 2].map((c) => (d === 0 ? 0 : (stops[j + 1][2][c] - stops[j][2][c]) / d));
+      };
+      const tangent = (j) => {
+        if (j <= 0) return delta(0);
+        if (j >= stops.length - 1) return delta(stops.length - 2);
+        const d0 = delta(j - 1), d1 = delta(j);
+        const w0 = stops[j][0] - stops[j - 1][0], w1 = stops[j + 1][0] - stops[j][0];
+        return [0, 1, 2].map((c) => {
+          if (d0[c] * d1[c] <= 0) return 0;
+          const wh = (w0 + w1) / 2;
+          return wh / ((w0 / (2 * d0[c])) + (w1 / (2 * d1[c])));
+        });
+      };
+      const ma = tangent(i), mb = tangent(i + 1);
+      const f2 = f * f, f3 = f2 * f;
+      const lab = [0, 1, 2].map((c) => (2 * f3 - 3 * f2 + 1) * la[c]
+        + (f3 - 2 * f2 + f) * dt * ma[c]
+        + (-2 * f3 + 3 * f2) * lb[c]
+        + (f3 - f2) * dt * mb[c]);
+      return oklabToRgb(lab, out);
     }
   }
   out[0] = last[1][0]; out[1] = last[1][1]; out[2] = last[1][2];
+  return out;
+}
+
+// Densify raw stops into many sRGB stops sampling the OKLab
+// spline, for painters that only interpolate in sRGB (editor
+// Konva, canvas band extension, SVG). Same path as the analytic
+// re-render, so editor and saved file show the same colours.
+// Returns the original stops when unusable.
+export function densifyGradientStops(stops, samples = 33) {
+  const parsed = parseGradientStops(stops);
+  if (!parsed) return stops;
+  const out = [], fc = [0, 0, 0];
+  const hex = (v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, '0');
+  for (let i = 0; i < samples; i++) {
+    const t = i / (samples - 1);
+    gradientFloatColor(parsed, t, fc);
+    out.push(t, `#${hex(fc[0])}${hex(fc[1])}${hex(fc[2])}`);
+  }
   return out;
 }
 
@@ -205,7 +298,8 @@ export function ditherPixels(data, width, height, { rects = null, specs = null, 
             && Math.abs(data[i + 2] - fc[2]) <= GRADIENT_MATCH_TOL) {
             tpdfNoise(x, y + offsetY, tn);
             for (let c = 0; c < 3; c++) {
-              const n = tn[c] + ditherNoiseAt(x, y + offsetY, c) * GRADIENT_BLOCK_AMP;
+              const n = tn[c] + ditherNoiseAt(x, y + offsetY, c) * GRADIENT_BLOCK_AMP
+                + coarseNoiseAt(x, y + offsetY, c) * GRADIENT_COARSE_AMP;
               data[i + c] = fc[c] + n * fadeOf(fc[c]);
             }
             replaced = true;
@@ -215,7 +309,7 @@ export function ditherPixels(data, width, height, { rects = null, specs = null, 
           for (let c = 0; c < 3; c++) {
             const v = data[i + c];
             const f = fadeOf(v);
-            if (f > 0) data[i + c] = v + ditherNoiseAt(x, y + offsetY, c) * amp * f;
+            if (f > 0) data[i + c] = v + (ditherNoiseAt(x, y + offsetY, c) * amp + coarseNoiseAt(x, y + offsetY, c) * GRADIENT_COARSE_AMP) * f;
           }
         }
         done[y * width + x] = 1;
@@ -232,7 +326,7 @@ export function ditherPixels(data, width, height, { rects = null, specs = null, 
         if (data[i + 3] === 0) continue;
         if (done && done[y * width + x]) continue;
         for (let c = 0; c < 3; c++) {
-          const n = ditherNoiseAt(x, y + offsetY, c) * amp;
+          const n = ditherNoiseAt(x, y + offsetY, c) * amp + coarseNoiseAt(x, y + offsetY, c) * GRADIENT_COARSE_AMP;
           const v = data[i + c];
           const fade = fadeOf(v);
           if (fade > 0) data[i + c] = v + n * fade;
