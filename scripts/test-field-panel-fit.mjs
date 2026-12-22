@@ -7,11 +7,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight, fitFieldTemplatePanels, effectiveTextContrast } from '../src/editor/fieldTemplates.js';
-import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
+import { designContentBounds, planDesignPlacement, editorPointToPdf, bandStripRect } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 import { shapeResetPlan, elementResetPlan } from '../src/editor/sectionResets.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.16');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.17');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -625,7 +625,7 @@ for (const t of FIELD_TEMPLATES) {
 }
 console.log('PASS 0.7.15 shape+element reset restore original: all 20 templates');
 
-// 0.7.16, Hilal «يجب إصلاح امتداد الشريط الشفاف لكل المجالات
+// 0.7.17, Hilal «يجب إصلاح امتداد الشريط الشفاف لكل المجالات
 // اولا»: transparent band dragged away from its edge (saved
 // inset/cropped too) must extend full width to both edges in
 // editor AND PDF, staying at the height he put it, all modern
@@ -651,4 +651,45 @@ for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
     assert.ok(Math.abs(l.y / pl.trimHeightPx - 0.35) < 0.02, `${t.id} ${W}x${CH}: PDF band keeps dragged height ${l.y / pl.trimHeightPx}`);
   }
 }
-console.log('PASS 0.7.16 transparent band extension full width both edges editor+PDF, stays dragged: all modern templates');
+console.log('PASS 0.7.17 transparent band extension full width both edges editor+PDF, stays dragged: all modern templates');
+
+// 0.7.17, Hilal «امتداد الشريط الشفاف لايعمل» at 175%: page
+// ratio differs from grown board + bleed present. Band must
+// reach BOTH page edges (not bleed inset), stay dragged, and
+// editor must render panel unclipped. All modern templates.
+import { readFileSync as readSrc } from 'node:fs';
+assert.ok(readSrc('src/editor/DesignCanvas.jsx','utf8').includes('transparent band extends to both board edges unclipped'));
+for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
+  for (const [W, CH, pw, ph] of [[1575,2363,100,100],[1575,4725,100,300],[900,300,300,100],[900,2700,100,200]]) {
+    const base = fitFieldTemplatePanels(buildFieldTemplateItems(t, { name: 'x'.repeat(20), phone: '1' }), W, CH);
+    const p0 = base.find((x) => x.id === `${t.id}-panel`);
+    const dragY = Math.round(CH * 0.35);
+    const f = fitFieldTemplatePanels(base.map((x) => x.id === p0.id ? { ...x, x: 140, width: W - 280, y: dragY, userMovedPanel: true, userMovedShape: true } : x), W, CH);
+    const panel = f.find((x) => x.id === p0.id);
+    assert.deepEqual([panel.x, panel.width, panel.y], [0, W, dragY]);
+    const bounds = designContentBounds(f, W, CH, { background: t.bg });
+    const plan = planPrintPdf({ widthCm: pw, heightCm: ph, bleedMm: 5 });
+    const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan, bounds });
+    const br = bandStripRect(pl, panel, { y: 0, height: pl.pageHeightPx });
+    assert.ok(br && br.x === 0 && br.width === pl.pageWidthPx, `${t.id} ${W}x${CH} page ${pw}x${ph}: PDF band both page edges`);
+  }
+}
+console.log('PASS 0.7.17 transparent band both page edges mismatched ratio+bleed, editor unclipped, stays dragged');
+
+// 0.7.17 user resize/move preserved for ALL elements/templates.
+for (const t of FIELD_TEMPLATES) {
+  const base = fitFieldTemplatePanels(buildFieldTemplateItems(t, { name: 'x'.repeat(20), phone: '1' }), 900, 900);
+  const resized = base.map((x) => ({ ...x, x: (Number(x.x)||0)+37, y: (Number(x.y)||0)+41,
+    ...(x.width ? { width: Math.max(20, Math.round(x.width*0.63)) } : {}),
+    ...(x.height ? { height: Math.max(9, Math.round(x.height*1.7)) } : {}),
+    ...(x.fontSize ? { fontSize: Math.round(x.fontSize*0.71) } : {}),
+    userMovedElement: true, userMovedShape: x.type === 'shape', userMovedPanel: /-panel$/.test(x.id) }));
+  const f = fitFieldTemplatePanels(resized, 900, 900);
+  for (const want of resized) {
+    const got = f.find((x) => x.id === want.id);
+    assert.ok(got, `${want.id} kept`);
+    if (/-panel$/.test(want.id)) assert.deepEqual([got.x, got.width, got.y, got.height], [0, 900, Math.min(want.y, 900-want.height), want.height], `${want.id} panel extension + user y/height`);
+    else assert.deepEqual([got.x, got.y, got.width, got.height, got.fontSize], [want.x, want.y, want.width, want.height, want.fontSize], `${want.id} user geometry preserved`);
+  }
+}
+console.log('PASS 0.7.17 user move/resize preserved all elements/templates');

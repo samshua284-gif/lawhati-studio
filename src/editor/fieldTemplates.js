@@ -1111,6 +1111,15 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     pillPatches.set(it.id, { ...(textPatches.get(it.id) || {}), x: g.x, width: g.width, fontSize: g.fontSize,
       pillBaseFontSize: g.pillBaseFontSize });
   }
+  // 0.7.17, Hilal: other elements resized snap back like the
+  // band. A user move/resize of ANY element is preserved:
+  // template repair never re-geometries it (panel extension
+  // x/width alone still applies below).
+  for (const it of items || []) if (it?.userMovedElement || it?.userMovedShape) {
+    textPatches.delete(it.id);
+    pillPatches.delete(it.id);
+    if (/-offer$/.test(it.id)) pillPatches.delete(it.id.replace(/-offer$/, '-pill'));
+  }
   let changed = false;
   const next = (items || []).flatMap((it) => {
     const stampOnlyPatch = it && textPatches.has(it.id)
@@ -1142,6 +1151,8 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     if (it && typeof it.id === 'string') {
       const t = FIELD_TEMPLATES.find((x) => it.id.startsWith(`${x.id}-`));
       const part = t ? it.id.slice(t.id.length + 1) : '';
+      if ((it.userMovedElement || it.userMovedShape) && t && t.style === 'classic'
+          && ['title', 'sub', 'offer', 'contact', 'detail', 'rule-top', 'rule-bottom'].includes(part)) return [it];
       if (t && t.style === 'classic'
           && ['title', 'sub', 'offer', 'contact', 'detail', 'rule-top', 'rule-bottom'].includes(part)) {
         if (!it.effectDefaults) {
@@ -1240,8 +1251,8 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       // he put it (full width both edges, clamped in board);
       // only an unmoved saved panel is pinned to its edge.
       const userY = it.userMovedPanel
-        ? Math.max(0, Math.min(CH - bandH, R(Number(it.y) || 0))) : null;
-      patch = { x: 0, y: userY ?? (t.layout === 0 ? 0 : CH - bandH), width: W, height: bandH };
+        ? Math.max(0, Math.min(CH - (it.userMovedShape && Number(it.height) > 0 ? R(Number(it.height)) : bandH), R(Number(it.y) || 0))) : null;
+      patch = { x: 0, y: userY ?? (t.layout === 0 ? 0 : CH - bandH), width: W, height: it.userMovedShape && Number(it.height) > 0 ? R(Number(it.height)) : bandH };
     } else if (part === 'bar' && t.style === 'modern') {
       // 0.6.8, Hilal's PDF: accent bar at the far right edge, not
       // centred under the band. Centring it on the GROWN canvas

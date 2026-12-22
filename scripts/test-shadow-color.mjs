@@ -77,7 +77,7 @@ check('element reset restores shadow (0.4.8 rule still wired)', () => {
   assert.ok(!app.includes('url(#lawhatiShadow)'), 'no fixed black svg shadow');
   const canvas = readFileSync(new URL('../src/editor/DesignCanvas.jsx', import.meta.url), 'utf8');
   assert.equal((canvas.match(/konvaShadowProps\(/g) || []).length, 3, 'text+shape+image shadow props');
-  assert.equal((canvas.match(/shadowSignature\(it\)/g) || []).length, 3, 'all nodes remount on shadow change');
+  assert.equal((canvas.match(/shadowSignature\(it\)/g) || []).length, 4, 'all nodes remount on shadow change');
 });
 
 console.log(`shadow-color: ${n} PASS`);

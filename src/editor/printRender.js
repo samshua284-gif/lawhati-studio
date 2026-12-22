@@ -203,7 +203,7 @@ export function designContentBounds(items, canvasWidth, canvasHeight, options = 
     const classicFrame = panels.some(it => /-frame-(outer|inner)-(top|bottom)$/.test(it.id));
     anchorY = classicFrame ? 'both' : atTop && atBottom ? 'both' : atTop ? 'top' : atBottom ? 'bottom' : null;
   }
-  // 0.7.16, Hilal «يجب إصلاح امتداد الشريط الشفاف لكل المجالات
+  // 0.7.17, Hilal «يجب إصلاح امتداد الشريط الشفاف لكل المجالات
   // اولا»: a transparent gradient band he dragged away from its
   // edge lost its anchor, so bounds placement shrank it inset
   // from both page edges (measured 7.5%..92.5% of trim, and
@@ -250,7 +250,7 @@ export function planDesignPlacement({ canvasWidth, canvasHeight, plan, bounds } 
   // the BOARD itself to the trim, centred; when trim and board
   // ratios match (100% size) the band spans edge to edge and
   // the stack lands exactly where the editor centred it.
-  // 0.7.16: a user-moved transparent band (no edge anchor) also
+  // 0.7.17: a user-moved transparent band (no edge anchor) also
   // fits the board, so it spans both trim edges at the height
   // he dragged it to; the board centres vertically instead.
   const boardFit = anchored || !!b.bandFullWidth;
@@ -313,4 +313,20 @@ export function editorPointToPdf(placement, x, y) {
     x: placement.destX + Number(x) * placement.scale,
     y: placement.destY + Number(y) * placement.scale,
   };
+}
+
+// 0.7.17, Hilal «امتداد الشريط الشفاف لايعمل» at 175%: board-fit
+// placement stopped the band at the bleed inset / short of a
+// page edge when page and grown-board ratios differed. The band
+// itself is painted across the FULL page width in every PDF
+// strip at its mapped height, without distorting the design.
+export function bandStripRect(placement, panel, strip) {
+  if (!placement || !panel || !strip) return null;
+  const top = placement.destY + (Number(panel.y) || 0) * placement.scale;
+  const height = Math.max(1, (Number(panel.height) || 0) * placement.scale);
+  const y0 = Math.max(strip.y, top), y1 = Math.min(strip.y + strip.height, top + height);
+  if (y1 <= y0) return null;
+  return { x: 0, y: y0 - strip.y, width: placement.pageWidthPx, height: y1 - y0,
+    gradientStops: panel.gradientStops || null, fill: panel.fill || '#000000',
+    opacity: panel.opacity ?? 1 };
 }
