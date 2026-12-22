@@ -11,7 +11,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.22');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.23');
 
 const LONG = 'تشكيلات جديدة بألوان متعددة ومقاسات مختلفة';
 const VERY_LONG = 'عروض وتشكيلات جديدة بألوان متعددة ومقاسات مختلفة لجميع الأذواق والمناسبات';

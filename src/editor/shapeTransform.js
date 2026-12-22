@@ -34,10 +34,13 @@ export function boundShapeBox(oldBox, newBox, scale, canvasWidth = 900, canvasHe
   // edge anchored on a top drag, top edge on a bottom drag),
   // clamped inside the board, while the width stays edge-to-edge.
   if (opts?.bandExtension) {
-    // 0.7.22: strip cap — handles extend only to ~25.6% of the
-    // board (or the panel's stored bandMaxHeight), never cover it.
-    const maxH = Math.max(8, Number(opts.bandMaxHeight) > 0
-      ? Number(opts.bandMaxHeight) : canvasHeight * 0.256);
+    // 0.7.23, Hilal «ماهذا عاد الشريط لتجميد»: the 0.7.22 strip
+    // cap (~25.6%) froze the band again once it reached the cap.
+    // His measurements are his («اتركي القياسات أفقي وعمودي سوف
+    // يصنعها المستخدم بنفسه»): handles extend/shrink up to the
+    // whole board, texts stay above the band in editor and PDF,
+    // so a full-board gradient never hides the writing.
+    const maxH = Math.max(8, canvasHeight);
     let height = Math.max(8, Math.min(maxH, canvasHeight, Math.abs(Number(newBox.height) || 8) / s));
     const oldY = (Number(oldBox?.y) || 0) / s;
     const oldH = Math.abs(Number(oldBox?.height) || 0) / s;

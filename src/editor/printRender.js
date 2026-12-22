@@ -338,13 +338,14 @@ export function bandStripRect(placement, panel, strip) {
   // slice so texts are always above it.
   // 0.7.21: a height he extended himself (userSizedPanel) paints
   // at his size in PDF too; only an unsized saved height is capped.
-  // 0.7.22: strip cap in PDF too (~25.6% of board height max),
-  // whatever a saved/user-sized height says.
+  // 0.7.23: no strip cap — his extended height paints at his
+  // size in PDF too (up to the whole board); App paints the band
+  // before the design slice, so texts stay above it always.
   const height = Math.max(1, Math.min((Number(panel.height) || 0) * placement.scale,
-    0.256 * (placement.destHeight || Infinity)));
+    placement.destHeight || Infinity));
   const y0 = Math.max(strip.y, top), y1 = Math.min(strip.y + strip.height, top + height);
   if (y1 <= y0) return null;
   return { x: 0, y: y0 - strip.y, width: placement.pageWidthPx, height: y1 - y0,
-    gradientStops: panel.gradientStops || null, fill: panel.fill || '#000000',
+    gradientStops: panel.gradientStops || null, gradientDirection: panel.gradientDirection || 'horizontal', fill: panel.fill || '#000000',
     opacity: panel.opacity ?? 1 };
 }

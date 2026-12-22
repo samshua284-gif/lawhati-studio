@@ -13,7 +13,7 @@ import { shapeResetPlan, elementResetPlan } from '../src/editor/sectionResets.js
 import { applyBackgroundToItems } from '../src/editor/boardBackground.js';
 import { boundShapeBox } from '../src/editor/shapeTransform.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.22');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.23');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -728,7 +728,7 @@ for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
     const plan = planPrintPdf({ widthCm: 100, heightCm: 100 * CH / W, bleedMm: 5 });
     const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan, bounds });
     const br = bandStripRect(pl, { ...panel, height: CH * 3 }, { y: 0, height: pl.pageHeightPx });
-    assert.ok(br && br.height <= 0.256 * pl.destHeight + 1, `${t.id} ${W}x${CH}: PDF band height capped ${br?.height} vs ${pl.destHeight}`);
+    assert.ok(br && br.height <= pl.destHeight + 1, `${t.id} ${W}x${CH}: PDF band height within board ${br?.height} vs ${pl.destHeight}`);
     assert.ok(br.x === 0 && br.width === pl.pageWidthPx, `${t.id} ${W}x${CH}: PDF band both page edges`);
   }
 }
@@ -814,9 +814,9 @@ console.log('PASS 0.7.19 transparent band colour restored visible both edges edi
           assert.deepEqual([b.x, b.width, b.rotation],
             [0, W * scale, 0],
             `${t.id} ${W}x${CH} s${scale}: extension never leaves edges during drag`);
-          assert.ok(b.height <= CH * 0.256 * scale + 0.001
-            && b.height >= Math.min(oldBox.height, Math.abs(attempt.height), CH * 0.256 * scale) - 0.001,
-            `${t.id} ${W}x${CH} s${scale}: band height extends to strip cap only (0.7.22)`);
+          assert.ok(b.height <= CH * scale + 0.001
+            && b.height >= Math.min(Math.abs(attempt.height), CH * scale, Math.abs(attempt.y-oldBox.y)>0.5 ? oldBox.y+oldBox.height : CH*scale) - 0.001,
+            `${t.id} ${W}x${CH} s${scale}: band height extends by his drag, no cap (0.7.23)`);
           assert.ok(b.y >= 0 && b.y + b.height <= CH * scale + 0.001,
             `${t.id}: band y clamped in board`);
         }
@@ -853,7 +853,7 @@ console.log('PASS 0.7.20 band extension stays both edges during handle drag, col
         const p0 = base.find((x) => x.id === `${t.id}-panel`);
         const oldBox = { x: 0, y: p0.y * scale, width: W * scale, height: p0.height * scale, rotation: 0 };
         // Bottom handle extends down; top handle extends up.
-        const grownH = Math.floor(Math.min(CH * 0.256, p0.height * 1.6));
+        const grownH = Math.floor(Math.min(CH, Math.max(p0.height * 2.5, CH * 0.6)));
         const bb = boundShapeBox(oldBox,
           { x: 30 * scale, y: oldBox.y, width: (W - 60) * scale, height: grownH * scale, rotation: 0 },
           scale, W, CH, { bandExtension: true });
@@ -881,9 +881,8 @@ console.log('PASS 0.7.20 band extension stays both edges during handle drag, col
             userMovedPanel: true, userSizedPanel: true, userMovedShape: true } : x);
       const f = fitFieldTemplatePanels(saved, W, CH);
       const panel = f.find((x) => x.id === p0.id);
-      const capH = Math.floor(Math.min(Math.round(fieldTemplateCanvasHeight(t) * 0.16), Math.round(CH * 0.16)) * 1.6);
-      assert.deepEqual([panel.x, panel.width, panel.y, panel.height], [0, W, Math.min(userY, CH - capH), capH],
-        `${t.id} ${W}x${CH}: saved extended band capped to strip, both edges (0.7.22)`);
+      assert.deepEqual([panel.x, panel.width, panel.y, panel.height], [0, W, Math.min(userY, CH - userH), userH],
+        `${t.id} ${W}x${CH}: saved extended band at his height, both edges (0.7.23)`);
       assert.ok(panel.gradientStops?.some((c) => typeof c === 'string'
         && (effectiveTextContrast({ fill: c }, t.bg) || 0) >= 1.15), `${t.id}: colour visible`);
       assert.ok(f.some((x) => x.type === 'text' && x.id === `${t.id}-title`), `${t.id}: title kept above`);
@@ -892,7 +891,7 @@ console.log('PASS 0.7.20 band extension stays both edges during handle drag, col
       const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan, bounds });
       const br = bandStripRect(pl, panel, { y: 0, height: pl.pageHeightPx });
       assert.ok(br && br.x === 0 && br.width === pl.pageWidthPx, `${t.id}: PDF both edges`);
-      assert.ok(Math.abs(br.height - panel.height * pl.scale) <= 1 && br.height <= 0.256 * pl.destHeight + 1,
+      assert.ok(Math.abs(br.height - panel.height * pl.scale) <= 1 && br.height <= pl.destHeight + 1,
         `${t.id} ${W}x${CH}: PDF band strip height ${br.height}`);
       // Unsized saved whole-board height still capped (0.7.18).
       const unsized = fitFieldTemplatePanels(base.map((x) => x.id === p0.id
@@ -920,7 +919,7 @@ console.log('PASS 0.7.21 band extends by his handles (not frozen), both edges, c
       const f = fitFieldTemplatePanels(saved, W, CH);
       const panel = f.find((x) => x.id === p0.id);
       assert.deepEqual([panel.x, panel.width], [0, W], `${t.id} ${W}x${CH}: band both edges`);
-      assert.ok(panel.height <= CH * 0.256 + 1, `${t.id} ${W}x${CH}: band strip not board ${panel.height}/${CH}`);
+      assert.equal(panel.height, CH, `${t.id} ${W}x${CH}: his whole-board band height kept, texts above ${panel.height}/${CH}`);
       assert.ok(panel.gradientStops?.some((c) => typeof c === 'string'
         && (effectiveTextContrast({ fill: c }, t.bg) || 0) >= 1.15), `${t.id}: colour visible`);
       for (const part of ['title', 'sub']) {
@@ -942,9 +941,54 @@ console.log('PASS 0.7.21 band extends by his handles (not frozen), both edges, c
           `${t.id} ${W}x${CH} ${tx.id}: PDF text inside trim ${Math.round(left)}..${Math.round(right)}`);
       }
       const br = bandStripRect(pl, { ...panel, height: CH, userSizedPanel: true }, { y: 0, height: pl.pageHeightPx });
-      assert.ok(br && br.x === 0 && br.width === pl.pageWidthPx && br.height <= 0.256 * pl.destHeight + 1,
+      assert.ok(br && br.x === 0 && br.width === pl.pageWidthPx && br.height <= pl.destHeight + 1,
         `${t.id}: PDF band strip both edges`);
     }
   }
 }
 console.log('PASS 0.7.22 band strip height, both edges, colour, texts above uncropped editor+PDF saved: all modern templates');
+
+// 0.7.23, Hilal «ماهذا عاد الشريط لتجميد» + ten optional
+// gradient colours for all fields («عشره»): from the old capped
+// height the handles extend again (bottom/top/shrink, up to the
+// whole board), both edges, colour visible, texts above, saved
+// height kept, PDF at his height; each of the 10 presets applies
+// to the band in every modern template and survives refit.
+{
+  const { GRADIENT_PRESETS, applyGradientPreset } = await import('../src/editor/shapeGradient.js');
+  assert.equal(Object.keys(GRADIENT_PRESETS).length, 10, 'ten gradient presets');
+  const app = readSrc('src/App.jsx', 'utf8');
+  for (const name of Object.keys(GRADIENT_PRESETS))
+    assert.ok(app.includes(`applyGradientPreset(active,'${name}')`), `gradient button ${name} in shape properties (all fields)`);
+  for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
+    for (const [W, CH] of [[900, 300], [900, 900], [900, 1350], [900, 2700], [1575, 2363]]) {
+      const base = fitFieldTemplatePanels(buildFieldTemplateItems(t, {}), W, CH);
+      const p0 = base.find((x) => x.id === `${t.id}-panel`);
+      const cappedH = Math.floor(CH * 0.256);
+      for (const scale of [0.25, 0.4, 1]) {
+        const oldBox = { x: 0, y: 0, width: W * scale, height: cappedH * scale, rotation: 0 };
+        const bb = boundShapeBox(oldBox, { x: 40 * scale, y: 0, width: (W - 80) * scale, height: CH * 0.8 * scale, rotation: 0 }, scale, W, CH, { bandExtension: true, bandMaxHeight: cappedH });
+        assert.deepEqual([bb.x, bb.width, bb.height], [0, W * scale, CH * 0.8 * scale], `${t.id} ${W}x${CH}: extends past old cap, both edges`);
+        const sb = boundShapeBox(oldBox, { x: 0, y: 0, width: W * scale, height: cappedH / 2 * scale, rotation: 0 }, scale, W, CH, { bandExtension: true });
+        assert.ok(sb.height < oldBox.height, `${t.id}: shrink still works`);
+      }
+      for (const name of Object.keys(GRADIENT_PRESETS)) {
+        const chosen = base.map((x) => x.id === p0.id ? { ...x, ...applyGradientPreset(x, name), height: Math.round(CH * 0.7), y: 0, userMovedPanel: true, userSizedPanel: true } : x);
+        const f = fitFieldTemplatePanels(chosen, W, CH);
+        const panel = f.find((x) => x.id === p0.id);
+        assert.equal(panel.gradientPreset, name, `${t.id} ${name}: chosen gradient kept after refit`);
+        assert.deepEqual(panel.gradientStops, GRADIENT_PRESETS[name], `${t.id} ${name}: stops kept`);
+        assert.deepEqual([panel.x, panel.width, panel.height], [0, W, Math.round(CH * 0.7)], `${t.id} ${name}: both edges at his height`);
+        assert.ok(f.some((x) => x.type === 'text' && x.id === `${t.id}-title`), `${t.id} ${name}: title above band`);
+        const bounds = designContentBounds(f, W, CH, { background: t.bg });
+        const plan = planPrintPdf({ widthCm: 100, heightCm: 100 * CH / W, bleedMm: 5 });
+        const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan, bounds });
+        const br = bandStripRect(pl, panel, { y: 0, height: pl.pageHeightPx });
+        assert.ok(br && br.x === 0 && br.width === pl.pageWidthPx, `${t.id} ${name}: PDF both edges`);
+        assert.deepEqual(br.gradientStops, GRADIENT_PRESETS[name], `${t.id} ${name}: PDF gradient`);
+        assert.ok(Math.abs(br.height - panel.height * pl.scale) <= 1, `${t.id} ${name}: PDF at his height`);
+      }
+    }
+  }
+}
+console.log('PASS 0.7.23 band extends past old cap (not frozen), both edges, 10 optional gradients all fields editor+PDF saved: all modern templates');

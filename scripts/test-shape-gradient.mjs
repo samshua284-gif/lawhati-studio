@@ -181,4 +181,10 @@ check('pixel direction proof, all kinds/presets/orientations', () => {
     assert.ok(app.includes(m), 'notice: ' + m);
 });
 
+check('ten optional gradient presets (0.7.23)', () => {
+  assert.equal(Object.keys(GRADIENT_PRESETS).length, 10);
+  const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  for (const name of Object.keys(GRADIENT_PRESETS))
+    assert.ok(app.includes(`applyGradientPreset(active,'${name}')`), `button ${name}`);
+});
 console.log(`shape-gradient: ${n} PASS`);

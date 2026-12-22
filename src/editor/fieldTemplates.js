@@ -408,13 +408,13 @@ export function buildFieldTemplateItems(t, company = {}) {
     if (t.layout === 0) {
       shape('panel', 'rectangle', 0, 0, 900, H * 0.16, {
         fill: t.accent, stroke: t.accent,
-        gradientStops: [0, t.accent, 1, t.gold], gradientPreset: 'custom', gradientDirection: 'horizontal', bandMaxHeight: R(H * 0.256) });
+        gradientStops: [0, t.accent, 1, t.gold], gradientPreset: 'custom', gradientDirection: 'horizontal', bandMaxHeight: R(H) });
       shape('bar', 'rectangle', 350, ml.barY, 200, 8, { fill: t.accent, stroke: t.accent, radius: 4 });
       shape('dot', 'ellipse', 790, H - 92, 64, 64, { fill: t.accent, stroke: t.accent, opacity: 0.85 });
     } else {
       shape('panel', 'rectangle', 0, H * 0.84, 900, H * 0.16, {
         fill: t.accent, stroke: t.accent,
-        gradientStops: [0, t.gold, 1, t.accent], gradientPreset: 'custom', gradientDirection: 'horizontal', bandMaxHeight: R(H * 0.256) });
+        gradientStops: [0, t.gold, 1, t.accent], gradientPreset: 'custom', gradientDirection: 'horizontal', bandMaxHeight: R(H) });
       shape('bar', 'rectangle', 60, ml.barY, 120, 10, { fill: t.accent, stroke: t.accent, radius: 5 });
       shape('dot', 'ellipse', tall ? 46 : 800, tall ? H * 0.12 + 34 : 24, 44, 44, { fill: t.gold, stroke: t.gold, opacity: 0.9 });
     }
@@ -1307,7 +1307,9 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       // strip: his height is honoured only up to 1.6x the
       // template strip (~25.6% of the board), saved whole-board
       // heights repaired, all templates/orientations.
-      const bandMaxH = Math.max(8, Math.floor(bandH * 1.6));
+      // 0.7.23: no strip cap (it froze the band at the cap);
+      // his sized height is honoured up to the whole board.
+      const bandMaxH = Math.max(8, CH);
       const userH = it.userSizedPanel
         ? Math.max(8, Math.min(bandMaxH, R(Number(it.height) || bandH))) : bandH;
       const userY = it.userMovedPanel
@@ -1325,10 +1327,11 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       const stops = Array.isArray(it.gradientStops)
         ? it.gradientStops.filter((v) => typeof v === 'string') : [];
       const colours = stops.length ? stops : [it.fill];
-      const visible = (Number(it.opacity ?? 1) || 0) >= 0.05 && colours.some((c) => {
+      const deliberatePreset = ['gold','sunset','ocean','forest','rose','amber','violet','turquoise','crimson','night'].includes(it.gradientPreset);
+      const visible = deliberatePreset || ((Number(it.opacity ?? 1) || 0) >= 0.05 && colours.some((c) => {
         const ratio = effectiveTextContrast({ fill: c, opacity: it.opacity ?? 1 }, t.bg);
         return ratio !== null && ratio >= 1.15;
-      });
+      }));
       patch = { x: 0, y: userY ?? (t.layout === 0 ? 0 : CH - userH), width: W, height: userH, ...(Number(it.rotation) ? { rotation: 0 } : {}),
         bandMaxHeight: bandMaxH,
         effectDefaults: { fill: t.accent, stroke: t.accent, strokeWidth: 0,

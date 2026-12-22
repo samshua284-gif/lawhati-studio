@@ -7,11 +7,21 @@
 // Konva props and SVG defs so editor, PNG/PDF (stage render) and
 // SVG all show the same gradient.
 
+// 0.7.23, Hilal liked the transparent band gradient (banner and
+// fabric) and ordered ten optional gradient colours for all
+// fields: «عشره». Optional only — nothing changes until he taps
+// one in shape properties, in every field/template/orientation.
 export const GRADIENT_PRESETS = {
   gold: [0, '#f7d774', 1, '#d97706'],
   sunset: [0, '#ff6b6b', 1, '#7c3aed'],
   ocean: [0, '#22d3ee', 1, '#1d4ed8'],
   forest: [0, '#86efac', 1, '#166534'],
+  rose: [0, '#e0e7ff', 1, '#ec4899'],
+  amber: [0, '#111827', 1, '#f59e0b'],
+  violet: [0, '#c4b5fd', 1, '#6d28d9'],
+  turquoise: [0, '#99f6e4', 1, '#0f766e'],
+  crimson: [0, '#fecaca', 1, '#b91c1c'],
+  night: [0, '#38bdf8', 1, '#1e3a8a'],
 };
 
 export const GRADIENT_DIRECTIONS = ['horizontal', 'vertical', 'diagonal'];
