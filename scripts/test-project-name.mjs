@@ -96,3 +96,7 @@ assert.equal('محل/النور: فرع*1?.json'.replace(jsPattern, '_'), 'مح�
 assert.equal(pluginCall.fileName, 'لافتة محل النور - عمودي.json');
 
 console.log('project name ok');
+
+assert.equal(projectFileName('تصميم','vertical','banner'),'تصميم - بنرات - عمودي.json');
+assert.equal(projectFileName('تصميم - بنرات - عمودي','horizontal','sign'),'تصميم - لافتات - أفقي.json');
+console.log('PASS field in saved file name');

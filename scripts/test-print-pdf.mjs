@@ -145,7 +145,9 @@ const downloadJava = readFileSync(new URL('../native/android/PublicDownloadPlugi
 assert.ok(downloadJava.includes('!"application/pdf".equals(mimeType)'),
   'PublicDownload accepts application/pdf');
 assert.ok(downloadJava.includes('".pdf"'), 'PublicDownload keeps the .pdf extension');
-assert.ok(app.includes('printPdfFileName(projectName,boardOrientation(print))'));
+assert.ok(app.includes('printPdfFileName(projectName,boardOrientation(print),print.kind)'));
+assert.equal(printPdfFileName('تصميم','vertical','banner'),'تصميم - بنرات - عمودي.pdf');
+assert.equal(printPdfFileName('تصميم - بنرات - عمودي','horizontal','fabric'),'تصميم - أقمشة - أفقي.pdf');
 assert.ok(!app.includes('win.print()'), 'no browser print window for the PDF');
 assert.ok(app.includes('دقة PDF الفعلية') && app.includes('بكسل PDF الفعلي'));
 

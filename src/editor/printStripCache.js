@@ -65,9 +65,9 @@ export function printStripCacheKey({
 } = {}) {
   const state = { h1: 0xdeadbeef, h2: 0x41c6ce57 };
   hashValue({
-    // 0.7.9: key version bumped so strips rendered with the
-    // spread/top-small stack geometry are never reused.
-    v: 13,
+    // 0.7.10: key version bumped so strips rendered with the
+    // tight Arabic line spacing (shadda overlap) are never reused.
+    v: 14,
     items: items || [],
     canvasWidth, canvasHeight, background, primaryColor,
     print: print || null, orientation: orientation || null,

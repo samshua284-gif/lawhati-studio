@@ -19,16 +19,31 @@ export function orientationLabel(orientation) {
   return orientation === 'vertical' ? 'عمودي' : 'أفقي';
 }
 
+// 0.7.10, Hilal: «هل يمكن بعد حفظ الملف يظهر في التسميه اي مجال
+// هو» — every saved file name carries its print field too:
+// «اسم المشروع - بنرات - عمودي.pdf».
+export const FIELD_LABELS = {
+  sign: 'لافتات', banner: 'بنرات', fabric: 'أقمشة',
+  sticker: 'استيكر', paper: 'مطبوعات ورقية',
+};
+export function fieldLabel(field) {
+  return FIELD_LABELS[field] || '';
+}
+export function savedFileName(name, field, orientation, ext) {
+  const base = baseProjectName(name) || DEFAULT_PROJECT_FILE_BASE;
+  const parts = [base, fieldLabel(field), orientationLabel(orientation)].filter(Boolean);
+  return parts.join(' - ') + '.' + ext;
+}
+
 // The stored project name never carries the suffix itself, so saving
 // again in the other orientation swaps it instead of stacking it.
 export function baseProjectName(name) {
   return cleanProjectName(name).replace(/\.json$/i, '').trim()
-    .replace(/\s*-\s*(عمودي|أفقي)$/, '').trim().replace(/[. ]+$/, '');
+    .replace(/\s*-\s*(عمودي|أفقي)$/, '').replace(/\s*-\s*(لافتات|بنرات|أقمشة|استيكر|مطبوعات ورقية)$/, '').trim().replace(/[. ]+$/, '');
 }
 
-export function projectFileName(name, orientation) {
-  const base = baseProjectName(name) || DEFAULT_PROJECT_FILE_BASE;
-  return base + ' - ' + orientationLabel(orientation) + '.json';
+export function projectFileName(name, orientation, field) {
+  return savedFileName(name, field, orientation, 'json');
 }
 
 // The name travels inside the file; opening restores it so the app
@@ -39,7 +54,7 @@ export function projectNameFromFile(payloadName, fileName) {
   const inner = baseProjectName(payloadName);
   if (inner) return inner;
   if (typeof fileName !== 'string') return '';
-  const base = fileName.replace(/\.json$/i, '').replace(/\s*\(\d+\)$/, '').trim();
+  const base = fileName.replace(/\.(json|pdf|png|svg)$/i, '').replace(/\s*\(\d+\)$/, '').trim();
   const cleaned = baseProjectName(base);
   if (!cleaned || cleaned === DEFAULT_PROJECT_FILE_BASE) return '';
   return cleaned;

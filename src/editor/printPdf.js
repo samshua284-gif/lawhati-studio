@@ -4,7 +4,7 @@
 // budget instead of pretending to be 300 DPI: the plan reports the
 // effective DPI the file will really carry, and the preflight shows
 // it before export. No misleading numbers.
-import { baseProjectName, orientationLabel, DEFAULT_PROJECT_FILE_BASE } from './projectName.js';
+import { savedFileName } from './projectName.js';
 
 export const PRINT_TARGET_DPI = 300;
 // ~20 megapixels: an A3 page at 300 DPI (17.4 MP) fits whole; a
@@ -121,9 +121,8 @@ export function planPrintPdf({
   };
 }
 
-export function printPdfFileName(name, orientation) {
-  const base = baseProjectName(name) || DEFAULT_PROJECT_FILE_BASE;
-  return base + ' - ' + orientationLabel(orientation) + '.pdf';
+export function printPdfFileName(name, orientation, field) {
+  return savedFileName(name, field, orientation, 'pdf');
 }
 
 const fmt = n => {

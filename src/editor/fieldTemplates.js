@@ -13,6 +13,53 @@ import { stampTextDefaults } from './templates.js';
 import { estimatedTextLines } from './boardOrientation.js';
 import { companyLine } from './companyLine.js';
 
+// 0.7.10, Hilal «اصلحيهم»: shadda + its stroke on the second
+// title line rose into the first line at lineHeight 1.2.
+// Arabic text (all templates, saved designs too) keeps enough
+// line spacing for diacritics; stack spacing below then pushes
+// following lines clear. Editor and PDF share these items.
+export function arabicLineHeightFloor(item) {
+  const text = String(item?.text || '');
+  if (!/[\u0600-\u06FF]/.test(text)) return 0;
+  const diacritic = /[\u064B-\u065F\u0670]/.test(text);
+  return diacritic ? 1.55 : (/\r?\n/.test(text) ? 1.45 : 0);
+}
+export function repairArabicLineHeight(items) {
+  let changed = false;
+  const next = (items || []).map((it) => {
+    if (!it || it.type !== 'text') return it;
+    const floor = arabicLineHeightFloor(it);
+    if (!floor || (Number(it.lineHeight) || 0) >= floor) return it;
+    changed = true;
+    return { ...it, lineHeight: floor,
+      ...(it.textDefaults ? { textDefaults: { ...it.textDefaults,
+        lineHeight: Math.max(floor, Number(it.textDefaults.lineHeight) || 0) } } : {}) };
+  });
+  if (!changed) return items;
+  // Raising line spacing grows each text box downward; push any
+  // following text that the growth now overlaps down by the same
+  // amount (cascading), so no line sits on the next in any
+  // template. Deliberate gaps larger than the growth stay.
+  const out = next.map((it) => ({ ...it }));
+  const isClassic = (it) => FIELD_TEMPLATES.some((t) => t.style === 'classic' && typeof it.id === 'string' && it.id.startsWith(`${t.id}-`));
+  const texts = out.filter((it) => it.type === 'text' && !it.hidden && !isClassic(it))
+    .sort((a, b) => (Number(a.y) || 0) - (Number(b.y) || 0));
+  for (let i = 0; i < texts.length; i++) {
+    const a = texts[i];
+    const lines = Math.max(1, String(a.text || '').split(/\r?\n/).length);
+    const aBottom = (Number(a.y) || 0) + lines * (Number(a.fontSize) || 24)
+      * (Number(a.lineHeight) || 1.2);
+    for (let j = i + 1; j < texts.length; j++) {
+      const b = texts[j];
+      const xOverlap = (Number(b.x) || 0) < (Number(a.x) || 0) + (Number(a.width) || 0)
+        && (Number(a.x) || 0) < (Number(b.x) || 0) + (Number(b.width) || 0);
+      if (xOverlap && (Number(b.y) || 0) < aBottom - 2 && (Number(b.y) || 0) >= (Number(a.y) || 0))
+        b.y = Math.round(aBottom + 3);
+    }
+  }
+  return out;
+}
+
 export const FIELD_TEMPLATES = [
   // لافتات ولوحات — shop signage, large landscape.
   { id: 'field-sign-modern-neon', field: 'sign', style: 'modern', layout: 0, w: 300, h: 100,
@@ -503,7 +550,7 @@ export function dedupeFieldTemplateTexts(rawItems) {
 }
 
 export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
-  const items = dedupeFieldTemplateTexts(repairClassicTitleItems(repairFieldTextContrast(rawItems)));
+  const items = repairArabicLineHeight(dedupeFieldTemplateTexts(repairClassicTitleItems(repairFieldTextContrast(rawItems))));
   const W = Math.max(1, Number(canvasWidth) || 900);
   const CH = Math.max(1, Number(canvasHeight) || 300);
   // 0.7.2: repair saved wide modern designs whose stack overlaps
