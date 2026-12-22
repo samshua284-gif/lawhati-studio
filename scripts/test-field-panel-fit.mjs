@@ -13,7 +13,7 @@ import { shapeResetPlan, elementResetPlan } from '../src/editor/sectionResets.js
 import { applyBackgroundToItems } from '../src/editor/boardBackground.js';
 import { boundShapeBox } from '../src/editor/shapeTransform.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.41');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.42');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -308,7 +308,7 @@ console.log('PASS 0.7.7 composition: all 20 templates portrait/landscape stack c
 // restore and project import all fit panels to the frame.
 const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 for (const needle of [
-  'fitFieldTemplatePanels} from \'./editor/fieldTemplates.js\'',
+  'fitFieldTemplatePanels,structuralPartOf} from \'./editor/fieldTemplates.js\'',
   'clampImages(fitFieldTemplatePanels(cur,canvasWidth,canvasHeight))',
   'fitFieldTemplatePanels(removeStrayPlaceholderTexts(result.items,company).items,canvasWidth,canvasHeight)',
   'fitPanelsForPrint(removeStrayPlaceholderTexts(applyCompanyDataToPaperItems(tpl,copy(snap.items),company),company).items,snap.print||print)',

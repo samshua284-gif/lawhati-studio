@@ -593,19 +593,58 @@ export function repairFieldTextContrast(items) {
   return changed ? next : items;
 }
 
+// 0.7.42, Hilal «يوجد اكثر من شريط الوان في القالب» (classic
+// banner at 175% covered by two orange bands): structural
+// template pieces escaped the 0.7.40 cleanup whenever their id
+// was not exactly *-panel/*-bar/*-dot/*-pill — a duplicated
+// piece gets a copy<timestamp> id and keeps its template
+// fingerprints (bandMaxHeight, userMovedPanel, effectDefaults),
+// a copied piece can carry -copy/-2 suffixes, and a foreign
+// template of the SAME style left its own frame/bands beside
+// the primary's. One canonical structural set per template:
+// modern = one panel, one bar, one dot, one pill; classic =
+// eight frame bars, four stars, two rules. Every other
+// structural piece, fingerprinted copy, or fingerprinted
+// board-covering colour band drops whole on load/open/save/
+// print, every field/template/orientation. A shape the user
+// added himself (userShape stamp, or no template fingerprint)
+// stays exactly as he made it.
+export function structuralPartOf(id) {
+  const tokens = String(id || '').split('-').filter(Boolean);
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (/^(panel|bar|dot|pill)\d*$/.test(tok)) return tok.replace(/\d+$/, '');
+    if (tok === 'frame' && (tokens[i + 1] === 'outer' || tokens[i + 1] === 'inner')) {
+      const side = tokens[i + 2];
+      return ['top', 'bottom', 'left', 'right'].includes(side)
+        ? `frame-${tokens[i + 1]}-${side}` : `frame-${tokens[i + 1]}`;
+    }
+    if (tok === 'star' && ['tl', 'tr', 'bl', 'br'].includes(tokens[i + 1]))
+      return `star-${tokens[i + 1]}`;
+    if (tok === 'rule' && (tokens[i + 1] === 'top' || tokens[i + 1] === 'bottom'))
+      return `rule-${tokens[i + 1]}`;
+  }
+  return null;
+}
+const MODERN_PARTS = ['panel', 'bar', 'dot', 'pill'];
+const isClassicPart = (part) => !!part && !MODERN_PARTS.includes(part);
+
 // 0.7.9, Hilal «اقمشه»: duplicate title/sub on the board — a
 // saved hybrid carrying two templates' texts (or the same item
-// twice). Keep the primary template (most items, panel/frame
-// counts double) and drop exact-id duplicates plus other
-// templates' texts duplicating a primary text, all templates.
-export function dedupeFieldTemplateTexts(rawItems) {
+// twice). Keep the primary template (its texts weigh most, so
+// leftover bands can never outvote the template they hide in)
+// and drop exact-id duplicates plus other templates' texts
+// duplicating a primary text, all templates.
+export function dedupeFieldTemplateTexts(rawItems, canvasWidth = 900, canvasHeight = 300) {
   const items = rawItems || [];
+  const W = Math.max(1, Number(canvasWidth) || 900);
+  const CH = Math.max(1, Number(canvasHeight) || 300);
   const counts = new Map();
   for (const it of items) {
     if (!it || typeof it.id !== 'string') continue;
     const t = FIELD_TEMPLATES.find((x) => it.id.startsWith(`${x.id}-`));
     if (!t) continue;
-    const w = /-(panel|frame-)/.test(it.id) ? 2 : 1;
+    const w = it.type === 'text' ? 3 : 1;
     counts.set(t.id, (counts.get(t.id) || 0) + w);
   }
   if (!counts.size) return rawItems;
@@ -629,28 +668,43 @@ export function dedupeFieldTemplateTexts(rawItems) {
         && primaryTexts.has(String(it.text || '').trim())) {
       changed = true; return false;
     }
-    // 0.7.40, Hilal «القالب اكتشفت ان داخله شريط شفاف»:
-    // a transparent band was hiding inside a classic template
-    // (expanded to cover the board, title invisible on it).
+    // 0.7.40 + 0.7.42: one canonical structural set (above).
     // Classic templates have no panel/bar/dot/pill at all and
-    // modern templates have no classic frame/star/rule: any
-    // such structural piece — own id, another template's id,
-    // or a copied *-panel shape — is a hybrid leftover and
-    // drops whole on load/open/save/print, every field and
-    // orientation. User shapes with their own ids stay.
-    if (primary?.style === 'classic' && it.type === 'shape'
-        && /-(panel|bar|dot|pill)$/.test(it.id)) {
-      changed = true; return false;
+    // modern templates have no classic frame/star/rule; a
+    // second copy of any structural piece — variant id,
+    // foreign template of either style, duplicated copy id
+    // carrying template fingerprints, or a fingerprinted
+    // board-covering colour band — is a leftover and drops
+    // whole. The user's own shapes stay.
+    if (it.type === 'shape' && primary && !it.userShape) {
+      const spart = structuralPartOf(it.id);
+      const canonical = spart && it.id === `${primaryId}-${spart}`;
+      if (spart && !canonical) { changed = true; return false; }
+      if (spart && canonical
+          && ((primary.style === 'classic' && MODERN_PARTS.includes(spart))
+            || (primary.style === 'modern' && isClassicPart(spart)))) {
+        changed = true; return false;
+      }
+      if (!spart) {
+        const bandPrint = it.bandMaxHeight !== undefined
+          || it.userMovedPanel || it.userSizedPanel;
+        const copyPrint = /^copy\d/.test(it.id) && !!it.effectDefaults;
+        const coversBoard = it.shapeKind === 'rectangle'
+          && ((Number(it.width) || 0) >= W * 0.55
+            && (Number(it.height) || 0) >= CH * 0.55
+            || (Number(it.width) || 0) >= 495
+            && (Number(it.height) || 0) >= fieldTemplateCanvasHeight(primary) * 0.55);
+        const gradientPrint = !!(it.gradientPreset
+          || (Array.isArray(it.gradientStops) && it.gradientStops.length));
+        if (bandPrint || copyPrint || (coversBoard && gradientPrint)) {
+          changed = true; return false;
+        }
+      }
     }
     if (!t) return true;
     if (seenIds.has(it.id)) { changed = true; return false; }
     seenIds.add(it.id);
     const part = it.id.slice(t.id.length + 1);
-    if (primary?.style === 'modern'
-        && (/^frame-/.test(part) || part.startsWith('star-')
-          || part === 'rule-top' || part === 'rule-bottom')) {
-      changed = true; return false;
-    }
     // 0.7.11, Hilal «اقمشه»: duplicate sub/pill landscape,
     // portrait band floating — hybrid leftovers from another
     // template (stack texts, pill, panel, bar, dot) drop whole
@@ -672,7 +726,7 @@ export function dedupeFieldTemplateTexts(rawItems) {
 export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
   const W = Math.max(1, Number(canvasWidth) || 900);
   const CH = Math.max(1, Number(canvasHeight) || 300);
-  const items = repairArabicLineHeight(dedupeFieldTemplateTexts(repairClassicTitleItems(repairFieldTextContrast(rawItems))), CH);
+  const items = repairArabicLineHeight(dedupeFieldTemplateTexts(repairClassicTitleItems(repairFieldTextContrast(rawItems)), W, CH), CH);
   // 0.7.2: repair saved wide modern designs whose stack overlaps
   // the band/bar (old titleY=42 with contact, 75/54 without).
   // Only template texts still at their stamped default geometry

@@ -11,7 +11,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.41');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.42');
 
 const LONG = 'تشكيلات جديدة بألوان متعددة ومقاسات مختلفة';
 const VERY_LONG = 'عروض وتشكيلات جديدة بألوان متعددة ومقاسات مختلفة لجميع الأذواق والمناسبات';
@@ -74,6 +74,6 @@ for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
 const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 assert.ok(app.includes('fitFieldTemplatePanels(next,w,h).map('), 'clampImages refits pill on update/commit');
 const cache = readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8');
-assert.match(cache, /v: 40,/, 'strip cache key v40 (no split-stack strips reused)');
+assert.match(cache, /v: 42,/, 'strip cache key v42 (no split-stack strips reused)');
 
 console.log('PASS offer pill fit: auto-sizes to glyph width+padding centred, long/short/very-long Arabic, all modern field templates, saved dark pill repaired, font shrink/restore, PDF centred in trim, update wiring, cache v3');

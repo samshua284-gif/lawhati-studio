@@ -338,6 +338,7 @@ export const STRINGS={
  "البريد الإلكتروني": "Email",
  " بمقاسه الفعلي؛ جميع النصوص والأشكال قابلة للتعديل.": " at its actual size; all text and shapes are editable.",
  "تم تكرار العنصر.": "Element duplicated.",
+ "هذا جزء من القالب ولا يُكرَّر؛ أضف شكلًا جديدًا من الأشكال.": "This is part of the template and cannot be duplicated; add a new shape from Shapes.",
  "تعذر قراءة أبعاد الصورة؛ جرّب ملف صورة آخر.": "Could not read the image dimensions; try another image file.",
  "تم تكبير الصورة محلياً إلى ": "Image enlarged locally to ",
  " هذا تكبير فقط دون ضبط إضاءة أو حدّة؛ لم تُستعد تفاصيل غير موجودة في الأصل. يمكنك الآن حفظ النسخة الناتجة على جهازك.": " This is enlargement only, with no lighting or sharpness adjustment; details not in the original were not restored. You can now save the resulting copy to your device.",
