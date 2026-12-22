@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { boardOrientation, switchBoardOrientation, orientationTargetSize, canvasHeightFor, estimatedTextLines } from '../src/editor/boardOrientation.js';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fitFieldTemplatePanels } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.4');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.5');
 
 // Square fabric 100x100 -> vertical visibly portrait, reversible.
 const t = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-modern-1')
@@ -67,10 +67,10 @@ for (const needle of [
 assert.ok(!canvas.includes("setSelected(item.id);onTapItem?.(item.id);}"),
   'no unconditional editor open from text gate');
 
-console.log('PASS fabric vertical: square->portrait 66.7x100 reversible, broken title repaired centred, handles never open text editor, unselected tap still does');
+console.log('PASS fabric vertical: square->portrait 66.7x100 reversible, broken title repaired centred, handles/canvas tap never open text editor');
 
 // Banner portrait (Hilal «عمودي في البنزات قياسين»): spread
-// stack compacted + centred, band on top edge, all sizes.
+// stack compacted + anchored to band, band on top edge, all sizes.
 for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
   const spread = buildFieldTemplateItems(bt, { name: 'x', phone: '1' })
     .map((it) => ({ ...it, y: R9(it.y) }));
@@ -81,8 +81,15 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
   assert.ok(title && sub && offer, `${bt.id} stack present`);
   assert.ok(sub.y - title.y < 160, `${bt.id} title-sub compact ${sub.y - title.y}`);
   assert.ok(offer.y - sub.y < 160, `${bt.id} sub-offer compact ${offer.y - sub.y}`);
-  const centre = (title.y + offer.y) / 2;
-  assert.ok(Math.abs(centre - 1350) < 220, `${bt.id} stack centred ${centre}`);
+  // 0.7.5: band + bar + stack one composition, no huge gap.
+  if (bt.style === 'modern' && bt.layout === 0)
+    assert.ok(title.y - by('panel').height >= 30 && title.y - by('panel').height <= 90,
+      `${bt.id} stack anchored under band gap ${title.y - by('panel').height}`);
+  if (bt.style === 'modern' && bt.layout === 1)
+    assert.ok(by('panel').y - (offer.y + 60) >= 0 && by('panel').y - (offer.y + 60) <= 160,
+      `${bt.id} stack anchored above band`);
+  if (bt.style === 'classic')
+    assert.ok(title.y <= 140, `${bt.id} stack anchored under frame top ${title.y}`);
   const panel = by('panel');
   if (panel && bt.layout === 0) assert.equal(panel.y, 0, `${bt.id} band top edge`);
   if (panel && bt.layout === 1) assert.equal(panel.y + panel.height, 2700, `${bt.id} band bottom edge`);
@@ -93,7 +100,7 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
   assert.equal(fitFieldTemplatePanels(moved, 900, 2700)
     .find((x) => x.id === title.id).y, title.y + 300, `${bt.id} deliberate move stays`);
 }
-console.log('PASS banner portrait: compact centred stack, band on edge, idempotent, deliberate edits stay');
+console.log('PASS banner portrait: compact stack anchored to band (no huge gap), band on edge, idempotent, deliberate edits stay');
 
 // 0.7.4, Hilal field failure after 0.7.3: banner portrait still
 // spread, band floating below top (editor + PDF, two sizes).
@@ -110,7 +117,7 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
     const by = (part) => fit.find((x) => x.id === `${bt.id}-${part}`);
     assert.ok(by('sub').y - by('title').y < 160, `${bt.id} ${W}x${CH} old-marker spread re-stacked`);
     assert.ok(by('offer').y - by('sub').y < 160, `${bt.id} ${W}x${CH} offer compact`);
-    assert.equal(by('title').portraitFitV, 2, `${bt.id} new marker version`);
+    assert.equal(by('title').portraitFitV, 3, `${bt.id} new marker version`);
     const panel = by('panel');
     if (panel && bt.layout === 0) {
       assert.equal(panel.y, 0, `${bt.id} band top edge editor`);
