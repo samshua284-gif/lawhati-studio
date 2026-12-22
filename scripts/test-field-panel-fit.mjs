@@ -13,7 +13,7 @@ import { shapeResetPlan, elementResetPlan } from '../src/editor/sectionResets.js
 import { applyBackgroundToItems } from '../src/editor/boardBackground.js';
 import { boundShapeBox } from '../src/editor/shapeTransform.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.27');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.28');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -615,9 +615,9 @@ for (const t of FIELD_TEMPLATES) {
     const plan = shapeResetPlan(changedShape, '#e9b94f');
     assert.ok(plan.changed, `${orig.id}: shape reset changed`);
     assert.equal(plan.patch.fill, orig.effectDefaults.fill, `${orig.id}: fill restored`);
-    assert.equal(plan.patch.opacity, 1); assert.equal(plan.patch.shadowBlur, 0);
+    assert.equal(plan.patch.opacity, orig.opacity ?? 1, `${orig.id}: natural opacity`); assert.equal(plan.patch.shadowBlur, 0);
     const ep = elementResetPlan({ ...orig, rotation: 40, opacity: 0.5, stroke: '#000000', strokeWidth: 7 });
-    assert.ok(ep.changed && ep.patch.rotation === 0 && ep.patch.opacity === 1, `${orig.id}: element reset`);
+    assert.ok(ep.changed && ep.patch.rotation === 0 && ep.patch.opacity === (orig.opacity ?? 1), `${orig.id}: element reset natural opacity`);
     assert.equal(ep.patch.stroke, orig.effectDefaults.stroke, `${orig.id}: border restored`);
   }
   // Saved without stamp gets canonical defaults in fit.
@@ -626,6 +626,37 @@ for (const t of FIELD_TEMPLATES) {
   assert.ok(refit.filter((x) => x.type === 'shape').every((x) => x.effectDefaults), `${t.id}: saved shapes stamped`);
 }
 console.log('PASS 0.7.15 shape+element reset restore original: all 20 templates');
+
+// 0.7.28, Hilal: enlarged white dot, reset did not return it.
+// Both resets restore natural geometry + clear user-moved flags,
+// every modern template (all five fields) x portrait/landscape,
+// saved round-trip, refit stable (editor + PDF geometry source).
+for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
+  for (const [W, CH] of [[900, 1350], [900, 300], [1575, 2363]]) {
+    const base = fitFieldTemplatePanels(buildFieldTemplateItems(t, {}), W, CH);
+    const dot0 = base.find((x) => x.id === `${t.id}-dot`);
+    const big = base.map((x) => x.id === dot0.id
+      ? { ...x, x: 80, y: 300, width: 260, height: 150, opacity: 1,
+          userMovedElement: true, userMovedShape: true } : x);
+    const saved = JSON.parse(JSON.stringify(fitFieldTemplatePanels(big, W, CH)));
+    const dot = saved.find((x) => x.id === dot0.id);
+    assert.equal(dot.width, 260, `${t.id} ${W}x${CH}: his enlarged dot preserved before reset`);
+    for (const plan of [elementResetPlan(dot), shapeResetPlan(dot, '#e9b94f')]) {
+      assert.ok(plan.changed, `${t.id}: reset changed`);
+      assert.deepEqual([plan.patch.x, plan.patch.y, plan.patch.width, plan.patch.height],
+        [dot0.x, dot0.y, dot0.width, dot0.height], `${t.id} ${W}x${CH}: natural geometry`);
+      assert.equal(plan.patch.width, plan.patch.height, `${t.id}: dot round again`);
+      assert.equal(plan.patch.opacity, dot0.opacity ?? 1, `${t.id}: dot opacity original`);
+      assert.equal(plan.patch.userMovedShape, false, `${t.id}: flag cleared`);
+      const applied = fitFieldTemplatePanels(saved.map((x) => x.id === dot.id ? { ...x, ...plan.patch } : x), W, CH);
+      const after = applied.find((x) => x.id === dot.id);
+      assert.deepEqual([after.x, after.y, after.width, after.height],
+        [dot0.x, dot0.y, dot0.width, dot0.height], `${t.id}: refit/PDF geometry natural`);
+      assert.ok(!after.userMovedShape, `${t.id}: stays canonical`);
+    }
+  }
+}
+console.log('PASS 0.7.28 dot reset restores natural size/place: modern templates x orientations, saved+refit');
 
 // 0.7.17, Hilal «يجب إصلاح امتداد الشريط الشفاف لكل المجالات
 // اولا»: transparent band dragged away from its edge (saved

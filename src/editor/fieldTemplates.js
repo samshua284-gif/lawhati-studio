@@ -465,7 +465,9 @@ export function buildFieldTemplateItems(t, company = {}) {
       strokeWidth: Number(it.strokeWidth) || 0,
       gradientStops: it.gradientStops ?? null,
       gradientPreset: it.gradientPreset ?? null,
-      gradientDirection: it.gradientDirection ?? null } }));
+      gradientDirection: it.gradientDirection ?? null,
+      ...(it.type === 'shape' ? { geometry: { x: it.x, y: it.y,
+        width: it.width, height: it.height, opacity: it.opacity ?? 1 } } : {}) } }));
 }
 
 // 0.6.4, Hilal 2026-12-21: «اللون العلوي لايذهب مع العرض» — the
@@ -1163,7 +1165,8 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const g = offerPillGeometry(textPatches.has(it.id) ? { ...it, ...textPatches.get(it.id) } : it);
     pillPatches.set(`${t.id}-pill`, { x: g.x, y: R(((textPatches.get(it.id)?.y ?? Number(it.y)) || 0) - (g.height - g.fontSize * 1.2) / 2),
       width: g.width, height: g.height, radius: g.radius, fill: t.accent, stroke: t.accent,
-      effectDefaults: { fill: t.accent, stroke: t.accent, strokeWidth: 0, gradientStops: null, gradientPreset: null, gradientDirection: null } });
+      effectDefaults: { fill: t.accent, stroke: t.accent, strokeWidth: 0, gradientStops: null, gradientPreset: null, gradientDirection: null,
+        geometry: { x: g.x, y: R(((textPatches.get(it.id)?.y ?? Number(it.y)) || 0) - (g.height - g.fontSize * 1.2) / 2), width: g.width, height: g.height, opacity: 1 } } });
     pillPatches.set(it.id, { ...(textPatches.get(it.id) || {}), x: g.x, width: g.width, fontSize: g.fontSize,
       pillBaseFontSize: g.pillBaseFontSize });
   }
@@ -1357,7 +1360,6 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
         gradientPreset: canon.gradientPreset ?? null,
         gradientDirection: canon.gradientDirection ?? null } }; }
     }
-    if (it.userMovedShape && part !== 'panel') return [it];
     const H = fieldTemplateCanvasHeight(t);
     const tall = H >= 600;
     const m = tall ? 42 : 22;
@@ -1485,6 +1487,25 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
         : { x: 300, width: 300 };
     }
     if (!patch) return [it];
+    // 0.7.28: stamp this board's canonical geometry so element/
+    // shape reset can restore the dot (and every field shape) to
+    // its natural size/place. A shape he moved/resized keeps his
+    // geometry on screen; only the stamp is refreshed.
+    const canonGeometry = part === 'panel' && t.style === 'modern'
+      ? { x: 0, y: t.layout === 0 ? 0 : CH - Math.min(R(H * 0.16), R(CH * 0.16)),
+          width: W, height: Math.min(R(H * 0.16), R(CH * 0.16)), opacity: 1 }
+      : { x: patch.x ?? it.x, y: patch.y ?? it.y,
+          width: patch.width ?? it.width, height: patch.height ?? it.height,
+          opacity: part === 'dot' ? (t.layout === 0 ? 0.85 : 0.9)
+            : patch.opacity ?? it.effectDefaults?.geometry?.opacity ?? it.opacity ?? 1 };
+    const stampedDefaults = { ...(patch.effectDefaults || it.effectDefaults || {}),
+      geometry: canonGeometry };
+    if (it.userMovedShape && part !== 'panel') {
+      if (JSON.stringify(it.effectDefaults) === JSON.stringify(stampedDefaults)) return [it];
+      changed = true;
+      return [{ ...it, effectDefaults: stampedDefaults }];
+    }
+    patch = { ...patch, effectDefaults: stampedDefaults };
     if (Object.entries(patch).every(([k, v]) => typeof v === 'string' ? it[k] === v
       : v && typeof v === 'object' ? JSON.stringify(it[k]) === JSON.stringify(v)
       : Number(it[k]) === v)) return [it];

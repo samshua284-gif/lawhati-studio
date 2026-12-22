@@ -62,10 +62,35 @@ export function originalElementBorder(item) {
       : { stroke: item.stroke || '', strokeWidth: Number(item.strokeWidth) || 0 };
   return { stroke: '', strokeWidth: 0 };
 }
+// 0.7.28, Hilal: enlarged white dot, element reset did not return
+// it to its natural size. A field-template shape's stamped
+// canonical geometry is part of its defaults: reset restores
+// x/y/width/height/opacity and clears the user-moved flags, so
+// the fit that runs on every update keeps it canonical in the
+// editor, saved design and PDF. Non-shape / unstamped elements
+// keep their position and size exactly as before.
+export function originalShapeGeometry(item) {
+  const g = item?.type === 'shape' ? item?.effectDefaults?.geometry : null;
+  if (!g || typeof g !== 'object') return null;
+  const out = {};
+  for (const k of ['x', 'y', 'width', 'height'])
+    if (Number.isFinite(Number(g[k]))) out[k] = Number(g[k]);
+  if (Object.keys(out).length !== 4) return null;
+  if (Number.isFinite(Number(g.opacity))) out.opacity = Number(g.opacity);
+  out.userMovedElement = false;
+  out.userMovedShape = false;
+  if (/-panel$/.test(String(item.id || ''))) {
+    out.userMovedPanel = false;
+    out.userSizedPanel = false;
+  }
+  return out;
+}
 export function elementEffectDefaults(item) {
+  const geometry = originalShapeGeometry(item);
   return {
     rotation: 0, opacity: 1, shadowBlur: 0, shadowColor: '#000000',
     ...originalElementBorder(item),
+    ...(geometry || {}),
   };
 }
 export function resetElementEffects(item) {
@@ -83,6 +108,12 @@ export function elementResetPlan(item) {
     shadowColor: item?.shadowColor || '#000000',
     stroke: item?.stroke || '',
     strokeWidth: Number(item?.strokeWidth) || 0,
+    x: Number(item?.x) || 0, y: Number(item?.y) || 0,
+    width: Number(item?.width) || 0, height: Number(item?.height) || 0,
+    userMovedElement: !!item?.userMovedElement,
+    userMovedShape: !!item?.userMovedShape,
+    userMovedPanel: !!item?.userMovedPanel,
+    userSizedPanel: !!item?.userSizedPanel,
   };
   const changed = Object.keys(patch).some(k => current[k] !== patch[k]);
   return { patch, changed };
@@ -127,6 +158,7 @@ export function originalShapeFill(item, primaryColor) {
   return item?.fill;
 }
 export function shapeStyleDefaults(item, primaryColor) {
+  const geometry = originalShapeGeometry(item);
   return {
     fill: originalShapeFill(item, primaryColor),
     // 0.7.15: restore the shape's OWN original gradient (field
@@ -138,6 +170,7 @@ export function shapeStyleDefaults(item, primaryColor) {
     gradientStart: null, gradientEnd: null,
     ...originalElementBorder(item),
     opacity: 1, shadowBlur: 0, shadowColor: '#000000',
+    ...(geometry || {}),
   };
 }
 export function resetShapeStyle(item, primaryColor) {
@@ -155,6 +188,12 @@ export function shapeResetPlan(item, primaryColor) {
     stroke: item?.stroke || '', strokeWidth: Number(item?.strokeWidth) || 0,
     opacity: item?.opacity ?? 1, shadowBlur: Number(item?.shadowBlur) || 0,
     shadowColor: item?.shadowColor || '#000000',
+    x: Number(item?.x) || 0, y: Number(item?.y) || 0,
+    width: Number(item?.width) || 0, height: Number(item?.height) || 0,
+    userMovedElement: !!item?.userMovedElement,
+    userMovedShape: !!item?.userMovedShape,
+    userMovedPanel: !!item?.userMovedPanel,
+    userSizedPanel: !!item?.userSizedPanel,
   };
   const changed = Object.keys(patch).some(k =>
     JSON.stringify(current[k]) !== JSON.stringify(patch[k]));
