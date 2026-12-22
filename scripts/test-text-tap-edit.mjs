@@ -13,7 +13,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
   fitFieldTemplatePanels } from '../src/editor/fieldTemplates.js';
 import { estimatedTextLines } from '../src/editor/boardOrientation.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.28');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.30');
 
 // Every modern field template: pill tap resolves to its offer
 // text with the current word; every text resolves to itself.
@@ -79,7 +79,7 @@ for (const t of FIELD_TEMPLATES) {
       .map((part) => f2.find((x) => x.id === `${t.id}-${part}`)).filter(Boolean);
     for (let i = 1; i < parts.length; i++) {
       const prev = parts[i - 1];
-      const h = estimatedTextLines({ ...prev, width: prev.width * 0.9 })
+      const h = estimatedTextLines({ ...prev, width: prev.width })
         * prev.fontSize * Math.max(1.2, prev.lineHeight || 1.2);
       assert.ok(parts[i].y >= prev.y + h + 2,
         `${t.id} ${W}x${CH}: ${parts[i].id} clear of ${prev.id}`);

@@ -21,37 +21,83 @@ import { companyLine } from './companyLine.js';
 export function arabicLineHeightFloor(item) {
   const text = String(item?.text || '');
   if (!/[\u0600-\u06FF]/.test(text)) return 0;
-  const diacritic = /[\u064B-\u065F\u0670]/.test(text);
-  // 0.7.12, Hilal «اقمشه» after 0.7.11: shadda+stroke STILL
-  // touched the upper name line at 1.55 on his phone (Alexandria
-  // diacritics rise higher). Floor is now 1.75 diacritic / 1.55
-  // plain multiline, saved designs repaired, all templates.
-  // 0.7.25, Hilal banner: shadda + its stroke still connected
-  // to the name line above at 1.75. Floor is now 1.95.
-  return diacritic ? 1.95 : (/\r?\n/.test(text) ? 1.55 : 0);
+  // 0.7.29, Hilal banner portrait: the shadda stroke still
+  // touched the word above. Measured cause: his title carries
+  // NO diacritic codepoint and NO explicit newline — it wraps
+  // by width, and the visible shadda is built into the الله
+  // ligature glyph itself, so the old floor (diacritic or
+  // explicit newline only) never applied and lines rendered at
+  // 1.2, touching. Alexandria render proof: plain two-line
+  // title at 1.2 reproduces his screenshot exactly; at 1.55
+  // the shadda separates, at 1.95 it is clear.
+  // 0.7.30, Hilal: at 1.95 a gap opened between the two
+  // words — close the gap without the stroke touching.
+  // Measured ink extents (Alexandria 800, worst bundled
+  // face): zero gap at 1.60, a clear 0.10em gap at 1.70,
+  // which closes 0.25em of the 1.95 gap.
+  const diacritic = /[\u064B-\u065F\u0670]/.test(text)
+    || /الله|ﷲ/.test(text);
+  // Bold Arabic/Naskh glyphs render wider than the 0.52em
+  // estimate, so a title estimated at 85% of its box can still
+  // wrap on the phone; treat that as multiline for spacing.
+  let em = 0;
+  // Cairo body text renders narrower than Alexandria/Naskh
+  // display faces; one factor for both floored single-line
+  // sub lines and pushed the stack apart (0.7.29).
+  const arabicEm = /Cairo/.test(String(item?.fontFamily || '')) ? 0.5 : 0.58;
+  for (const ch of text) {
+    if (/[\u064B-\u065F\u0670]/.test(ch)) continue;
+    em += ch === ' ' ? 0.3 : /[\u0600-\u06FF]/.test(ch) ? arabicEm : 0.55;
+  }
+  const multiline = /\r?\n/.test(text) || estimatedTextLines(item) > 1
+    || (Number(item?.width) > 0 && Number(item?.fontSize) > 0
+      && em * Number(item.fontSize) > Number(item.width));
+  // 0.7.12: floor 1.75 diacritic / 1.55 plain multiline.
+  // 0.7.25: diacritic floor 1.95.
+  // 0.7.29: wrapped Arabic multiline (no diacritic) floor 1.55;
+  // a ligature/diacritic word that can wrap keeps the floor
+  // even before the stack scales its font up into wrapping.
+  // 0.7.30: diacritic floor 1.95 -> 1.7 (gap closed, stroke
+  // still separated by a measured 0.10em).
+  if (diacritic) return multiline || /\s/.test(text.trim()) ? 1.7 : 0;
+  return multiline ? 1.55 : 0;
 }
-export function repairArabicLineHeight(items) {
+export function repairArabicLineHeight(items, maxY = 0) {
   let changed = false;
   const next = (items || []).map((it) => {
     if (!it || it.type !== 'text') return it;
-    const floor = arabicLineHeightFloor(it);
-    if (!floor || (Number(it.lineHeight) || 0) >= floor) return it;
+    const cur = Number(it.lineHeight) || 0;
+    // 0.7.30: a saved lineHeight of exactly 1.95 is the old
+    // auto floor that opened the gap Hilal reported; bring it
+    // down to the new floor (plain Arabic: the 1.55 multiline
+    // floor). A larger value is his own measurement and stays.
+    const lowerOld = cur === 1.95 && /[\u0600-\u06FF]/.test(String(it.text || ''));
+    const floor = arabicLineHeightFloor(it) || (lowerOld ? 1.55 : 0);
+    if (!floor || (cur >= floor && !lowerOld)) return it;
     changed = true;
+    const td = Number(it.textDefaults?.lineHeight) || 0;
     return { ...it, lineHeight: floor,
       ...(it.textDefaults ? { textDefaults: { ...it.textDefaults,
-        lineHeight: Math.max(floor, Number(it.textDefaults.lineHeight) || 0) } } : {}) };
+        lineHeight: td === 1.95 ? floor : Math.max(floor, td) } } : {}) };
   });
-  if (!changed) return items;
+  // No early return: the stack fit can reposition following
+  // texts back against a floored title after the entry repair,
+  // so the clearance push below must also run at final geometry
+  // (0.7.29). It only pushes below Arabic floored texts.
   // Raising line spacing grows each text box downward; push any
   // following text that the growth now overlaps down by the same
   // amount (cascading), so no line sits on the next in any
   // template. Deliberate gaps larger than the growth stay.
   const out = next.map((it) => ({ ...it }));
   const isClassic = (it) => FIELD_TEMPLATES.some((t) => t.style === 'classic' && typeof it.id === 'string' && it.id.startsWith(`${t.id}-`));
-  const texts = out.filter((it) => it.type === 'text' && !it.hidden && !isClassic(it))
+  const texts = out.filter((it) => it.type === 'text' && !it.hidden)
     .sort((a, b) => (Number(a.y) || 0) - (Number(b.y) || 0));
   for (let i = 0; i < texts.length; i++) {
     const a = texts[i];
+    const floored = !!arabicLineHeightFloor(a)
+      || (/[\u0600-\u06FF]/.test(String(a.text || ''))
+        && (Number(a.lineHeight) || 0) >= 1.55);
+    if (!/[\u0600-\u06FF]/.test(String(a.text || ''))) continue;
     const lines = Math.max(1, estimatedTextLines(a)); // wrapped lines count, not only explicit breaks
     const aBottom = (Number(a.y) || 0) + lines * (Number(a.fontSize) || 24)
       * (Number(a.lineHeight) || 1.2);
@@ -59,11 +105,33 @@ export function repairArabicLineHeight(items) {
       const b = texts[j];
       const xOverlap = (Number(b.x) || 0) < (Number(a.x) || 0) + (Number(a.width) || 0)
         && (Number(a.x) || 0) < (Number(b.x) || 0) + (Number(b.width) || 0);
-      if (xOverlap && (Number(b.y) || 0) < aBottom - 2 && (Number(b.y) || 0) >= (Number(a.y) || 0))
-        b.y = Math.round(aBottom + 3);
+      const gap = floored ? Math.max(10, (Number(a.fontSize) || 24) * 0.3) : 3;
+      if (xOverlap && (Number(b.y) || 0) < aBottom + gap - 2 && (Number(b.y) || 0) >= (Number(a.y) || 0)) {
+        // Never push a following line off the board (classic
+        // tall stacks): clearance yields to visibility there.
+        const cap = maxY > 0 ? maxY - 10 : Infinity;
+        const target = Math.min(Math.round(aBottom + gap), Math.floor(cap));
+        if (target > (Number(b.y) || 0)) {
+          const delta = target - (Number(b.y) || 0);
+          b.y = target;
+          changed = true;
+          // The offer pill follows its word in the same fit, so
+          // a second fit does not move the pill alone (0.7.29).
+          if (typeof b.id === 'string' && b.id.endsWith('-offer')) {
+            const pill = out.find((x) => x && x.id === b.id.replace(/-offer$/, '-pill'));
+            if (pill) {
+              pill.y = (Number(pill.y) || 0) + delta;
+              if (pill.effectDefaults?.geometry)
+                pill.effectDefaults = { ...pill.effectDefaults,
+                  geometry: { ...pill.effectDefaults.geometry,
+                    y: (Number(pill.effectDefaults.geometry.y) || 0) + delta } };
+            }
+          }
+        }
+      }
     }
   }
-  return out;
+  return changed ? out : items;
 }
 
 export const FIELD_TEMPLATES = [
@@ -392,6 +460,9 @@ export function buildFieldTemplateItems(t, company = {}) {
       letterSpacing: 0, fill: t.gold, bold: true, ...extra };
     let guard = 0;
     while (estimatedTextLines(item) > 1 && item.fontSize > 14 && guard++ < 80) item.fontSize -= 1;
+    // 0.7.29: Arabic line spacing is part of the template from
+    // build, so grown-frame fitting leaves texts untouched.
+    item.lineHeight = Math.max(1.2, arabicLineHeightFloor(item));
     items.push(item);
     return item;
   };
@@ -580,9 +651,9 @@ export function dedupeFieldTemplateTexts(rawItems) {
 }
 
 export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
-  const items = repairArabicLineHeight(dedupeFieldTemplateTexts(repairClassicTitleItems(repairFieldTextContrast(rawItems))));
   const W = Math.max(1, Number(canvasWidth) || 900);
   const CH = Math.max(1, Number(canvasHeight) || 300);
+  const items = repairArabicLineHeight(dedupeFieldTemplateTexts(repairClassicTitleItems(repairFieldTextContrast(rawItems))), CH);
   // 0.7.2: repair saved wide modern designs whose stack overlaps
   // the band/bar (old titleY=42 with contact, 75/54 without).
   // Only template texts still at their stamped default geometry
@@ -800,7 +871,8 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const sortedParts = [...judgeParts].sort((a, b) => (Number(a.y) || 0) - (Number(b.y) || 0));
     const hugeGap = sortedParts.some((x, i) => i > 0
       && (Number(x.y) || 0) - ((Number(sortedParts[i - 1].y) || 0)
-        + (Number(sortedParts[i - 1].fontSize) || 24) * 1.2) > Math.max(220, regionH * 0.30));
+        + (Number(sortedParts[i - 1].fontSize) || 24) * 1.2)
+        > Math.max(220, regionH * 0.30));
     const panelItem = mine.find((x) => x.id === `${t.id}-panel`);
     // Judge against the band's intended edge position, not its
     // saved y: a saved panel from another board height moves to
@@ -1052,7 +1124,11 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
   const spacingFixedIds = new Set();
   const stackTextHeight = (it, fontSize) => estimatedTextLines(
     { ...it, fontSize, width: Math.max(40, (Number(it.width) || 40) * 0.9) })
-    * fontSize * Math.max(1.2, Number(it.lineHeight) || 1.2);
+    * fontSize * Math.max(1.2, Number(it.lineHeight) || 1.2,
+      // 0.7.29: spacing at the scaled font must include the
+      // Arabic floor the text gains at that size, or the next
+      // refit pushes following lines down a second time.
+      arabicLineHeightFloor({ ...it, fontSize }));
   for (const t of FIELD_TEMPLATES) {
     const parts = ['title', 'sub', 'offer', 'contact', 'detail']
       .map((part) => (items || []).find((x) => x && x.id === `${t.id}-${part}`))
@@ -1097,7 +1173,9 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
         // its unshrunk wrapped height must not push the
         // contact/detail line off the board.
         bottom = y + (it.id.endsWith('-offer') && t.style === 'modern'
-          ? Math.max(font * 1.2, offerPillGeometry(it).height)
+          ? Math.max(font * 1.2, stackTextHeight(it, font) > font * 1.2
+              && estimatedTextLines({ ...it, fontSize: font }) > 1
+              ? stackTextHeight(it, font) : font * 1.2)
           : stackTextHeight(it, font));
         // 0.7.25: clear gap under a diacritic line so the next
         // line's shadda/stroke never connects to the name above.
@@ -1512,5 +1590,10 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     changed = true;
     return [{ ...it, ...patch }];
   });
-  return changed ? next : items;
+  // 0.7.29: the stack fit above can scale a title font up until
+  // it wraps to two lines only AFTER the entry repair judged it
+  // single-line. Repair line height again at final geometry so
+  // a wrapped Arabic title never renders its lines touching,
+  // in any field/template/orientation, editor and PDF alike.
+  return repairArabicLineHeight(changed ? next : items, CH);
 }

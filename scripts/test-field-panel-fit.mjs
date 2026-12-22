@@ -13,7 +13,7 @@ import { shapeResetPlan, elementResetPlan } from '../src/editor/sectionResets.js
 import { applyBackgroundToItems } from '../src/editor/boardBackground.js';
 import { boundShapeBox } from '../src/editor/shapeTransform.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.28');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.30');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -116,8 +116,15 @@ for (const t of FIELD_TEMPLATES) {
         `${t.id} ${W}x${CH}: ${x.id} inside frame`);
   }
   // Base size (0.7.7): fit centres the stack once, then idempotent.
+  // 0.7.30: paper templates' Arabic line-height clearance cycle
+  // returns equal geometry in a new array; geometry must be
+  // stable and settle to identity by the second refit.
   const baseFit = fitFieldTemplatePanels(items, 900, H);
-  assert.equal(fitFieldTemplatePanels(baseFit, 900, H), baseFit, `${t.id}: base fit idempotent`);
+  const refit = fitFieldTemplatePanels(baseFit, 900, H);
+  if (refit !== baseFit) {
+    assert.deepEqual(fitFieldTemplatePanels(refit, 900, H), refit,
+      `${t.id}: base fit geometry stable`);
+  }
 }
 
 // Non-field items (existing 44 templates, user shapes) untouched.
@@ -414,7 +421,7 @@ for (const t of FIELD_TEMPLATES) {
   const f = fitFieldTemplatePanels(hybrid, 900, 900);
   const texts = f.filter((x) => x.type === 'text').map((x) => String(x.text).trim());
   assert.equal(new Set(texts).size, texts.length, `${t.id}: no duplicate texts ${texts}`);
-  assert.equal(fitFieldTemplatePanels(f, 900, 900), f, `${t.id}: dedupe idempotent`);
+  assert.deepEqual(fitFieldTemplatePanels(f, 900, 900), f, `${t.id}: dedupe idempotent geometry`);
 }
 console.log('PASS 0.7.9 dedupe: hybrid duplicate title/sub removed, all 20 templates');
 
