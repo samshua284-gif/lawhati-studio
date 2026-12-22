@@ -343,7 +343,25 @@ export function bandStripRect(placement, panel, strip) {
   // before the design slice, so texts stay above it always.
   const height = Math.max(1, Math.min((Number(panel.height) || 0) * placement.scale,
     placement.destHeight || Infinity));
-  const y0 = Math.max(strip.y, top), y1 = Math.min(strip.y + strip.height, top + height);
+  // 0.7.34, Hilal «استيكرات بعد الحفظ لون شريط الخلفية متدرج»:
+  // the gradient band covered the whole sticker board in the
+  // editor, but the saved PDF showed the template background
+  // colour as strips at the top/bottom page edges — the bleed
+  // area was painted with the solid background, and the band
+  // extension stopped at the trim. A band touching a board edge
+  // now extends its gradient to that page edge, bleed included
+  // (top band to the page top, bottom band to the page bottom,
+  // whole-board band to both), all fields/templates/orientations.
+  // A band dragged into the middle keeps his exact height/place.
+  // The gradient endpoints stay mapped to the panel itself, so
+  // the extension is the same continuous gradient, clamped.
+  const panelY = Number(panel.y) || 0;
+  const panelBottom = panelY + (Number(panel.height) || 0);
+  const paintTop = panelY <= 2 ? 0 : top;
+  const paintBottom = placement.canvasHeight > 0
+    && panelBottom >= placement.canvasHeight - 2
+    ? (placement.pageHeightPx || top + height) : top + height;
+  const y0 = Math.max(strip.y, paintTop), y1 = Math.min(strip.y + strip.height, paintBottom);
   if (y1 <= y0) return null;
   // 0.7.24, Hilal «إصلاح للمجالين معا» (banner + fabric PDFs):
   // the extension gradient spanned the PAGE while the panel in
