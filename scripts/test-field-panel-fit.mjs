@@ -10,7 +10,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight, fi
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.10');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.11');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -405,3 +405,31 @@ for (const t of FIELD_TEMPLATES) {
   assert.equal(fitFieldTemplatePanels(f, 900, 900), f, `${t.id}: dedupe idempotent`);
 }
 console.log('PASS 0.7.9 dedupe: hybrid duplicate title/sub removed, all 20 templates');
+
+// 0.7.11, Hilal «بنز»: landscape stack tiny at the top,
+// portrait good. Saved tiny landscape stack wearing the stamp:
+// force re-stack filling the board centred, all 20 templates.
+for (const t of FIELD_TEMPLATES) {
+  const [W, CH] = [900, 300]; const dims = `${W}x${CH}`;
+  const saved = buildFieldTemplateItems(t, { name: 'x', phone: '1' }).map((x) => {
+    const part = x.id.slice(t.id.length + 1);
+    const geo = { title: [18, 34], sub: [66, 20], offer: [96, 18],
+      contact: [122, 15], detail: [122, 15] }[part];
+    if (geo && x.type === 'text') return { ...x, y: geo[0], fontSize: geo[1],
+      portraitFitV: 8, portraitFitDims: dims,
+      textDefaults: { ...x.textDefaults, y: geo[0], fontSize: geo[1] } };
+    return { ...x, portraitFitV: 8, portraitFitDims: dims };
+  });
+  const f = fitFieldTemplatePanels(saved, W, CH);
+  const g = (part) => f.find((x) => x.id === `${t.id}-${part}`);
+  const parts = ['title', 'sub', 'offer', 'contact', 'detail'].map(g).filter(Boolean)
+    .sort((a, b) => a.y - b.y);
+  const top = Math.min(...parts.map((x) => x.y));
+  const bot = Math.max(...parts.map((x) => x.y + (x.fontSize || 24) * 1.2));
+  assert.ok(g('title').fontSize >= 40, `${t.id}: title restored ${g('title').fontSize}`);
+  assert.ok((bot - top) / CH >= 0.45, `${t.id}: stack fills board ${Math.round(bot - top)}/${CH}`);
+  assert.ok(Math.abs((top + bot) / 2 - CH / 2) / CH <= 0.22,
+    `${t.id}: stack centred ${Math.round(top)}-${Math.round(bot)}`);
+  assert.equal(fitFieldTemplatePanels(f, W, CH), f, `${t.id}: idempotent`);
+}
+console.log('PASS 0.7.11 landscape tiny stack wearing stamp force re-stacked filling board centred: all 20 templates');
