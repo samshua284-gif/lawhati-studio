@@ -10,7 +10,7 @@ import {pressModeButton} from './handlesToggle.js';
 import {boundShapeBox,SHAPE_ANCHOR_SIZE,SHAPE_ANCHOR_HIT,shapePoints} from './shapeTransform.js';
 import {konvaGradientProps,gradientSignature} from './shapeGradient.js';
 import {konvaShadowProps,shadowSignature} from './shadow.js';
-import {pickShapeDragTarget,dragShapePosition} from './shapeDrag.js';
+import {pickShapeDragTarget,dragShapePosition,boardCoverPanTarget} from './shapeDrag.js';
 import {TEXT_BODY_DRAGGABLE,canMoveTextByBody,pickTextAtPoint,dragTextPosition} from './textFixed.js';
 import {resolveStagePress} from './selectionTransfer.js';
 import {handlesBoxForBody,bodyForProxyCentre} from './imageDragSync.js';
@@ -324,8 +324,8 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
  // vertical scroll range, so the vertical half scrolls the
  // page itself: drag up, the frame moves up and its empty
  // bottom comes into view.
- const startPan=e=>{const onStage=e.target===e.target.getStage();if(!panMode&&!onStage)return; // 0.6.0: empty-board swipe scrolls/pans in move mode too; tap still deselects (endPan)
- const p=evtPoint(e),w=wrapRef.current;panRef.current={startX:p.x,startY:p.y,left:w?w.scrollLeft:0,top:w?w.scrollTop:0,pageTop:window.scrollY||0,moved:false,onStage};};
+ const startPan=(e,tapSelectId=null)=>{const onStage=e.target===e.target.getStage();if(!panMode&&!onStage&&!tapSelectId)return; // 0.6.0: empty-board swipe scrolls/pans in move mode too; tap still deselects (endPan). 0.7.32: a board-cover surface drag pans the project in move mode too, tap selects the cover
+ const p=evtPoint(e),w=wrapRef.current;panRef.current={startX:p.x,startY:p.y,left:w?w.scrollLeft:0,top:w?w.scrollTop:0,pageTop:window.scrollY||0,moved:false,onStage,tapSelectId};};
  // A press in the enlarged frame area around the board also
  // starts the view-pan; a press on the stage refines onStage.
  // 0.4.6, Hilal: «عند وضع مستطيل تتحرك الكتابه خلفه ولايمكن تحريكه
@@ -489,6 +489,14 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
       if(!(shapeTarget&&selected!==textHit.id)&&startTextDrag(e,textHit))return;
       if(shapeTarget&&selected!==textHit.id&&startShapeDrag(e))return;
      }
+     // 0.7.32, Hilal's video: dragging the project surface (a
+     // board-cover gradient band/shape) in «تحريك العنصر» moves
+     // the whole project exactly as «تحريك العرض» does, without
+     // switching mode and without moving any element; writing,
+     // photos and smaller elements above it were claimed above
+     // and keep moving themselves. A tap still selects the cover.
+     const cover=boardCoverPanTarget(items,{selectedId:selected,targetId:target?.id?.(),targetKind:tname==='back'?'back':'element',canvasWidth:effW,canvasHeight:effH,isFrozen:it=>frozenActive(it,thawed)});
+     if(cover){e.cancelBubble=true;startPan(e,cover.id);return;}
      const r=resolveStagePress({items,point,selectedId:selected,panMode,
       targetKind:tname==='back'?'back':onStage?'empty':'element',
       canvasWidth:effW,canvasHeight:effH,isFrozen:it=>frozenActive(it,thawed)});
@@ -511,7 +519,7 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
  const startWrapPan=e=>{if(!panMode&&e.target!==wrapRef.current)return; // 0.6.0: wrap-margin swipe scrolls the page in move mode too; canvas presses belong to elements
  const w=wrapRef.current;panRef.current={startX:e.clientX,startY:e.clientY,left:w?w.scrollLeft:0,top:w?w.scrollTop:0,pageTop:window.scrollY||0,moved:false,onStage:false};};
  const movePan=e=>{const pan=panRef.current,w=wrapRef.current;if(!pan||!w)return;const dx=e.clientX-pan.startX,dy=e.clientY-pan.startY;if(Math.abs(dx)+Math.abs(dy)>4)pan.moved=true;const maxTop=w.scrollHeight-w.clientHeight;const next=dragCanvasScroll(pan,dx,dy,{maxLeft:w.scrollWidth-w.clientWidth,maxTop,rtl:getComputedStyle(w).direction==='rtl'});w.scrollLeft=next.left;w.scrollTop=next.top;if(maxTop<=0&&window.scrollTo)window.scrollTo(0,Math.max(0,(pan.pageTop||0)-dy));};
- const endPan=()=>{const pan=panRef.current;panRef.current=null;if(pan&&!pan.moved&&pan.onStage)setSelected(null);}; // 0.5.7: empty tap deselects in every mode (a moved drag still pans and keeps selection)
+ const endPan=()=>{const pan=panRef.current;panRef.current=null;if(!pan)return;if(pan.tapSelectId){suppressPickRef.current=performance.now()+600;if(!pan.moved){setSelected(pan.tapSelectId);if(selected!==pan.tapSelectId)onTapItem?.(pan.tapSelectId);}}else if(!pan.moved&&pan.onStage)setSelected(null);}; // 0.5.7: empty tap deselects in every mode (a moved drag still pans and keeps selection); 0.7.32: cover tap selects, cover drag pans only
  const selectedItem=items.find(it=>it.id===selected);
  const selectedAspect=selectedItem?.type==='image'?(()=>{if(selectedItem.cropAspect>0)return selectedItem.cropAspect;const a=imageContentAspect(selectedItem);return a?a.width/a.height:(selectedItem.height?selectedItem.width/selectedItem.height:undefined);})():undefined;
  const selectedGeom=selectedItem?.type==='image'?clampImageItem(selectedItem,selectedItem.frameContain?(selectedItem.containFrameHeight||baseH):effH,selectedItem.frameContain?900:effW):null;

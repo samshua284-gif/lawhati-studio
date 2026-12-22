@@ -65,7 +65,7 @@ assert.ok(canvas.includes('resolveStagePress({items,point,selectedId:selected,pa
   'stage press resolves selection transfer');
 assert.ok(canvas.includes("tname!=='back'"), 'anchors excluded, back rect handled');
 assert.ok(canvas.includes('setSelected(r.selectedId);return;'), 'transfer selects tapped element');
-assert.ok(canvas.includes('if(pan&&!pan.moved&&pan.onStage)setSelected(null);'),
-  'empty tap deselects every mode');
+assert.ok(canvas.includes('else if(!pan.moved&&pan.onStage)setSelected(null);'),
+  'empty tap deselects every mode (0.7.32: cover tap selects instead)');
 assert.ok(!canvas.includes("pan.onStage&&mode!=='move'"), 'old move-mode deselect block gone');
 console.log('PASS selection-transfer: tap other element transfers handles, empty tap deselects, anchor/pan/frozen/cover safe');

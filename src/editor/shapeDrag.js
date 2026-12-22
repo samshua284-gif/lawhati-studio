@@ -60,9 +60,17 @@ export function pickShapeDragTarget(items, point, opts = {}) {
     const overWriting = targetIndex >= 0 && index > targetIndex;
     const selected = selectedId === it.id;
     if (!onShapeItself && !overWriting && !selected) return;
-    // A board-cover frame only drags from its own exposed body, never
-    // by stealing a press meant for the writing inside it.
-    if (!onShapeItself && isBoardCoverShape(it, canvasWidth, canvasHeight)) return;
+    // 0.7.32, Hilal's video: «عند تحريك العرض تتحرك صورة المشروع
+    // اريد تتحرك ايضا عند ضغط تحريك عنصر» — a board-cover shape
+    // (the gradient band extended over the whole board) cannot move
+    // as an element, it is clamped to the board it covers, so in
+    // «تحريك العنصر» his drag on the project surface did nothing
+    // while «تحريك العرض» moved the whole project. A board-cover
+    // shape therefore never drags as an element body and never
+    // steals the writing; DesignCanvas pans the project instead
+    // (boardCoverPanTarget below), tap still selects it and its
+    // handles still resize it.
+    if (isBoardCoverShape(it, canvasWidth, canvasHeight)) return;
     if (!best || index > best.index) best = { item: it, index };
   });
   return best ? best.item : null;
@@ -81,4 +89,23 @@ export function dragShapePosition(start, current, orig, item, canvasWidth, canva
     x: Math.max(minX, Math.min(maxX, orig.x + (current.x - start.x) / s)),
     y: Math.max(minY, Math.min(maxY, orig.y + (current.y - start.y) / s)),
   };
+}
+
+// 0.7.32: which board-cover shape, if any, turns a press in
+// «تحريك العنصر» into a project pan exactly like «تحريك العرض»
+// (Hilal's video above). Only a press landing on the cover shape
+// itself — or inside its handles box (Transformer back) while it
+// is selected — pans; a press on writing, a photo or any smaller
+// element above it keeps moving that element, and a band that
+// does not cover the board still drags as an element (his band
+// measurement stays his). Locked cover still pans (tap selects
+// it for unlocking); frozen/hidden cover is tap-through already.
+export function boardCoverPanTarget(items, opts = {}) {
+  const { selectedId = null, targetId = null, targetKind = null,
+    canvasWidth = 900, canvasHeight = 500, isFrozen = () => false } = opts;
+  const wanted = targetKind === 'back' ? selectedId : targetId;
+  if (!wanted) return null;
+  const it = (items || []).find(x => x && x.id === wanted);
+  if (!it || it.type !== 'shape' || it.hidden || isFrozen(it)) return null;
+  return isBoardCoverShape(it, canvasWidth, canvasHeight) ? it : null;
 }
