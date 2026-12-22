@@ -74,6 +74,6 @@ ok(dc.includes("if(done.kind==='pending'){setSelected(shape.id);if(selected!==sh
 ok(dc.includes('suppressPickRef'), 'scroll suppresses tap-pick');
 ok(dc.includes("tname!=='back'"), 'back-rect transfer preserved (0.5.7)');
 ok(dc.includes('startScrollFallback'), 'locked/frozen press scrolls page');
-ok(dc.includes("if(!panMode&&!onStage&&!tapSelectId)return;"), 'empty-board/board-cover swipe scrolls in move mode (0.7.32)');
+ok(dc.includes("if(!panMode&&!onStage&&!tapSelectId&&!tapDeselect)return;"), 'empty-board/board-cover swipe scrolls in move mode (0.7.32)');
 ok(dc.includes('applyScrollMomentum(done.velocityY)'), 'scroll momentum applied');
 console.log(`test-scroll-gesture: ${n} PASS`);

@@ -61,11 +61,11 @@ assert.equal(pickElementAtPoint(rot, { x: 430, y: 230 },
 // Wiring: stage press resolves transfer before border/shape drags,
 // empty tap deselects in every mode, anchors excluded.
 const canvas = readFileSync(new URL('../src/editor/DesignCanvas.jsx', import.meta.url), 'utf8');
-assert.ok(canvas.includes('resolveStagePress({items,point,selectedId:selected,panMode,'),
-  'stage press resolves selection transfer');
+assert.ok(canvas.includes('const exact=exactPick(point,displayScale);'),
+  '0.7.44: stage press exact-picks the element itself (transfer)');
 assert.ok(canvas.includes("tname!=='back'"), 'anchors excluded, back rect handled');
-assert.ok(canvas.includes('setSelected(r.selectedId);return;'), 'transfer selects tapped element');
-assert.ok(canvas.includes('else if(!pan.moved&&pan.onStage)setSelected(null);'),
+assert.ok(canvas.includes('setSelected(exact.id)'), 'transfer selects tapped element');
+assert.ok(canvas.includes('else if(!pan.moved&&(pan.onStage||pan.tapDeselect))setSelected(null);'),
   'empty tap deselects every mode (0.7.32: cover tap selects instead)');
 assert.ok(!canvas.includes("pan.onStage&&mode!=='move'"), 'old move-mode deselect block gone');
 console.log('PASS selection-transfer: tap other element transfers handles, empty tap deselects, anchor/pan/frozen/cover safe');

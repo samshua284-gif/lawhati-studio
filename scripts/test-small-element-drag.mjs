@@ -15,7 +15,7 @@ import { pickShapeDragTarget, dragShapePosition, pointInShape, shapeBox, smallSh
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight } from '../src/editor/fieldTemplates.js';
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.43');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.44');
 ok(SMALL_SHAPE_TOUCH_PX === 48, 'finger-sized 48px touch target');
 
 const DS = 0.9; // phone display scale near his 125% screenshot
@@ -103,8 +103,8 @@ ok(pickShapeDragTarget([cover, d1], { x: 100, y: 118 },
 // Wiring: small claim before cover pan, displayScale passed,
 // anchors still resize, cover pan itself untouched.
 const dc = readFileSync(new URL('../src/editor/DesignCanvas.jsx', import.meta.url), 'utf8');
-ok(dc.indexOf('const smallTarget=pickShapeDragTarget') > -1
-  && dc.indexOf('const smallTarget=pickShapeDragTarget') < dc.indexOf('const cover=boardCoverPanTarget'),
+ok(dc.indexOf('const exact=exactPick(point,displayScale);') > -1
+  && dc.indexOf('const exact=exactPick(point,displayScale);') < dc.indexOf('const cover=boardCoverPanTarget'),
   'small element claimed before project pan');
 ok(dc.includes('displayScale,isFrozen:it=>frozenActive(it,thawed)});'), 'real display scale passed to hit pad');
 ok(dc.includes("if(cover){e.cancelBubble=true;startPan(e,cover.id);return;}"), '0.7.32 cover pan preserved');

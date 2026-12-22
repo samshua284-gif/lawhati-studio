@@ -99,10 +99,10 @@ const dc = readFileSync(new URL('../src/editor/DesignCanvas.jsx', import.meta.ur
 ok(dc.includes('draggable={TEXT_BODY_DRAGGABLE}'), 'custom text drag wired, not Konva draggable');
 ok(!dc.includes('draggable={!panMode&&!it.locked}'), 'old text body drag gone');
 ok(dc.includes('canMoveTextByBody') && dc.includes('pickTextAtPoint') && dc.includes('dragTextPosition'), 'inside-box drag wired');
-ok(dc.includes('startTextDrag(e,textHit)'), 'press inside words box drags same gesture');
+ok(dc.includes('startTextDrag(e,exact)'), '0.7.44: press on the word itself drags same gesture; beside it does not');
 ok(dc.includes('setSelected(item.id);'), 'drag selects the sentence');
-ok(dc.includes('shapeTarget&&selected!==textHit.id'), 'shape-over-writing preserved');
-ok(dc.includes("back.draggable(sel?.type!=='text')"), 'transformer back proxy off for text');
+ok(dc.includes("exact.type==='shape'&&startShapeDrag(e)"), 'shape-over-writing preserved by exact pick');
+ok(dc.includes('back.draggable(false)'), '0.7.44: transformer back never drags (beside press)');
 ok(dc.includes("tname!=='back'"), 'anchors still resize/rotate');
 ok(dc.includes('onTransformEnd={e=>{const n=e.target;const st=textTransformRef.current'), 'text transform commit preserved');
 ok(dc.includes('if(panMode)return false'), 'pan mode untouched');

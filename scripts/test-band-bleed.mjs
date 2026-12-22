@@ -13,7 +13,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fitFieldTemplatePanels } from
 import { planPrintPdf } from '../src/editor/printPdf.js';
 import { designContentBounds, planDesignPlacement, bandStripRect } from '../src/editor/printRender.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.43');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.44');
 const near = (a, b, tol = 1.5) => Math.abs(a - b) <= tol;
 let modern = 0, classic = 0;
 

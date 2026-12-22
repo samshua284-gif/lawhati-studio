@@ -17,10 +17,8 @@ const PublicDownload=registerPlugin('PublicDownload');
 const EnhancementWakeLock=registerPlugin('EnhancementWakeLock');
 const NativeImageEnhancement=registerPlugin('NativeImageEnhancement');
 const LawhatiBack=registerPlugin('LawhatiBack');
-import {blendWithNaturalBase,enhancePixels,targetSize} from './editor/localEnhance.js';
-import {encodeCanvas,canvasHasTransparency,hasTransparentPixels} from './editor/imageEncode.js';
+// 0.7.44: enhancement/encoding engines load on first use, not at open.
 import {parseImageDataUrl,gallerySavePayload} from './editor/gallerySave.js';
-import {upscaleRgbaWithRealEsrgan} from './editor/realEsrgan.js';
 import {gradeImageResolution,recommendedDpi,resolutionGuidance} from './editor/printResolution.js';
 import {deleteSelectedItem} from './editor/deleteItem.js';
 import {boardOrientation,switchBoardOrientation} from './editor/boardOrientation.js';
@@ -39,8 +37,8 @@ import {saveBlobToDownloads} from './editor/downloadSave.js';
 import {baseProjectName,buildProjectPayload,cleanProjectName,orientationLabel,projectFileName,projectNameFromFile} from './editor/projectName.js';
 import {tr,getLang,setLang} from './i18n.js';
 import {planPrintPdf,buildPrintPdfParts,printPdfFileName,planPrintStrips,fitPrintSizeToFrame,PRINT_LOSSLESS_MAX_PIXELS} from './editor/printPdf.js';
-import {planDesignPlacement,stripDesignSlice,designContentBounds,bandStripRect,gradientDitherRects,gradientDitherSpecs} from './editor/printRender.js';
-import {ditherCanvas,designHasGradient,densifyGradientStops} from './editor/gradientDither.js';
+// 0.7.44: print rendering loads on first save, not at app open.
+// 0.7.44: gradient export rendering loads on first save, not at open.
 import {createPrintStripCache,printStripCacheKey} from './editor/printStripCache.js';
 // 0.6.7 (Hilal's idea): rendered PDF strips are cached in memory
 // per design fingerprint + size/settings, so saving the same
@@ -78,7 +76,6 @@ import {FIELD_TEMPLATES,fieldTemplatesFor,buildFieldTemplateItems,fitFieldTempla
 import {resolveTemplateDisplay} from './editor/templateName.js';
 import {resetSelectedText,removeStrayPlaceholderTexts,stampTextBaseline} from './editor/textReset.js';
 import {resolveTextEditTarget} from './editor/textTapEdit.js';
-import {prepareLogoImage} from './editor/logoImage.js';
 import {applyGradientPreset,setGradientDirection,clearGradient,hasGradient,gradientDirection,svgGradientDef,svgGradientId} from './editor/shapeGradient.js';
 import {applyShadowColor,setShadowStrength,hasShadow,svgShadowFilter,svgShadowId} from './editor/shadow.js';
 import {applyShapeEffect,activeShapeEffect} from './editor/shapeEffect.js';
@@ -124,9 +121,24 @@ export default function App(){
  const templateSaveChainRef=useRef(Promise.resolve()); // 0.4.1: template saves land in order
  const [company,setCompany]=useState(()=>{try{return JSON.parse(localStorage.getItem('lawhati-company'))||{name:'',address:'',phone:'',email:'',website:''}}catch{return {name:'',address:'',phone:'',email:'',website:''}}});
  const locationLink=()=>{const lat=String(company.latitude??'').trim(),lon=String(company.longitude??'').trim(),customUrl=String(company.locationUrl??'').trim(),address=String(company.address??'').trim();if(lat||lon){if(!lat||!lon)return '';const a=Number(lat),b=Number(lon);if(!Number.isFinite(a)||!Number.isFinite(b)||a < -90||a > 90||b < -180||b > 180)return '';return 'https://www.google.com/maps?q='+encodeURIComponent(a+','+b);}if(customUrl){try{const parsed=new URL(customUrl);if(!['http:','https:'].includes(parsed.protocol))return '';return parsed.href;}catch{return '';}}if(address)return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(address);return '';};
- const addLocationQr=()=>{const url=locationLink();if(!url){setNotice(tr("أدخل رابط الموقع أو العنوان أو الإحداثيات أولاً."));return;}const id='location-qr'+Date.now();const src='https://api.qrserver.com/v1/create-qr-code/?size=500x500&data='+encodeURIComponent(url);commit([...items,stampElementGeometry({id,type:'image',src,x:350,y:80,width:180,height:180,sourceWidth:500,sourceHeight:500,locationQr:true},`${canvasWidth}x${canvasHeight}`)]);setSelected(id);setTool('location');setNotice(tr("أُضيف رابط QR للموقع كصورة؛ يلزم اتصال بالإنترنت لتحميلها."));};
- const handleCompanyLogo=async e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;try{const logo=await prepareLogoImage(f,{encodeCanvas});setCompany(c=>({...c,logo:logo.data,logoWidth:logo.width,logoHeight:logo.height}));setNotice(logo.scaled?tr("قُبل الشعار وصُغّر داخل هاتفك إلى ")+logo.width.toLocaleString('en')+' × '+logo.height.toLocaleString('en')+tr(" بكسل ليبقى خفيفًا؛ الشفافية محفوظة إن وجدت."):tr("حُفظ الشعار كما هو."),3000);}catch(error){setNotice(error?.code==='unsupported'?tr("اختر شعاراً بصيغة PNG أو JPG أو WebP."):tr("تعذر قراءة هذا الملف كصورة؛ قد يكون تالفًا أو بصيغة غير مدعومة. جرّب صورة أخرى."),4000);}};
- useEffect(()=>{safeSet('lawhati-company',JSON.stringify(company));},[company]);
+ const addLocationQr=async()=>{const url=locationLink();if(!url){setNotice(tr("أدخل رابط الموقع أو العنوان أو الإحداثيات أولاً."));return;}
+  // 0.7.44 audit: the QR image is fetched ONCE and stored inside
+  // the design as a data URL, so reopening/exporting never
+  // re-sends the location and it works offline afterwards. The
+  // one creation request does send the link to the QR service.
+  try{
+   const r=await fetch('https://api.qrserver.com/v1/create-qr-code/?size=500x500&data='+encodeURIComponent(url));
+   if(!r.ok)throw new Error('qr');
+   const blob=await r.blob();
+   const src=await new Promise((res,rej)=>{const rd=new FileReader();rd.onload=()=>res(rd.result);rd.onerror=rej;rd.readAsDataURL(blob);});
+   const id='location-qr'+Date.now();
+   commit([...itemsRef.current,stampElementGeometry({id,type:'image',src,x:350,y:80,width:180,height:180,sourceWidth:500,sourceHeight:500,locationQr:true},`${canvasWidth}x${canvasHeight}`)]);
+   setSelected(id);setTool('location');
+   setNotice(tr("أُضيف رمز QR للموقع وحُفظ داخل التصميم؛ يعمل بعدها دون إنترنت. أُرسل الرابط مرة واحدة لخدمة إنشاء الرمز."),4000);
+  }catch{setNotice(tr("تعذر إنشاء رمز QR؛ يلزم اتصال بالإنترنت مرة واحدة لإنشائه."),4000);}
+ };
+ const handleCompanyLogo=async e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;try{const [{encodeCanvas},{prepareLogoImage}]=await Promise.all([import('./editor/imageEncode.js'),import('./editor/logoImage.js')]);const logo=await prepareLogoImage(f,{encodeCanvas});setCompany(c=>({...c,logo:logo.data,logoWidth:logo.width,logoHeight:logo.height}));setNotice(logo.scaled?tr("قُبل الشعار وصُغّر داخل هاتفك إلى ")+logo.width.toLocaleString('en')+' × '+logo.height.toLocaleString('en')+tr(" بكسل ليبقى خفيفًا؛ الشفافية محفوظة إن وجدت."):tr("حُفظ الشعار كما هو."),3000);}catch(error){setNotice(error?.code==='unsupported'?tr("اختر شعاراً بصيغة PNG أو JPG أو WebP."):tr("تعذر قراءة هذا الملف كصورة؛ قد يكون تالفًا أو بصيغة غير مدعومة. جرّب صورة أخرى."),4000);}};
+ useEffect(()=>{if(!safeSet('lawhati-company',JSON.stringify(company)))setNotice(tr("تعذر حفظ بيانات الشركة داخل الهاتف لامتلاء مساحة التخزين؛ صدّر مشروعك احتياطًا."),5000);},[company]);
  const filteredTemplates=TEMPLATE_VARIANTS.filter(t=>(t.name+' '+t.tag+' '+t.title+' '+t.sub).toLowerCase().includes(templateSearch.trim().toLowerCase()));
  const [quality,setQuality]=useState(()=>localStorage.getItem('lawhati-quality')||'standard'),[upscaleFactor,setUpscaleFactor]=useState('2'),[enhancementLook,setEnhancementLook]=useState(()=>localStorage.getItem('lawhati-enhancement-look')||'natural'),[enhanceLoading,setEnhanceLoading]=useState(false),[enhanceProgress,setEnhanceProgress]=useState(0),[enhanceStage,setEnhanceStage]=useState(''),[enhanceTiles,setEnhanceTiles]=useState({done:0,total:0});
  useEffect(()=>{safeSet('lawhati-enhancement-look',enhancementLook);},[enhancementLook]);
@@ -158,14 +170,16 @@ export default function App(){
  },[enhancedPreviewOpen]);
  const enhanceControl=useRef({paused:false,cancelled:false});
  const preRetouchSrcRef=useRef({});
- const modalRef=useRef(false),noticeRef=useRef('');
+ const modalRef=useRef(false),noticeRef=useRef(''),dialogsRef=useRef(null);
  const showSaveNotice=setNotice;
  useEffect(()=>{modalRef.current=modal;},[modal]);
+ useEffect(()=>{dialogsRef.current=saveNameOpen?()=>setSaveNameOpen(false):deleteProjectOpen?()=>setDeleteProjectOpen(false):freshTemplateTarget?()=>setFreshTemplateTarget(null):licencesOpen?()=>setLicencesOpen(false):retouchOpen?()=>setRetouchOpen(false):enhancedPreviewOpen?()=>setEnhancedPreviewOpen(false):null;},[saveNameOpen,deleteProjectOpen,freshTemplateTarget,licencesOpen,retouchOpen,enhancedPreviewOpen]);
  useEffect(()=>{noticeRef.current=notice;},[notice]);
  useEffect(()=>{
   try{history.pushState({lawhati:1},'');}catch{}
   const onPop=()=>{
-   if(modalRef.current)setModal(false);
+   if(dialogsRef.current)dialogsRef.current();
+   else if(modalRef.current)setModal(false);
    else if(noticeRef.current)setNotice('');
    try{history.pushState({lawhati:1},'');}catch{}
   };
@@ -178,7 +192,8 @@ export default function App(){
   let backHandle=null;
   if(Capacitor.isNativePlatform()){
    LawhatiBack.addListener('backButton',()=>{
-    if(modalRef.current)setModal(false);
+    if(dialogsRef.current)dialogsRef.current();
+    else if(modalRef.current)setModal(false);
     else if(noticeRef.current)setNotice('');
     else LawhatiBack.exitApp().catch(()=>{});
    }).then(h=>{backHandle=h;}).catch(()=>{});
@@ -451,7 +466,7 @@ export default function App(){
  const addSignature=(strokes,rendered)=>{const id='signature'+Date.now();const item=stampElementGeometry(buildSignatureItem(strokes,rendered,items,canvasWidth,canvasHeight,id),`${canvasWidth}x${canvasHeight}`);commit([...items,item]);setSelected(id);setNotice(tr("أُضيف التوقيع فوق الاسم؛ حرّكه وكبّره بالمقابض كما تريد."));};
  const addShape=(shapeKind='rectangle')=>{const id='shape'+Date.now();const base={id,type:'shape',shapeKind,userShape:true,x:350,y:90,width:200,height:120,fill:gold,stroke:'#f5dfaa',strokeWidth:2,opacity:1};commit([...items,stampElementGeometry(base,`${canvasWidth}x${canvasHeight}`)]);setSelected(id);setTool('shapes');};
  const addImage=f=>{if(!f){replaceImageId.current=null;return;}const rd=new FileReader();rd.onload=()=>{const probe=new Image();probe.onload=()=>{const replaceId=replaceImageId.current;replaceImageId.current=null;const current=itemsRef.current;if(replaceId)delete preRetouchSrcRef.current[replaceId];if(replaceId&&current.some(item=>item.id===replaceId&&item.type==='image')){commit(current.map(item=>item.id===replaceId?{...item,src:rd.result,srcDropped:false,sourceWidth:probe.naturalWidth,sourceHeight:probe.naturalHeight,upscaled:false,enhancedOriginalSrc:undefined,preRetouchAvailable:false}:item));setSelected(replaceId);setTool('images');setNotice(tr("تم استبدال الصورة المختارة."));return;}const id='img'+Date.now();commit([...current,stampElementGeometry({id,type:'image',src:rd.result,x:frameGrow>1&&canvasWidth>980?Math.min(canvasWidth-296,930):300,y:60,width:280,height:180,sourceWidth:probe.naturalWidth,sourceHeight:probe.naturalHeight},`${canvasWidth}x${canvasHeight}`)]);setSelected(id);setTool('images')};probe.onerror=()=>{replaceImageId.current=null;setNotice(tr("تعذر قراءة أبعاد الصورة؛ جرّب ملف صورة آخر."));};probe.src=rd.result};rd.onerror=()=>{replaceImageId.current=null;setNotice(tr("تعذر فتح ملف الصورة."));};rd.readAsDataURL(f)};
- const upscaleSelectedImage=async()=>{if(!active||active.type!=='image'||!active.src){setNotice(tr("اختر صورة من قائمة الطبقات أولاً."));return;}setEnhanceLoading(true);try{const image=await loadImage(active.src);const {width,height,capped}=targetSize(image.naturalWidth,image.naturalHeight,Number(upscaleFactor));const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(image,0,0,width,height);const {data}=await encodeCanvas(canvas);update(active.id,{src:data,sourceWidth:width,sourceHeight:height,upscaled:true,enhancementMethod:'local-resampling'});setNotice(tr("تم تكبير الصورة محلياً إلى ")+width.toLocaleString('en')+' × '+height.toLocaleString('en')+tr(" بكسل.")+(capped?tr(" خُفّض المقاس النهائي حتى لا تنفد ذاكرة الهاتف."):'')+tr(" هذا تكبير فقط دون ضبط إضاءة أو حدّة؛ لم تُستعد تفاصيل غير موجودة في الأصل. يمكنك الآن حفظ النسخة الناتجة على جهازك."));}catch{setNotice(tr("تعذر تكبير الصورة. جرّب صورة أصغر أو اختر صورة أخرى."));}finally{setEnhanceLoading(false);}};
+ const upscaleSelectedImage=async()=>{if(!active||active.type!=='image'||!active.src){setNotice(tr("اختر صورة من قائمة الطبقات أولاً."));return;}setEnhanceLoading(true);try{const [{targetSize},{encodeCanvas}]=await Promise.all([import('./editor/localEnhance.js'),import('./editor/imageEncode.js')]);const image=await loadImage(active.src);const {width,height,capped}=targetSize(image.naturalWidth,image.naturalHeight,Number(upscaleFactor));const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(image,0,0,width,height);const {data}=await encodeCanvas(canvas);update(active.id,{src:data,sourceWidth:width,sourceHeight:height,upscaled:true,enhancementMethod:'local-resampling'});setNotice(tr("تم تكبير الصورة محلياً إلى ")+width.toLocaleString('en')+' × '+height.toLocaleString('en')+tr(" بكسل.")+(capped?tr(" خُفّض المقاس النهائي حتى لا تنفد ذاكرة الهاتف."):'')+tr(" هذا تكبير فقط دون ضبط إضاءة أو حدّة؛ لم تُستعد تفاصيل غير موجودة في الأصل. يمكنك الآن حفظ النسخة الناتجة على جهازك."));}catch{setNotice(tr("تعذر تكبير الصورة. جرّب صورة أصغر أو اختر صورة أخرى."));}finally{setEnhanceLoading(false);}};
  // 0.2.66, Hilal: preview checkerboard correct, but the gallery file
  // appeared white like the previous save. The save path now decodes
  // the enhanced image, measures transparency from its pixels, and
@@ -459,6 +474,7 @@ export default function App(){
  // payload bytes are then verified (PNG signature + alpha channel)
  // and given a truly unique name before MediaStore ever sees them.
  const prepareEnhancedData=async()=>{
+  const {canvasHasTransparency}=await import('./editor/imageEncode.js');
   if(!active||active.type!=='image'||!active.src||!active.upscaled)throw new Error('Enhance the image before exporting');
   const image=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=reject;img.src=active.src;});
   const canvas=document.createElement('canvas');
@@ -553,6 +569,7 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
   setEnhanceLoading(true);setEnhanceProgress(0);setEnhanceStage(tr("تجهيز الصورة وتهيئة محرك الذكاء الاصطناعي…"));setEnhanceTiles({done:0,total:0});
   let inputCanvas=null,outputCanvas=null,alphaCanvas=null,wakeLockHeld=false;
   try{
+   const [{blendWithNaturalBase,enhancePixels,targetSize},{encodeCanvas,hasTransparentPixels},{upscaleRgbaWithRealEsrgan}]=await Promise.all([import('./editor/localEnhance.js'),import('./editor/imageEncode.js'),import('./editor/realEsrgan.js')]);
    if(Capacitor.isNativePlatform()){
     try{await EnhancementWakeLock.acquire();wakeLockHeld=true;}
     catch(wakeError){console.warn('Could not acquire Android enhancement wake lock',wakeError);}
@@ -677,9 +694,14 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
  const download=(blob,name)=>{const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
  const saveToDownloads=(blob,name)=>saveBlobToDownloads({blob,name,isNative:Capacitor.isNativePlatform(),plugin:PublicDownload,fallbackDownload:download});
  const openSaveProject=()=>{markExplicitFocus();setSaveNameDraft(projectName);setSaveNameOpen(true);};
- const exportProject=async()=>{const name=baseProjectName(saveNameDraft);const orientation=boardOrientation(print);const project=buildProjectPayload({name,orientation,items,print,background:bg,primaryColor:gold});try{const saved=await saveToDownloads(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}),projectFileName(name,orientation,print.kind));setProjectName(name);setSaveNameOpen(false);setNotice(tr("حُفظ ملف المشروع في التنزيلات باسم ")+saved.fileName+tr(". افتحه لاحقاً بزر «فتح مشروع» لمتابعة التعديل."));}catch{setNotice(tr("تعذر حفظ ملف المشروع في التنزيلات. تصميمك ما زال محفوظاً داخل التطبيق."));}};
- const importProject=f=>{if(!f)return;if(f.size>20*1024*1024){setNotice(tr("حجم ملف المشروع أكبر من 20 ميجابايت."));return;}const reader=new FileReader();reader.onload=()=>{try{const p=JSON.parse(reader.result);if(p.format!=='lawhati-project'||!Array.isArray(p.items)||p.items.length>500||!p.print||typeof p.print!=='object')throw new Error('invalid');const finite=(v,min,max)=>Number.isFinite(Number(v))&&Number(v)>=min&&Number(v)<=max;const valid=p.items.every(x=>x&&typeof x==='object'&&typeof x.id==='string'&&x.id.length>0&&x.id.length<=120&&['text','image','shape'].includes(x.type)&&finite(x.x,-100000,100000)&&finite(x.y,-100000,100000)&&finite(x.width,0.01,100000)&&finite(x.height??1,0.01,100000)&&finite(x.opacity??1,0,1)&&finite(x.rotation??0,-3600,3600)&&(x.type!=='image'||(typeof x.src==='string'&&x.src.length<=16*1024*1024))&&(x.type!=='text'||(typeof x.text==='string'&&x.text.length<=10000&&finite(x.fontSize??24,1,2000)))&&(x.type!=='shape'||(['rectangle','ellipse','triangle','star','line','arrow'].includes(x.shapeKind)&&finite(x.strokeWidth??0,0,200))));const pr=p.print;const validPrint=finite(pr.width,0.1,2000)&&finite(pr.height,0.1,2000)&&finite(pr.dpi??300,30,1200)&&finite(pr.bleedMm??0,0,100)&&finite(pr.frameGrow??1,1,4)&&finite(pr.frameWidth??900,900,3600)&&typeof (pr.material??'')==='string'&&typeof (pr.finish??'')==='string';if(!valid||!validPrint||new Set(p.items.map(x=>x.id)).size!==p.items.length)throw new Error('invalid');setActiveTemplateId(null);resetGuardRef.current=new Set();setItems(clampImages(fitPanelsForPrint(removeStrayPlaceholderTexts(p.items,company).items,pr),Math.round(Math.max(300,Math.round(900*Number(pr.height||100)/Number(pr.width||300)))*Math.min(4,Math.max(1,Number(pr.frameGrow)||1))),Number(pr.frameGrow)>1?Math.min(3600,Math.max(900,Number(pr.frameWidth)||900)):900));setPrint(normalizePrintFieldSettings({...initial,...pr}));setDpiManual(!!pr.dpiManual);setBg(typeof p.background==='string'&&/^#[0-9a-f]{6}$/i.test(p.background)?p.background:'#171411');setGold(typeof p.primaryColor==='string'&&/^#[0-9a-f]{6}$/i.test(p.primaryColor)?p.primaryColor:'#e9b94f');setSelected(p.items[0]?.id||null);setHistory([]);setFuture([]);setProjectName(projectNameFromFile(p.name,f.name));setNotice(tr("تم استيراد المشروع والتحقق من عناصره وإعدادات الطباعة."));}catch{setNotice(tr("تعذر فتح الملف: تحقق من سلامة العناصر ومقاسات الطباعة وحجم الملف."));}};reader.onerror=()=>setNotice(tr("تعذر قراءة ملف المشروع."));reader.readAsText(f);};
- const exportPng=async()=>{const stage=window.__lawhatiStage;if(!stage){setNotice(tr("لا توجد لوحة للتصدير"));return}const ratio=quality==='high'?3:quality==='standard'?2:1;let transformer=null,wasVisible=false,frameRect=null,frameWasVisible=false;try{transformer=stage.findOne('Transformer');wasVisible=transformer?transformer.visible():false;if(transformer)transformer.hide();frameRect=stage.findOne('#lawhati-editor-frame');frameWasVisible=frameRect?frameRect.visible():false;if(frameRect)frameRect.hide();const checkers=stage.find('.lawhati-transparency-checker');checkers.forEach(n=>n.hide());stage.draw();const pngCanvas=stage.toCanvas({pixelRatio:ratio});
+ const exportProject=async()=>{const name=baseProjectName(saveNameDraft);const orientation=boardOrientation(print);const project=buildProjectPayload({name,orientation,items,print,background:bg,primaryColor:gold});
+  // 0.7.44 audit: never save a project file the app would refuse
+  // to reopen (same limits as import).
+  const payload=JSON.stringify(project,null,2);
+  if(items.length>500||payload.length>20*1024*1024||items.some(x=>x.type==='image'&&typeof x.src==='string'&&x.src.length>16*1024*1024)||items.some(x=>x.type==='text'&&String(x.text||'').length>10000)){setNotice(tr("المشروع أكبر مما يمكن إعادة فتحه لاحقًا؛ صغّر الصور الكبيرة أو قسّم التصميم ثم احفظ من جديد."),5000);return;}
+  try{const saved=await saveToDownloads(new Blob([payload],{type:'application/json'}),projectFileName(name,orientation,print.kind));setProjectName(name);setSaveNameOpen(false);setNotice(tr("حُفظ ملف المشروع في التنزيلات باسم ")+saved.fileName+tr(". افتحه لاحقاً بزر «فتح مشروع» لمتابعة التعديل."));}catch{setNotice(tr("تعذر حفظ ملف المشروع في التنزيلات. تصميمك ما زال محفوظاً داخل التطبيق."));}};
+ const importProject=f=>{if(!f)return;if(f.size>20*1024*1024){setNotice(tr("حجم ملف المشروع أكبر من 20 ميجابايت."));return;}const reader=new FileReader();reader.onload=()=>{try{const p=JSON.parse(reader.result);if(p.format!=='lawhati-project'||!Array.isArray(p.items)||p.items.length>500||!p.print||typeof p.print!=='object')throw new Error('invalid');const finite=(v,min,max)=>Number.isFinite(Number(v))&&Number(v)>=min&&Number(v)<=max;const valid=p.items.every(x=>x&&typeof x==='object'&&typeof x.id==='string'&&x.id.length>0&&x.id.length<=120&&['text','image','shape'].includes(x.type)&&finite(x.x,-100000,100000)&&finite(x.y,-100000,100000)&&finite(x.width,0.01,100000)&&finite(x.height??1,0.01,100000)&&finite(x.opacity??1,0,1)&&finite(x.rotation??0,-3600,3600)&&(x.type!=='image'||(typeof x.src==='string'&&x.src.length<=16*1024*1024&&(x.src.startsWith('data:image/')||(x.locationQr&&x.src.startsWith('https://api.qrserver.com/')))&&finite(x.sourceWidth??1,1,100000)&&finite(x.sourceHeight??1,1,100000)))&&(x.type!=='text'||(typeof x.text==='string'&&x.text.length<=10000&&finite(x.fontSize??24,1,2000)&&finite(x.strokeWidth??0,0,200)))&&(x.type!=='shape'||(['rectangle','ellipse','triangle','star','line','arrow'].includes(x.shapeKind)&&finite(x.strokeWidth??0,0,200))));const pr=p.print;const validPrint=finite(pr.width,0.1,2000)&&finite(pr.height,0.1,2000)&&finite(pr.dpi??300,30,1200)&&finite(pr.bleedMm??0,0,100)&&finite(pr.frameGrow??1,1,4)&&finite(pr.frameWidth??900,900,3600)&&typeof (pr.material??'')==='string'&&typeof (pr.finish??'')==='string';if(!valid||!validPrint||new Set(p.items.map(x=>x.id)).size!==p.items.length)throw new Error('invalid');setActiveTemplateId(null);resetGuardRef.current=new Set();setItems(clampImages(fitPanelsForPrint(removeStrayPlaceholderTexts(p.items,company).items,pr),Math.round(Math.max(300,Math.round(900*Number(pr.height||100)/Number(pr.width||300)))*Math.min(4,Math.max(1,Number(pr.frameGrow)||1))),Number(pr.frameGrow)>1?Math.min(3600,Math.max(900,Number(pr.frameWidth)||900)):900));setPrint(normalizePrintFieldSettings({...initial,...pr}));setDpiManual(!!pr.dpiManual);setBg(typeof p.background==='string'&&/^#[0-9a-f]{6}$/i.test(p.background)?p.background:'#171411');setGold(typeof p.primaryColor==='string'&&/^#[0-9a-f]{6}$/i.test(p.primaryColor)?p.primaryColor:'#e9b94f');setSelected(p.items[0]?.id||null);setHistory([]);setFuture([]);setProjectName(projectNameFromFile(p.name,f.name));setNotice(tr("تم استيراد المشروع والتحقق من عناصره وإعدادات الطباعة."));}catch{setNotice(tr("تعذر فتح الملف: تحقق من سلامة العناصر ومقاسات الطباعة وحجم الملف."));}};reader.onerror=()=>setNotice(tr("تعذر قراءة ملف المشروع."));reader.readAsText(f);};
+ const exportPng=async()=>{const [{ditherCanvas,designHasGradient},{gradientDitherSpecs}]=await Promise.all([import('./editor/gradientDither.js'),import('./editor/printRender.js')]);const stage=window.__lawhatiStage;if(!stage){setNotice(tr("لا توجد لوحة للتصدير"));return}const ratio=quality==='high'?3:quality==='standard'?2:1;let transformer=null,wasVisible=false,frameRect=null,frameWasVisible=false;try{transformer=stage.findOne('Transformer');wasVisible=transformer?transformer.visible():false;if(transformer)transformer.hide();frameRect=stage.findOne('#lawhati-editor-frame');frameWasVisible=frameRect?frameRect.visible():false;if(frameRect)frameRect.hide();const checkers=stage.find('.lawhati-transparency-checker');checkers.forEach(n=>n.hide());stage.draw();const pngCanvas=stage.toCanvas({pixelRatio:ratio});
    // 0.7.37: PNG is lossless, so the analytic float gradient
    // re-render applies here too (editor-coord placement).
    if(designHasGradient(items)){const specs=gradientDitherSpecs(items,{destX:0,destY:0,scale:ratio,destWidth:canvasWidth*ratio,destHeight:canvasHeight*ratio,canvasHeight,pageWidthPx:pngCanvas.width,pageHeightPx:pngCanvas.height},{y:0,height:pngCanvas.height});ditherCanvas(pngCanvas,specs.length?{specs}:{ });}const url=pngCanvas.toDataURL('image/png');pngCanvas.width=0;pngCanvas.height=0;const blob=await(await fetch(url)).blob();const saved=await saveToDownloads(blob,(baseProjectName(projectName)||'lawhati')+' - '+(CAT_LABELS[print.kind]||print.kind)+' - '+orientationLabel(boardOrientation(print))+' - '+quality+'.png');setNotice(tr("حُفظ PNG في التنزيلات باسم ")+saved.fileName+tr(" بجودة ")+(ratio===3?tr("عالية"):ratio===2?tr("عادية"):tr("سريعة"))+tr(" للمعاينة. لا يمثل هذا ملف إنتاج بالحجم الطباعي الفعلي."))}catch{setNotice(tr("تعذر التصدير؛ جرّب جودة أقل أو صورة أصغر."))}finally{if(transformer&&wasVisible)transformer.show();if(frameRect&&frameWasVisible)frameRect.show();stage.find('.lawhati-transparency-checker').forEach(n=>n.show());stage.draw();}};
@@ -699,7 +721,7 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
     // width like the editor canvas does.
     const lines=(()=>{const raw=String(x.text??'').split(/\r?\n/);const maxW=Math.max(10,Number(x.width)||10);let measure=null;try{const c=document.createElement('canvas').getContext('2d');c.font=(x.bold?'700 ':'400 ')+(x.fontSize||24)+'px '+(x.fontFamily||'Tahoma');measure=t=>c.measureText(t).width;}catch{measure=t=>t.length*(x.fontSize||24)*0.55;}const out=[];for(const line of raw){if(!line||measure(line)<=maxW){out.push(line);continue;}let cur='';for(const word of line.split(/\s+/)){const trial=cur?cur+' '+word:word;if(cur&&measure(trial)>maxW){out.push(cur);cur=word;}else cur=trial;}if(cur)out.push(cur);}return out.length?out:[''];})();
     const tspans=lines.map((line,j)=>'<tspan x="'+tx+'" dy="'+(j===0?0:step)+'">'+esc(line)+'</tspan>').join('');
-    return '<text x="'+tx+'" y="'+(x.y+(x.fontSize||24))+'" text-anchor="'+anchor+'" font-family="'+esc(x.fontFamily||'Tahoma,Arial,sans-serif')+'" font-size="'+(x.fontSize||24)+'" font-weight="'+(x.bold?'700':'400')+'" letter-spacing="'+effectiveLetterSpacing(x)+'" opacity="'+opacity+'" fill="'+esc(x.fill||'#000000')+'"'+(x.stroke&&x.strokeWidth?' stroke="'+esc(x.stroke)+'" stroke-width="'+x.strokeWidth+'" paint-order="stroke"':'')+filter+rotate+'>'+tspans+'</text>';
+    return '<text x="'+tx+'" y="'+(x.y+(x.fontSize||24))+'" text-anchor="'+anchor+'" font-family="'+esc(x.fontFamily||'Tahoma,Arial,sans-serif')+'" font-size="'+(x.fontSize||24)+'" font-weight="'+(x.bold?'700':'400')+'" letter-spacing="'+effectiveLetterSpacing(x)+'" opacity="'+opacity+'" fill="'+esc(x.fill||'#000000')+'"'+(x.stroke&&x.strokeWidth?' stroke="'+esc(x.stroke)+'" stroke-width="'+(Number(x.strokeWidth)||0)+'" paint-order="stroke"':'')+filter+rotate+'>'+tspans+'</text>';
    }
    // 0.2.31: export/print show exactly the part visible inside
    // the frame — the stored geometry may pass the frame after
@@ -725,6 +747,7 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
  };
  const exportSvg=async()=>{if(!Number.isFinite(Number(print.width))||!Number.isFinite(Number(print.height))||Number(print.width)<=0||Number(print.height)<=0){setNotice(tr("أدخل مقاس طباعة صحيحاً قبل تصدير SVG."));return;}const svg=buildSvg(true);try{const saved=await saveToDownloads(new Blob([svg],{type:'image/svg+xml'}),(baseProjectName(projectName)||'lawhati')+' - '+(CAT_LABELS[print.kind]||print.kind)+' - '+orientationLabel(boardOrientation(print))+' - '+effectiveWidthCm+'x'+effectiveHeightCm+'cm.svg');setNotice(tr("حُفظ SVG في التنزيلات باسم ")+saved.fileName+tr(" بمقاس صفحة فعلي ")+effectiveWidthCm+' × '+effectiveHeightCm+tr(" سم. العناصر المتجهية قابلة للتكبير دون فقدان، لكن الصور تبقى ضمن دقتها الأصلية والخطوط يجب توفيرها أو تحويلها لمسارات لدى المطبعة."));}catch{setNotice(tr("تعذر حفظ SVG في التنزيلات."));}};
  const exportPdf=async()=>{
+  const [{ditherCanvas,designHasGradient,densifyGradientStops},{planDesignPlacement,stripDesignSlice,designContentBounds,bandStripRect,gradientDitherRects,gradientDitherSpecs}]=await Promise.all([import('./editor/gradientDither.js'),import('./editor/printRender.js')]);
   const plan=printPlan;
   if(!plan){setNotice(tr("تحقق من المقاس وهوامش القص؛ المقاس حتى 2000 سم والهامش من 0 إلى 100 مم."));return;}
   const stage=window.__lawhatiStage;

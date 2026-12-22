@@ -1,4 +1,4 @@
-// 0.7.42, Hilal «يوجد اكثر من شريط الوان في القالب» (classic
+// 0.7.43, Hilal «يوجد اكثر من شريط الوان في القالب» (classic
 // banner at 175% covered by two orange bands): structural
 // pieces escaped cleanup under variant/copy ids, foreign
 // same-style templates left their own pieces, and duplicated
@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
   fitFieldTemplatePanels, structuralPartOf, contrastRatio } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.42');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.44');
 assert.equal(structuralPartOf('field-banner-modern-gradient-panel'), 'panel');
 assert.equal(structuralPartOf('copy123-panel'), 'panel');
 assert.equal(structuralPartOf('field-banner-classic-frame-title'), null);
@@ -90,7 +90,7 @@ for (const t of FIELD_TEMPLATES) {
     }
   }
 }
-assert.equal(cells, 80, '0.7.42 multiple-bands matrix cells');
+assert.equal(cells, 80, '0.7.43 multiple-bands matrix cells');
 
 // Source prevention: structural pieces cannot be duplicated,
 // and a shape the user adds is stamped as his own.
