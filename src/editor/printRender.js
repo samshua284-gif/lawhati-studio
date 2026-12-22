@@ -412,3 +412,61 @@ export function gradientDitherRects(items, placement, strip) {
   }
   return rects;
 }
+
+// 0.7.37, Hilal «استعملي كل الحلول مره واحده»: full gradient
+// specs for the analytic float re-render in gradientDither.js —
+// rect plus the exact gradient mapping the painter used, for
+// every field/template/orientation. Panels are axis-mapped
+// exactly like the band extension paint in App.jsx (board-mapped
+// endpoints, bleed included); user gradient shapes are
+// shape-mapped to their Konva node box (rotation included).
+export function gradientDitherSpecs(items, placement, strip) {
+  if (!placement || !strip) return [];
+  const specs = [];
+  for (const it of items || []) {
+    if (!it || it.hidden || it.type !== 'shape'
+      || !Array.isArray(it.gradientStops) || it.gradientStops.length < 4) continue;
+    if (/-panel$/.test(it.id || '')) {
+      const br = bandStripRect(placement, it, strip);
+      if (!br) continue;
+      const dir = br.gradientDirection;
+      const axis = dir === 'vertical'
+        ? { ax0: br.x, ay0: br.gradientY0, ax1: br.x, ay1: br.gradientY1 }
+        : dir === 'diagonal'
+          ? { ax0: br.gradientX0, ay0: br.gradientY0, ax1: br.gradientX1, ay1: br.gradientY1 }
+          : { ax0: br.gradientX0, ay0: br.y, ax1: br.gradientX1, ay1: br.y };
+      specs.push({
+        rect: { x: br.x, y: br.y, width: br.width, height: br.height },
+        stops: it.gradientStops, direction: dir, opacity: br.opacity, ...axis,
+      });
+      continue;
+    }
+    const w = Math.max(0, Number(it.width) || 0);
+    const h = Math.max(0, Number(it.height) || 0);
+    if (!(w > 0) || !(h > 0)) continue;
+    let bx = Number(it.x) || 0, by = Number(it.y) || 0;
+    if (['ellipse', 'star', 'triangle'].includes(it.shapeKind)) { bx -= w / 2; by -= h / 2; }
+    const rad = Math.abs((Number(it.rotation) || 0) * Math.PI / 180);
+    const ew = w * Math.abs(Math.cos(rad)) + h * Math.abs(Math.sin(rad));
+    const eh = w * Math.abs(Math.sin(rad)) + h * Math.abs(Math.cos(rad));
+    specs.push({
+      rect: {
+        x: placement.destX + (bx + w / 2 - ew / 2) * placement.scale,
+        y: placement.destY + (by + h / 2 - eh / 2) * placement.scale - strip.y,
+        width: ew * placement.scale,
+        height: eh * placement.scale,
+      },
+      stops: it.gradientStops,
+      direction: ['horizontal', 'vertical', 'diagonal'].includes(it.gradientDirection)
+        ? it.gradientDirection : 'diagonal',
+      opacity: it.opacity ?? 1,
+      shape: {
+        originX: placement.destX + (Number(it.x) || 0) * placement.scale,
+        originY: placement.destY + (Number(it.y) || 0) * placement.scale - strip.y,
+        scale: placement.scale, rotation: Number(it.rotation) || 0,
+        width: w, height: h, shapeKind: it.shapeKind,
+      },
+    });
+  }
+  return specs;
+}

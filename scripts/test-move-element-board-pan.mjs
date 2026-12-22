@@ -18,7 +18,7 @@ import { dragCanvasScroll } from '../src/editor/canvasPan.js';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight } from '../src/editor/fieldTemplates.js';
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.36');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.37');
 
 // Every field template, both orientations (board height as built
 // and the swapped portrait/landscape height): the template's own

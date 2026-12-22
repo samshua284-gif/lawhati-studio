@@ -11,10 +11,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fitFieldTemplatePanels } from '../src/editor/fieldTemplates.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
-import { designContentBounds, planDesignPlacement, gradientDitherRects } from '../src/editor/printRender.js';
-import { ditherPixels, ditherNoiseAt, designHasGradient, GRADIENT_DITHER_AMP, GRADIENT_DITHER_BLOCK } from '../src/editor/gradientDither.js';
+import { designContentBounds, planDesignPlacement, gradientDitherRects, gradientDitherSpecs } from '../src/editor/printRender.js';
+import { ditherPixels, ditherNoiseAt, designHasGradient, parseGradientStops, gradientFloatColor, GRADIENT_DITHER_AMP, GRADIENT_DITHER_BLOCK } from '../src/editor/gradientDither.js';
+import { buildPrintPdfParts, PRINT_LOSSLESS_MAX_PIXELS } from '../src/editor/printPdf.js';
+import { createPrintStripCache } from '../src/editor/printStripCache.js';
+import { deflateSync, inflateSync } from 'node:zlib';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.36');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.37');
 let modern = 0, classic = 0, cells = 0;
 
 for (const t of FIELD_TEMPLATES) {
@@ -24,7 +27,15 @@ for (const t of FIELD_TEMPLATES) {
     const plan = planPrintPdf({ widthCm: t.w, heightCm: t.w * CH / W, bleedMm: 3 });
     const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan, bounds });
     const rects = gradientDitherRects(items, pl, { y: 0, height: pl.pageHeightPx });
+    const specs = gradientDitherSpecs(items, pl, { y: 0, height: pl.pageHeightPx });
     cells++;
+    if (t.style === 'modern') {
+      assert.ok(specs.length >= 1, `${t.id} ${W}x${CH}: analytic spec for the band`);
+      assert.ok(parseGradientStops(specs[0].stops), `${t.id}: spec stops parse`);
+      assert.ok(specs[0].rect.width >= pl.pageWidthPx - 1, `${t.id}: spec spans page width`);
+    } else {
+      assert.equal(specs.length, 0, `${t.id} ${W}x${CH}: classic has no specs`);
+    }
     if (t.style === 'modern') {
       modern++;
       assert.ok(designHasGradient(items), `${t.id}: gradient design`);
@@ -141,4 +152,75 @@ assert.notEqual(ditherNoiseAt(8, 8, 0), ditherNoiseAt(12, 8, 0), 'noise changes 
   assert.deepEqual(bot, whole.slice(W * cut * 4), 'odd-offset strip matches whole (no seam)');
 }
 
-console.log(`PASS 0.7.36 gradient dither breaks banding lines, all fields/templates/orientations cells=${cells} modern=${modern} classic=${classic}`);
+// 0.7.37 all solutions at once: analytic float re-render.
+// Quantized indigo ramp (his sticker) + white text block on it;
+// after spec dither the column-mean profile tracks the ideal
+// float ramp (wobble << 0.7.36 noise-on-quantized), and the
+// white text stays exact.
+{
+  const stopsRaw = [0, '#0a0c26', 0.35, '#26208c', 0.62, '#2650dc', 0.85, '#14a0dc', 1, '#1ed7cd'];
+  const parsed = parseGradientStops(stopsRaw);
+  const fc = [0, 0, 0];
+  const mk = () => {
+    const d = new Uint8ClampedArray(W * H * 4);
+    for (let x = 0; x < W; x++) {
+      gradientFloatColor(parsed, x / (W - 1), fc);
+      for (let y = 0; y < H; y++) {
+        const i = (y * W + x) * 4;
+        d[i] = fc[0]; d[i + 1] = fc[1]; d[i + 2] = fc[2]; d[i + 3] = 255;
+      }
+    }
+    // white text block
+    for (let y = 100; y < 130; y++) for (let x = 500; x < 700; x++) {
+      const i = (y * W + x) * 4; d[i] = d[i + 1] = d[i + 2] = 255;
+    }
+    return d;
+  };
+  const spec = { rect: { x: 0, y: 0, width: W, height: H }, stops: stopsRaw,
+    direction: 'horizontal', opacity: 1, ax0: 0, ay0: 0, ax1: W - 1, ay1: 0 };
+  const wobble = (d) => {
+    let worst = 0;
+    for (let c = 0; c < 3; c++) {
+      let se = 0;
+      for (let x = 0; x < W; x++) {
+        let col = 0, n = 0;
+        for (let y = 0; y < H; y++) { if (y >= 100 && y < 130 && x >= 500 && x < 700) continue; col += d[(y * W + x) * 4 + c]; n++; }
+        gradientFloatColor(parsed, x / (W - 1), fc);
+        se += (col / n - fc[c]) ** 2;
+      }
+      worst = Math.max(worst, Math.sqrt(se / W));
+    }
+    return worst;
+  };
+  const plain = mk(); ditherPixels(plain, W, H, { rects: [{ x: 0, y: 0, width: W, height: H }] });
+  const analytic = mk(); ditherPixels(analytic, W, H, { specs: [spec] });
+  assert.ok(wobble(analytic) < 0.35, `analytic column wobble ${wobble(analytic).toFixed(3)}`);
+  assert.ok(wobble(analytic) < wobble(plain), 'analytic beats noise-on-quantized');
+  const ti = (115 * W + 600) * 4;
+  assert.deepEqual([...analytic.slice(ti, ti + 3)], [255, 255, 255], 'white text exact after analytic');
+  // Strip continuity with specs at an odd offset.
+  const whole = mk(); ditherPixels(whole, W, H, { specs: [spec] });
+  const cut = 101;
+  const bot = mk().slice(W * cut * 4);
+  ditherPixels(bot, W, H - cut, { specs: [{ ...spec, rect: { x: 0, y: -cut, width: W, height: H }, ay0: -cut, ay1: -cut }], offsetY: cut });
+  assert.deepEqual(bot, whole.slice(W * cut * 4), 'analytic strip matches whole (no seam)');
+}
+// Lossless flate strip in the PDF parts + cache round-trip.
+{
+  assert.ok(PRINT_LOSSLESS_MAX_PIXELS >= 10_000_000, 'lossless cap covers sticker/paper');
+  const plan = planPrintPdf({ widthCm: 10, heightCm: 10, bleedMm: 3 });
+  const w = plan.pixelWidth, h = 4;
+  const rows = new Uint8Array((1 + w * 3) * h);
+  for (let y = 0; y < h; y++) { rows[y * (1 + w * 3)] = 1; rows.fill(7, y * (1 + w * 3) + 1, (y + 1) * (1 + w * 3)); }
+  const flateBytes = new Uint8Array(deflateSync(rows));
+  assert.deepEqual(new Uint8Array(inflateSync(flateBytes)), rows, 'flate round-trip');
+  const parts = buildPrintPdfParts({ strips: [{ flateBytes, y: 0, height: h }], plan, title: 't' });
+  const head = Buffer.concat(parts.map((p) => Buffer.from(p))).toString('latin1');
+  assert.ok(head.includes('/Filter /FlateDecode'), 'PDF strip is FlateDecode');
+  assert.ok(head.includes('/Predictor 15'), 'PDF strip predictor declared');
+  const cache = createPrintStripCache();
+  cache.set('k', [{ flateBytes, y: 0, height: h }]);
+  assert.deepEqual(cache.get('k')[0].flateBytes, flateBytes, 'cache preserves flate strip');
+}
+
+console.log(`PASS 0.7.37 gradient all-solutions (analytic float + TPDF + lossless/q99), all fields/templates/orientations cells=${cells} modern=${modern} classic=${classic}`);

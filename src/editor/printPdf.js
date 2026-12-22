@@ -30,6 +30,7 @@ export const PRINT_MAX_DIMENSION = 8192;
 // 11 -> 6 — with identical pixels/DPI/quality. Cache behaviour
 // unchanged (unchanged design at same size still skips drawing).
 export const PRINT_STRIP_MAX_PIXELS = 4_000_000;
+export const PRINT_LOSSLESS_MAX_PIXELS = 10_000_000;
 
 export function planPrintStrips(plan, maxStripPixels = PRINT_STRIP_MAX_PIXELS) {
   if (!plan) return [];
@@ -145,10 +146,16 @@ function utf16Hex(text) {
 // print shop, and crop marks in the bleed area when bleed is on.
 // strips: [{ jpegBytes, y, height }] in page pixels from the top,
 // as planned by planPrintStrips. A single jpegBytes is one strip.
+// 0.7.37, Hilal «استعملي كل الحلول مره واحده»: a strip may carry
+// flateBytes instead — lossless zlib RGB rows with a PNG Sub
+// predictor byte per row (DecodeParms Predictor 15). Gradient
+// designs up to PRINT_LOSSLESS_MAX_PIXELS save losslessly so
+// JPEG step edges never return to the dithered gradient; larger
+// designs keep JPEG (q99 for gradients, in App.jsx).
 export function buildPrintPdfParts({ jpegBytes, strips, plan, title = '' } = {}) {
   const parts = strips?.length ? strips
     : (jpegBytes?.length ? [{ jpegBytes, y: 0, height: plan?.pixelHeight }] : null);
-  if (!plan || !parts?.length || parts.some(s => !s.jpegBytes?.length)) {
+  if (!plan || !parts?.length || parts.some(s => !s.jpegBytes?.length && !s.flateBytes?.length)) {
     throw new Error('print pdf needs a plan and image bytes');
   }
   const { mediaBox, bleedBox, trimBox, pixelWidth, pixelHeight } = plan;
@@ -183,9 +190,17 @@ export function buildPrintPdfParts({ jpegBytes, strips, plan, title = '' } = {})
     + ' /Resources << /XObject << ' + xobjects + ' >> >> /Contents 4 0 R >>');
   addObject('<< /Length ' + enc.encode(content).length + ' >>', enc.encode(content));
   for (const strip of parts) {
-    addObject('<< /Type /XObject /Subtype /Image /Width ' + pixelWidth
-      + ' /Height ' + strip.height + ' /ColorSpace /DeviceRGB /BitsPerComponent 8'
-      + ' /Filter /DCTDecode /Length ' + strip.jpegBytes.length + ' >>', strip.jpegBytes);
+    if (strip.flateBytes?.length) {
+      addObject('<< /Type /XObject /Subtype /Image /Width ' + pixelWidth
+        + ' /Height ' + strip.height + ' /ColorSpace /DeviceRGB /BitsPerComponent 8'
+        + ' /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 3'
+        + ' /BitsPerComponent 8 /Columns ' + pixelWidth + ' >>'
+        + ' /Length ' + strip.flateBytes.length + ' >>', strip.flateBytes);
+    } else {
+      addObject('<< /Type /XObject /Subtype /Image /Width ' + pixelWidth
+        + ' /Height ' + strip.height + ' /ColorSpace /DeviceRGB /BitsPerComponent 8'
+        + ' /Filter /DCTDecode /Length ' + strip.jpegBytes.length + ' >>', strip.jpegBytes);
+    }
   }
   const infoObject = addObject('<< /Title ' + utf16Hex(String(title || 'Lawhati print'))
     + ' /Producer (Lawhati Studio) >>');

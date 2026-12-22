@@ -67,7 +67,7 @@ export function printStripCacheKey({
   hashValue({
     // 0.7.10: key version bumped so strips rendered with the
     // tight Arabic line spacing (shadda overlap) are never reused.
-    v: 36, // 0.7.36: stronger per-channel block dither; old strips never reused
+    v: 37, // 0.7.37: analytic gradient re-render + lossless/q99 strips; old strips never reused
     items: items || [],
     canvasWidth, canvasHeight, background, primaryColor,
     print: print || null, orientation: orientation || null,
@@ -94,7 +94,7 @@ export function printStripCacheKey({
 }
 
 const stripBytes = (strips) =>
-  strips.reduce((sum, s) => sum + (s?.jpegBytes?.length || 0), 0);
+  strips.reduce((sum, s) => sum + (s?.jpegBytes?.length || s?.flateBytes?.length || 0), 0);
 
 // Bounded LRU of rendered strip sets. get() returns shallow copies
 // of the strip records (JPEG bytes shared, never mutated by the
@@ -120,7 +120,7 @@ export function createPrintStripCache({
       if (!hit) return null;
       entries.delete(key); // refresh recency
       entries.set(key, hit);
-      return hit.strips.map((s) => ({ jpegBytes: s.jpegBytes, y: s.y, height: s.height }));
+      return hit.strips.map((s) => ({ jpegBytes: s.jpegBytes, flateBytes: s.flateBytes, y: s.y, height: s.height }));
     },
     set(key, strips) {
       if (!key || !Array.isArray(strips) || !strips.length) return false;
@@ -129,7 +129,7 @@ export function createPrintStripCache({
       const previous = entries.get(key);
       if (previous) { totalBytes -= previous.bytes; entries.delete(key); }
       entries.set(key, {
-        strips: strips.map((s) => ({ jpegBytes: s.jpegBytes, y: s.y, height: s.height })),
+        strips: strips.map((s) => ({ jpegBytes: s.jpegBytes, flateBytes: s.flateBytes, y: s.y, height: s.height })),
         bytes,
       });
       totalBytes += bytes;

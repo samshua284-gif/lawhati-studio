@@ -176,6 +176,8 @@ console.log('PASS signature: finger strokes -> transparent PNG element over name
   assert.ok(app.includes('signatureNodes.forEach(n=>n.hide())'), 'signature PNG hidden in PDF capture');
   assert.ok(app.includes('drawSignatureStrokes(ctx,x,placement,strip.y)'), 'strokes drawn per strip');
   assert.ok(app.includes('signatureNodes.forEach(n=>n.show())'), 'signature restored after PDF');
-  assert.ok(app.includes("'image/jpeg',0.97"), 'PDF JPEG quality 0.97 for sharp ink');
+  // 0.7.37: gradient designs JPEG q99 (or lossless strips),
+  // solid designs keep q97 for sharp ink.
+  assert.ok(app.includes("'image/jpeg',hasGrad?0.99:0.97"), 'PDF JPEG q99 gradient / q97 solid');
   console.log('PASS signature PDF: vector strokes at strip 300dpi geometry, ink width scales with placement, PNG up to 2400px');
 }

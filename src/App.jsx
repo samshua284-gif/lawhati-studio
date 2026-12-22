@@ -38,8 +38,8 @@ import {makeTemplateSnapshot,isTemplateSnapshot,inferTemplateIdFromItems,freshBa
 import {saveBlobToDownloads} from './editor/downloadSave.js';
 import {baseProjectName,buildProjectPayload,cleanProjectName,orientationLabel,projectFileName,projectNameFromFile} from './editor/projectName.js';
 import {tr,getLang,setLang} from './i18n.js';
-import {planPrintPdf,buildPrintPdfParts,printPdfFileName,planPrintStrips,fitPrintSizeToFrame} from './editor/printPdf.js';
-import {planDesignPlacement,stripDesignSlice,designContentBounds,bandStripRect,gradientDitherRects} from './editor/printRender.js';
+import {planPrintPdf,buildPrintPdfParts,printPdfFileName,planPrintStrips,fitPrintSizeToFrame,PRINT_LOSSLESS_MAX_PIXELS} from './editor/printPdf.js';
+import {planDesignPlacement,stripDesignSlice,designContentBounds,bandStripRect,gradientDitherRects,gradientDitherSpecs} from './editor/printRender.js';
 import {ditherCanvas,designHasGradient} from './editor/gradientDither.js';
 import {createPrintStripCache,printStripCacheKey} from './editor/printStripCache.js';
 // 0.6.7 (Hilal's idea): rendered PDF strips are cached in memory
@@ -47,6 +47,32 @@ import {createPrintStripCache,printStripCacheKey} from './editor/printStripCache
 // unchanged design at the same size again skips strip drawing.
 // Any design or settings change changes the key and redraws.
 const printStripCache=createPrintStripCache();
+// 0.7.37, Hilal «استعملي كل الحلول مره واحده»: lossless PDF
+// strip (zlib RGB rows, PNG Sub predictor) for gradient designs
+// up to PRINT_LOSSLESS_MAX_PIXELS, so JPEG step edges never
+// return to the analytically dithered gradient. Returns null
+// when CompressionStream is unavailable; caller falls back to
+// JPEG q99. Alpha is dropped: the strip canvas is opaque
+// (background painted first), exactly as JPEG treated it.
+const encodeFlateStrip=async(canvas)=>{
+ try{
+  if(typeof CompressionStream==='undefined')return null;
+  const ctx=canvas.getContext('2d');if(!ctx)return null;
+  const {data}=ctx.getImageData(0,0,canvas.width,canvas.height);
+  const w=canvas.width,h=canvas.height,rowBytes=1+w*3;
+  const rows=new Uint8Array(rowBytes*h);
+  for(let y=0;y<h;y++){
+   let o=y*rowBytes;rows[o++]=1; // PNG Sub filter
+   let i=y*w*4;
+   for(let x=0;x<w;x++,i+=4){
+    if(x===0){rows[o++]=data[i];rows[o++]=data[i+1];rows[o++]=data[i+2];}
+    else{rows[o++]=data[i]-data[i-4];rows[o++]=data[i+1]-data[i-3];rows[o++]=data[i+2]-data[i-2];}
+   }
+  }
+  const stream=new Blob([rows]).stream().pipeThrough(new CompressionStream('deflate'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+ }catch{return null;}
+};
 import {TEMPLATE_VARIANTS,PAPER_TEMPLATES,buildActivityTemplateItems,buildPaperTemplateItems,applyCompanyDataToPaperItems} from './editor/templates.js';
 import {FIELD_TEMPLATES,fieldTemplatesFor,buildFieldTemplateItems,fitFieldTemplatePanels} from './editor/fieldTemplates.js';
 import {resolveTemplateDisplay} from './editor/templateName.js';
@@ -653,7 +679,10 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
  const openSaveProject=()=>{markExplicitFocus();setSaveNameDraft(projectName);setSaveNameOpen(true);};
  const exportProject=async()=>{const name=baseProjectName(saveNameDraft);const orientation=boardOrientation(print);const project=buildProjectPayload({name,orientation,items,print,background:bg,primaryColor:gold});try{const saved=await saveToDownloads(new Blob([JSON.stringify(project,null,2)],{type:'application/json'}),projectFileName(name,orientation,print.kind));setProjectName(name);setSaveNameOpen(false);setNotice(tr("حُفظ ملف المشروع في التنزيلات باسم ")+saved.fileName+tr(". افتحه لاحقاً بزر «فتح مشروع» لمتابعة التعديل."));}catch{setNotice(tr("تعذر حفظ ملف المشروع في التنزيلات. تصميمك ما زال محفوظاً داخل التطبيق."));}};
  const importProject=f=>{if(!f)return;if(f.size>20*1024*1024){setNotice(tr("حجم ملف المشروع أكبر من 20 ميجابايت."));return;}const reader=new FileReader();reader.onload=()=>{try{const p=JSON.parse(reader.result);if(p.format!=='lawhati-project'||!Array.isArray(p.items)||p.items.length>500||!p.print||typeof p.print!=='object')throw new Error('invalid');const finite=(v,min,max)=>Number.isFinite(Number(v))&&Number(v)>=min&&Number(v)<=max;const valid=p.items.every(x=>x&&typeof x==='object'&&typeof x.id==='string'&&x.id.length>0&&x.id.length<=120&&['text','image','shape'].includes(x.type)&&finite(x.x,-100000,100000)&&finite(x.y,-100000,100000)&&finite(x.width,0.01,100000)&&finite(x.height??1,0.01,100000)&&finite(x.opacity??1,0,1)&&finite(x.rotation??0,-3600,3600)&&(x.type!=='image'||(typeof x.src==='string'&&x.src.length<=16*1024*1024))&&(x.type!=='text'||(typeof x.text==='string'&&x.text.length<=10000&&finite(x.fontSize??24,1,2000)))&&(x.type!=='shape'||(['rectangle','ellipse','triangle','star','line','arrow'].includes(x.shapeKind)&&finite(x.strokeWidth??0,0,200))));const pr=p.print;const validPrint=finite(pr.width,0.1,2000)&&finite(pr.height,0.1,2000)&&finite(pr.dpi??300,30,1200)&&finite(pr.bleedMm??0,0,100)&&finite(pr.frameGrow??1,1,4)&&finite(pr.frameWidth??900,900,3600)&&typeof (pr.material??'')==='string'&&typeof (pr.finish??'')==='string';if(!valid||!validPrint||new Set(p.items.map(x=>x.id)).size!==p.items.length)throw new Error('invalid');setActiveTemplateId(null);resetGuardRef.current=new Set();setItems(clampImages(fitPanelsForPrint(removeStrayPlaceholderTexts(p.items,company).items,pr),Math.round(Math.max(300,Math.round(900*Number(pr.height||100)/Number(pr.width||300)))*Math.min(4,Math.max(1,Number(pr.frameGrow)||1))),Number(pr.frameGrow)>1?Math.min(3600,Math.max(900,Number(pr.frameWidth)||900)):900));setPrint(normalizePrintFieldSettings({...initial,...pr}));setDpiManual(!!pr.dpiManual);setBg(typeof p.background==='string'&&/^#[0-9a-f]{6}$/i.test(p.background)?p.background:'#171411');setGold(typeof p.primaryColor==='string'&&/^#[0-9a-f]{6}$/i.test(p.primaryColor)?p.primaryColor:'#e9b94f');setSelected(p.items[0]?.id||null);setHistory([]);setFuture([]);setProjectName(projectNameFromFile(p.name,f.name));setNotice(tr("تم استيراد المشروع والتحقق من عناصره وإعدادات الطباعة."));}catch{setNotice(tr("تعذر فتح الملف: تحقق من سلامة العناصر ومقاسات الطباعة وحجم الملف."));}};reader.onerror=()=>setNotice(tr("تعذر قراءة ملف المشروع."));reader.readAsText(f);};
- const exportPng=async()=>{const stage=window.__lawhatiStage;if(!stage){setNotice(tr("لا توجد لوحة للتصدير"));return}const ratio=quality==='high'?3:quality==='standard'?2:1;let transformer=null,wasVisible=false,frameRect=null,frameWasVisible=false;try{transformer=stage.findOne('Transformer');wasVisible=transformer?transformer.visible():false;if(transformer)transformer.hide();frameRect=stage.findOne('#lawhati-editor-frame');frameWasVisible=frameRect?frameRect.visible():false;if(frameRect)frameRect.hide();const checkers=stage.find('.lawhati-transparency-checker');checkers.forEach(n=>n.hide());stage.draw();const pngCanvas=stage.toCanvas({pixelRatio:ratio});if(designHasGradient(items))ditherCanvas(pngCanvas);const url=pngCanvas.toDataURL('image/png');pngCanvas.width=0;pngCanvas.height=0;const blob=await(await fetch(url)).blob();const saved=await saveToDownloads(blob,(baseProjectName(projectName)||'lawhati')+' - '+(CAT_LABELS[print.kind]||print.kind)+' - '+orientationLabel(boardOrientation(print))+' - '+quality+'.png');setNotice(tr("حُفظ PNG في التنزيلات باسم ")+saved.fileName+tr(" بجودة ")+(ratio===3?tr("عالية"):ratio===2?tr("عادية"):tr("سريعة"))+tr(" للمعاينة. لا يمثل هذا ملف إنتاج بالحجم الطباعي الفعلي."))}catch{setNotice(tr("تعذر التصدير؛ جرّب جودة أقل أو صورة أصغر."))}finally{if(transformer&&wasVisible)transformer.show();if(frameRect&&frameWasVisible)frameRect.show();stage.find('.lawhati-transparency-checker').forEach(n=>n.show());stage.draw();}};
+ const exportPng=async()=>{const stage=window.__lawhatiStage;if(!stage){setNotice(tr("لا توجد لوحة للتصدير"));return}const ratio=quality==='high'?3:quality==='standard'?2:1;let transformer=null,wasVisible=false,frameRect=null,frameWasVisible=false;try{transformer=stage.findOne('Transformer');wasVisible=transformer?transformer.visible():false;if(transformer)transformer.hide();frameRect=stage.findOne('#lawhati-editor-frame');frameWasVisible=frameRect?frameRect.visible():false;if(frameRect)frameRect.hide();const checkers=stage.find('.lawhati-transparency-checker');checkers.forEach(n=>n.hide());stage.draw();const pngCanvas=stage.toCanvas({pixelRatio:ratio});
+   // 0.7.37: PNG is lossless, so the analytic float gradient
+   // re-render applies here too (editor-coord placement).
+   if(designHasGradient(items)){const specs=gradientDitherSpecs(items,{destX:0,destY:0,scale:ratio,destWidth:canvasWidth*ratio,destHeight:canvasHeight*ratio,canvasHeight,pageWidthPx:pngCanvas.width,pageHeightPx:pngCanvas.height},{y:0,height:pngCanvas.height});ditherCanvas(pngCanvas,specs.length?{specs}:{ });}const url=pngCanvas.toDataURL('image/png');pngCanvas.width=0;pngCanvas.height=0;const blob=await(await fetch(url)).blob();const saved=await saveToDownloads(blob,(baseProjectName(projectName)||'lawhati')+' - '+(CAT_LABELS[print.kind]||print.kind)+' - '+orientationLabel(boardOrientation(print))+' - '+quality+'.png');setNotice(tr("حُفظ PNG في التنزيلات باسم ")+saved.fileName+tr(" بجودة ")+(ratio===3?tr("عالية"):ratio===2?tr("عادية"):tr("سريعة"))+tr(" للمعاينة. لا يمثل هذا ملف إنتاج بالحجم الطباعي الفعلي."))}catch{setNotice(tr("تعذر التصدير؛ جرّب جودة أقل أو صورة أصغر."))}finally{if(transformer&&wasVisible)transformer.show();if(frameRect&&frameWasVisible)frameRect.show();stage.find('.lawhati-transparency-checker').forEach(n=>n.show());stage.draw();}};
  const buildSvg=(physicalSize=false)=>{
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
   const shadowDefs='<filter id="lawhatiShadow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur in="SourceAlpha" stdDeviation="4" result="blur"/><feOffset in="blur" dx="0" dy="3" result="offset"/><feComponentTransfer><feFuncA type="linear" slope=".45"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>';
@@ -748,13 +777,23 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
      signatureItems.forEach(x=>drawSignatureStrokes(ctx,x,placement,strip.y));
     }
     // 0.7.35, Hilal «ما زالت خطوط في اللون»: dither gradient
-    // areas before JPEG so banding lines break up in the saved
-    // PDF, all fields/templates/orientations.
-    ditherCanvas(canvas,{rects:gradientDitherRects(items,placement,strip),offsetY:strip.y});
+    // areas before encoding so banding lines break up in the
+    // saved PDF, all fields/templates/orientations. 0.7.37
+    // «استعملي كل الحلول مره واحده»: analytic float re-render
+    // of gradient pixels, lossless strips for gradient designs
+    // up to 10MP, JPEG q99 above that (q97 solid designs).
+    const gradSpecs=gradientDitherSpecs(items,placement,strip);
+    ditherCanvas(canvas,{rects:gradientDitherRects(items,placement,strip),specs:gradSpecs,offsetY:strip.y});
     stageLabel=tr("ترميز شريط ")+(i+1)+'/'+stripPlan.length;
-    const jpeg=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('jpeg-encode')),'image/jpeg',0.97));
+    const hasGrad=designHasGradient(items);
+    let flateBytes=null;
+    if(hasGrad&&plan.pixelWidth*plan.pixelHeight<=PRINT_LOSSLESS_MAX_PIXELS)flateBytes=await encodeFlateStrip(canvas);
+    if(flateBytes?.length){strips.push({flateBytes,y:strip.y,height:strip.height});}
+    else{
+     const jpeg=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('jpeg-encode')),'image/jpeg',hasGrad?0.99:0.97));
+     strips.push({jpegBytes:new Uint8Array(await jpeg.arrayBuffer()),y:strip.y,height:strip.height});
+    }
     canvas.width=0;canvas.height=0;
-    strips.push({jpegBytes:new Uint8Array(await jpeg.arrayBuffer()),y:strip.y,height:strip.height});
     await new Promise(r=>setTimeout(r,0));
    }
    if(!cachedStrips)printStripCache.set(stripCacheKey,strips);

@@ -12,7 +12,7 @@ import {
 import { planPrintPdf, planPrintStrips, buildPrintPdf } from '../src/editor/printPdf.js';
 import { planDesignPlacement, designContentBounds } from '../src/editor/printRender.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.36');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.37');
 
 // His fabric case geometry: square 100x100, field template title.
 const items = [
@@ -40,7 +40,7 @@ const key = printStripCacheKey(baseArgs);
 // 0.7.0: key version bumped (v:4) so strips rendered with the
 // overflowing offer pill are never reused.
 assert.match(readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8'),
-  /v: 36,/, 'strip cache key version 16');
+  /v: 37,/, 'strip cache key version 37');
 
 // Same design + same size/settings: identical key (cache hit).
 assert.equal(printStripCacheKey(structuredClone(baseArgs)), key, 'unchanged design+size hits');
