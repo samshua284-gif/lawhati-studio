@@ -13,7 +13,7 @@ import { shapeResetPlan, elementResetPlan } from '../src/editor/sectionResets.js
 import { applyBackgroundToItems } from '../src/editor/boardBackground.js';
 import { boundShapeBox } from '../src/editor/shapeTransform.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.42');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.43');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -34,14 +34,22 @@ assert.equal(FIELD_TEMPLATES.length, 20);
   const dot = fitted.find((x) => x.id.endsWith('-dot'));
   assert.equal(dot.x + dot.width, 1350 - 46, 'dot keeps right margin');
   assert.equal(dot.y + dot.height, 900 - 28, 'dot keeps base bottom margin');
-  // Texts/pill untouched by the fit.
-  for (const x of items.filter((i) => i.type === 'text' || i.id.endsWith('-pill')))
-    assert.deepEqual(fitted.find((i) => i.id === x.id), x, `${x.id} untouched`);
+  // Texts/pill untouched by the fit (0.7.43: only the canonical
+  // geometry stamp gains this board's dims, for element reset).
+  for (const x of items.filter((i) => i.type === 'text' || i.id.endsWith('-pill'))) {
+    const f = fitted.find((i) => i.id === x.id);
+    assert.deepEqual([f.x, f.y, f.width, f.height, f.fontSize, f.text],
+      [x.x, x.y, x.width, x.height, x.fontSize, x.text], `${x.id} untouched`);
+    assert.equal(f.effectDefaults.geometry.boardDims, '1350x1350',
+      `${x.id} canonical geometry stamped for this board`);
+  }
   // Idempotent and identity when already fitted.
   assert.equal(fitFieldTemplatePanels(fitted, 1350, 1350), fitted, 'already fitted: same array');
   // Shrinking back to 100% restores the base geometry exactly.
   const back = fitFieldTemplatePanels(fitted, 900, 900);
-  assert.deepEqual(back.find((x) => x.id.endsWith('-panel')), panel, 'back to base band');
+  const backPanel = back.find((x) => x.id.endsWith('-panel'));
+  assert.deepEqual([backPanel.x, backPanel.y, backPanel.width, backPanel.height],
+    [panel.x, panel.y, panel.width, panel.height], 'back to base band');
 }
 
 // 0.6.7, Hilal at 175% (175x175): band too tall and accent bar

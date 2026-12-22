@@ -461,7 +461,7 @@ export const STRINGS={
  "إعادة الضبط الافتراضي للعنصر": "Reset This Element to Defaults",
  "يعيد هذا العنصر وحده إلى أصله: موضعه ومقاسه الطبيعيان ودورانه صفر وظله وحدوده إلى الأصل، ولا يحذفه ولا يغيّر محتواه أو العناصر الأخرى. وهو غير إعادة ضبط مجال الطباعة.": "Returns only this element to its original: natural position and size, rotation zero, shadow and border to the original; it does not delete it or change its content or other elements. It is separate from the print-category reset.",
  "أعيد ضبط العنصر المحدد وحده إلى أصله: موضعه ومقاسه الطبيعيان والدوران صفر والظل والحدود كما كانت أصلاً؛ محتواه والعناصر الأخرى كما هي.": "Only the selected element was reset to its original: natural position and size, rotation zero, shadow and border as they originally were; its content and the other elements are unchanged.",
- "العنصر على الضبط الافتراضي أصلًا: الدوران صفر والشفافية كاملة وبلا ظل وحدوده كما كانت أصلاً.": "The element is already at its defaults: zero rotation, full opacity, no shadow, and its original border.",
+ "العنصر على الضبط الافتراضي أصلًا: موضعه ومقاسه الطبيعيان والدوران صفر والشفافية كاملة وبلا ظل وحدوده كما كانت أصلاً.": "The element is already at its defaults: its natural position and size, zero rotation, full opacity, no shadow, and its original border.",
  "تغيّر اتجاه التدرج على الشكل المحدد.": "Gradient direction changed on the selected shape.",
   "صار تدرج الشكل أفقيًا: يتغير اللون من اليسار إلى اليمين.": "The shape gradient is now horizontal: colour changes left to right.",
   "صار تدرج الشكل عموديًا: يتغير اللون من الأعلى إلى الأسفل.": "The shape gradient is now vertical: colour changes top to bottom.",

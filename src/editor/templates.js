@@ -100,6 +100,26 @@ export function stampTextDefaults(item) {
   if (d.lineHeight === undefined) d.lineHeight = 1.2;
   return { ...item, textDefaults: d };
 }
+// 0.7.43: every template element (text, shape, logo) carries its
+// first geometry + original fill/border/gradient, so element and
+// shape reset return it to its first position and size in every
+// paper/activity template, not only field-template shapes.
+export function stampElementDefaults(item) {
+  if (!item || typeof item !== 'object') return item;
+  const geometry = {};
+  for (const k of ['x', 'y', 'width', 'height', 'fontSize'])
+    if (item[k] !== undefined && Number.isFinite(Number(item[k])))
+      geometry[k] = Number(item[k]);
+  if (item.type === 'text') delete geometry.height;
+  geometry.opacity = item.opacity ?? 1;
+  return { ...item, effectDefaults: { ...(item.effectDefaults || {}),
+    ...(typeof item.fill === 'string' ? { fill: item.fill } : {}),
+    stroke: item.stroke || '', strokeWidth: Number(item.strokeWidth) || 0,
+    gradientStops: item.gradientStops ?? null,
+    gradientPreset: item.gradientPreset ?? null,
+    gradientDirection: item.gradientDirection ?? null,
+    geometry } };
+}
 export function buildActivityTemplateItems(t) {
   const items = [
     {id:'brand',type:'text',text:t.title,x:110,y:65,width:680,fontSize:92,fontFamily:'Tahoma',align:'center',lineHeight:1.2,letterSpacing:0,fill:t.gold,bold:true},
@@ -112,7 +132,7 @@ export function buildActivityTemplateItems(t) {
     let guard = 0;
     while (estimatedTextLines(item) > 1 && item.fontSize > 14 && guard++ < 80) item.fontSize -= 1;
   }
-  return items.map(stampTextDefaults);
+  return items.map(x => stampElementDefaults(stampTextDefaults(x)));
 }
 export function buildPaperTemplateItems(t, company = {}) {
   const next = JSON.parse(JSON.stringify(t.items));
@@ -157,7 +177,7 @@ export function buildPaperTemplateItems(t, company = {}) {
     if(['pc-brand','lh-brand','lb-brand'].includes(item.id))fitFont(item,1);
     if(['lh-sub','inv-company','pc-contact','pc-web','lb-footer','mn-footer'].includes(item.id))fitFont(item,1);
   });
-  return next.map(stampTextDefaults);
+  return next.map(x => stampElementDefaults(stampTextDefaults(x)));
 }
 // 0.4.2 (Hilal: only product label restored last filled company
 // data): a paper design saved before company data was filled (or

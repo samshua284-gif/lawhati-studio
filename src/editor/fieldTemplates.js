@@ -537,8 +537,11 @@ export function buildFieldTemplateItems(t, company = {}) {
       gradientStops: it.gradientStops ?? null,
       gradientPreset: it.gradientPreset ?? null,
       gradientDirection: it.gradientDirection ?? null,
-      ...(it.type === 'shape' ? { geometry: { x: it.x, y: it.y,
-        width: it.width, height: it.height, opacity: it.opacity ?? 1 } } : {}) } }));
+      // 0.7.43: texts carry first geometry too, not shapes only.
+      geometry: { x: it.x, y: it.y, width: it.width,
+        ...(it.type === 'shape' ? { height: it.height } : {}),
+        ...(it.type === 'text' ? { fontSize: it.fontSize } : {}),
+        opacity: it.opacity ?? 1 } } }));
 }
 
 // 0.6.4, Hilal 2026-12-21: «اللون العلوي لايذهب مع العرض» — the
@@ -1430,6 +1433,17 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     if ((Number(eff.x) || 0) >= -2
         && (Number(eff.x) || 0) + (Number(eff.width) || 0) <= Math.max(W, 900) + 2
         && glyphW(font) <= safeW) { glyphFitIds.add(it.id); continue; }
+    // 0.7.43: an element just reset to its stamped canonical
+    // geometry for this board keeps that geometry whole; glyph
+    // shrink must not undo the reset in the same update.
+    const stampGeo = it.effectDefaults?.geometry;
+    if (!(it.id.endsWith('-offer') && Number(it.pillBaseFontSize) > 0) && stampGeo && stampGeo.boardDims === `${W}x${CH}`
+        && Math.abs((Number(stampGeo.x) || 0) - (Number(it.x) || 0)) <= 1.5
+        && Math.abs((Number(stampGeo.y) || 0) - (Number(it.y) || 0)) <= 1.5
+        && Math.abs((Number(stampGeo.width) || 0) - (Number(it.width) || 0)) <= 1.5
+        && (stampGeo.fontSize === undefined
+          || Math.abs(Number(stampGeo.fontSize) - (Number(it.fontSize) || 0)) <= 1.5))
+      continue;
     while (glyphW(font) > safeW && font > 14) font -= 1;
     const width = Math.min(safeW, Math.max(200, R(glyphW(font)) + 24,
       Math.min(safeW, Number(eff.width) || 0)));
@@ -1482,8 +1496,33 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       && (base.fontSize === undefined || !Number.isFinite(base.fontSize)
         || Math.abs((Number(it.fontSize) || 0) - base.fontSize * prev) <= 1.5);
   };
-  for (const it of items || []) if ((it?.userMovedElement || it?.userMovedShape) && !glyphFitIds.has(it.id)
-      && !classicAutoGeometry(it)
+  // 0.7.43: an element sitting exactly at its stamped canonical
+  // geometry for this board (just reset there) is preserved from
+  // re-stack patches in this same fit, neighbours untouched.
+  const atStampedCanonical = (it) => {
+    const g = it?.effectDefaults?.geometry;
+    // A shrunk long offer word must still restore its font
+    // when shortened, so pill-fit patches apply over its stamp.
+    return !!g && !(String(it.id || '').endsWith('-offer')
+        && Number(it.pillBaseFontSize) > 0)
+      && g.boardDims === `${W}x${CH}`
+      && Math.abs((Number(g.x) || 0) - (Number(it.x) || 0)) <= 1.5
+      && Math.abs((Number(g.y) || 0) - (Number(it.y) || 0)) <= 1.5
+      && Math.abs((Number(g.width) || 0) - (Number(it.width) || 0)) <= 1.5
+      && (g.fontSize === undefined
+        || Math.abs(Number(g.fontSize) - (Number(it.fontSize) || 0)) <= 1.5)
+      && (g.height === undefined
+        || Math.abs(Number(g.height) - (Number(it.height) || 0)) <= 1.5);
+  };
+  const shrunkOfferPrefixes = (items || [])
+    .filter((x) => String(x?.id || '').endsWith('-offer')
+      && Number(x.pillBaseFontSize) > 0)
+    .map((x) => x.id.slice(0, -6));
+  const stampPreserved = (it) => atStampedCanonical(it)
+    && !shrunkOfferPrefixes.some((prefix) => String(it.id || '').startsWith(prefix));
+  for (const it of items || []) if (((it?.userMovedElement || it?.userMovedShape)
+        || stampPreserved(it)) && !glyphFitIds.has(it.id)
+      && (!classicAutoGeometry(it) || stampPreserved(it))
       && !spacingFixedIds.has(it.id) && !brokenTextIds.has(it.id)
       && !(it.type === 'text' && (it.hidden || (Number(it.opacity ?? 1) || 0) < 0.05))) {
     textPatches.delete(it.id);
@@ -1613,10 +1652,18 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
             out.userMovedShape = undefined;
           }
           // Stamp the canonical thin geometry so element/shape
-          // reset restores the band, never the stick.
+          // reset restores the band, never the stick — and never
+          // the deliberate moved place either (0.7.43).
+          const ruleCanon = buildFieldTemplateItems(t, {})
+            .find((x) => x.id === it.id);
           out.effectDefaults = { ...(out.effectDefaults || {}),
-            geometry: { x: out.x, y: out.y, width: out.width,
-              height: out.height, opacity: out.opacity ?? 1 } };
+            geometry: ruleCanon
+              ? { x: R(ruleCanon.x * sx), y: R(ruleCanon.y * sy),
+                  width: R(ruleCanon.width * sx),
+                  height: Math.max(1, R(sy)), opacity: out.opacity ?? 1,
+                  boardDims: `${W}x${CH}` }
+              : { x: out.x, y: out.y, width: out.width,
+                  height: out.height, opacity: out.opacity ?? 1 } };
         }
         if (base.fontSize !== undefined) out.fontSize = Math.max(8, R(base.fontSize * sx));
         if (base.strokeWidth !== undefined) out.strokeWidth = Math.max(1, R(base.strokeWidth * sx));
@@ -1796,7 +1843,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
           opacity: part === 'dot' ? (t.layout === 0 ? 0.85 : 0.9)
             : patch.opacity ?? it.effectDefaults?.geometry?.opacity ?? it.opacity ?? 1 };
     const stampedDefaults = { ...(patch.effectDefaults || it.effectDefaults || {}),
-      geometry: canonGeometry };
+      geometry: { ...canonGeometry, boardDims: `${W}x${CH}` } };
     // 0.7.39: structural template decoration — classic frame
     // bars, corner stars and rules — always follows the
     // board (the modern panel already did), whatever
@@ -1853,5 +1900,35 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
   // single-line. Repair line height again at final geometry so
   // a wrapped Arabic title never renders its lines touching,
   // in any field/template/orientation, editor and PDF alike.
-  return repairArabicLineHeight(changed ? next : items, CH);
+  const fitted = repairArabicLineHeight(changed ? next : items, CH);
+  // 0.7.43, Hilal «ازحت عنصر... كيف اعيده الى موضعه الاول» /
+  // «لايعمل»: stamp every field-template element's canonical
+  // geometry for THIS board (both orientations, grown frames)
+  // while it sits unmoved, so element reset returns the exact
+  // composition place. A deliberately moved element keeps its
+  // earlier stamp untouched — the moved place is never stamped
+  // as the original.
+  const dims = `${W}x${CH}`;
+  let stampChanged = false;
+  const stamped = fitted.map((it) => {
+    if (!it || typeof it.id !== 'string'
+      || !FIELD_TEMPLATES.some((t) => it.id.startsWith(`${t.id}-`))) return it;
+    const geometry = { x: Number(it.x) || 0, y: Number(it.y) || 0,
+      width: Number(it.width) || 0,
+      ...(it.type === 'shape' ? { height: Number(it.height) || 0 } : {}),
+      ...(it.type === 'text' ? { fontSize: Number(it.fontSize) || 0 } : {}),
+      opacity: it.opacity ?? 1 };
+    const old = it.effectDefaults?.geometry;
+    const sameGeometry = !!old && ['x', 'y', 'width', 'height', 'fontSize']
+      .every((k) => geometry[k] === undefined ? old[k] === undefined
+        : Number(old[k]) === geometry[k]);
+    const moved = it.userMovedElement || it.userMovedShape || it.userMovedPanel;
+    if (moved && !sameGeometry) return it;
+    if (sameGeometry && old.boardDims === dims
+      && Number(old.opacity ?? 1) === Number(geometry.opacity)) return it;
+    stampChanged = true;
+    return { ...it, effectDefaults: { ...(it.effectDefaults || {}),
+      geometry: { ...geometry, boardDims: dims } } };
+  });
+  return stampChanged ? stamped : fitted;
 }

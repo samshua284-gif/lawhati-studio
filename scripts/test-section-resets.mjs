@@ -41,14 +41,15 @@ assert.equal(textReset.width, 340, 'box width kept');
 
 // Shape reset (0.4.9, Hilal: «اعادة الضبط الافتراضي لخصائص
 // الشكل لاتعمل»): gradient/fill/border/opacity/shadow back to the
-// shape's own original, position/size kept, honest changed plan.
+// shape's own original, first position/size restored (0.7.43),
+// honest changed plan.
 const shape = { id: 'shape1700000000000', type: 'shape', shapeKind: 'rectangle', x: 5, y: 6, width: 200, height: 120, fill: '#000', gradientStops: [0, '#f00', 1, '#00f'], gradientPreset: 'ocean', gradientDirection: 'vertical', opacity: 0.4, shadowBlur: 22, shadowColor: '#ff0000', stroke: '#111', strokeWidth: 9 };
 const shapeReset = resetShapeStyle(shape, '#e9b94f');
 assert.equal(shapeReset.gradientStops, null, 'gradient cleared');
 assert.equal(shapeReset.gradientPreset, null, 'preset cleared');
 assert.deepEqual([shapeReset.fill, shapeReset.stroke, shapeReset.strokeWidth, shapeReset.opacity, shapeReset.shadowBlur, shapeReset.shadowColor],
   ['#e9b94f', '#f5dfaa', 2, 1, 0, '#000000'], 'added shape back to creation fill/border, opacity full, shadow off');
-assert.deepEqual([shapeReset.x, shapeReset.width], [5, 200], 'shape geometry kept');
+assert.deepEqual([shapeReset.x, shapeReset.y, shapeReset.width, shapeReset.height], [350, 90, 200, 120], '0.7.43 shape returns to first position/size');
 assert.equal(shapeResetPlan(shape, '#e9b94f').changed, true, 'changed plan');
 assert.equal(shapeResetPlan(shapeReset, '#e9b94f').changed, false, 'already-default plan honest');
 // Every shape kind/mode: reset visibly changes a styled shape.
@@ -113,11 +114,16 @@ assert.equal(after.length, template.length, 'all resets: element count preserved
 assert.deepEqual(after.map(x => x.id), template.map(x => x.id), 'all resets: layer order preserved');
 assert.deepEqual(after.filter(x => x.type === 'text').map(x => x.text),
   ['البحرية', 'عطور', 'الوزن الصافي · صنع في عُمان'], 'all resets: texts preserved');
+// 0.7.43: brand/sub are template texts, so element reset returns
+// them to their first template geometry; unknown frame/note/photo
+// keep their geometry exactly.
+const firstGeometry = { brand: [110, 65, 680, undefined, 92], sub: [100, 175, 700, undefined, 32] };
 for (let i = 0; i < template.length; i++) {
-  assert.deepEqual([after[i].x, after[i].y, after[i].width, after[i].height],
-    [template[i].x, template[i].y, template[i].width, template[i].height], `all resets: geometry ${template[i].id}`);
+  const want = firstGeometry[template[i].id]
+    || [template[i].x, template[i].y, template[i].width, template[i].height, template[i].fontSize];
+  assert.deepEqual([after[i].x, after[i].y, after[i].width, after[i].height, after[i].fontSize],
+    want, `all resets: geometry ${template[i].id}`);
   assert.equal(after[i].fill, template[i].fill, `all resets: fill ${template[i].id}`);
-  assert.equal(after[i].fontSize, template[i].fontSize, `all resets: fontSize ${template[i].id}`);
 }
 assert.equal(after[0].fill, '#f7ead2', 'template frame never becomes opaque brown/gold rectangle');
 console.log('PASS all-resets regression: template count/texts/geometry/colours/order preserved');
