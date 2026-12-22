@@ -14,7 +14,7 @@ import { resolveTemplateDisplay } from '../src/editor/templateName.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.6.9');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.0');
 // Existing library unchanged: 39 activity + 5 paper = 44.
 assert.equal(TEMPLATES.length, 13);
 assert.equal(TEMPLATE_VARIANTS.length, 39);
@@ -62,8 +62,8 @@ for (const t of FIELD_TEMPLATES) {
       assert.ok(items.some((x) => Array.isArray(x.gradientStops)), `${t.id}: modern gradient`);
       assert.ok(items.some((x) => x.fontFamily === 'Alexandria'), `${t.id}: modern type`);
     } else {
-      assert.ok(items.some((x) => x.id.endsWith('-frame-outer')), `${t.id}: classic outer frame`);
-      assert.ok(items.some((x) => x.id.endsWith('-frame-inner')), `${t.id}: classic inner frame`);
+      assert.equal(items.filter((x) => /-frame-outer-(top|bottom|left|right)$/.test(x.id)).length, 4, `${t.id}: classic outer frame bars`);
+      assert.equal(items.filter((x) => /-frame-inner-(top|bottom|left|right)$/.test(x.id)).length, 4, `${t.id}: classic inner frame bars`);
       assert.ok(items.filter((x) => x.shapeKind === 'star').length >= 4, `${t.id}: classic corner stars`);
       assert.ok(items.some((x) => x.fontFamily === 'Noto Naskh Arabic'), `${t.id}: classic Naskh`);
     }

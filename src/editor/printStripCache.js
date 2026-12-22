@@ -65,9 +65,9 @@ export function printStripCacheKey({
 } = {}) {
   const state = { h1: 0xdeadbeef, h2: 0x41c6ce57 };
   hashValue({
-    // 0.6.9: key version bumped so strips rendered with the
-    // overflowing offer pill are never reused.
-    v: 3,
+    // 0.7.0: key version bumped so strips rendered with the
+    // broken classic frame / pale title are never reused.
+    v: 4,
     items: items || [],
     canvasWidth, canvasHeight, background, primaryColor,
     print: print || null, orientation: orientation || null,

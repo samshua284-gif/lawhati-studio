@@ -95,6 +95,55 @@ export function fieldTemplateCanvasHeight(t) {
 
 const R = (n) => Math.round(n);
 
+// 0.7.0, Hilal 2026-12-22 classic fabric PDF at size 100: the
+// double frame showed side gaps/offset segments mid-height and
+// the title was pale lavender on cream (contrast ~1.4:1). Two
+// repairs, all 10 classic field templates:
+// (1) The frame is four FILLED bars per ring (not one stroked
+// transparent rectangle) following the grown frame, and the
+// classic content (title/sub/offer/contact/rules) scales and
+// centres with it (Hilal at 175%: content sat small at the left
+// inside a huge frame, editor and PDF), so every side is
+// continuous from corner to corner at every width. Saved designs
+// carrying the old stroked
+// frame-outer/frame-inner rectangles are expanded into bars by
+// fitFieldTemplatePanels on load/restore/import.
+// (2) A classic title whose fill has <3:1 contrast on the
+// template background is repaired to the template gold (every
+// classic gold measures >=4.5:1 on its background); a deliberate
+// readable colour is never touched.
+export function contrastRatio(a, b) {
+  const lum = (hex) => {
+    const m = /^#([0-9a-f]{6})$/i.exec(String(hex || ''));
+    if (!m) return null;
+    const c = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255)
+      .map((v) => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
+  const la = lum(a), lb = lum(b);
+  if (la === null || lb === null) return null;
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+export function classicFrameBars(t, canvasWidth = 900, canvasHeight = null) {
+  const H = fieldTemplateCanvasHeight(t);
+  const W = Math.max(1, Number(canvasWidth) || 900);
+  const CH = Math.max(1, Number(canvasHeight) || H);
+  const sx = W / 900, sy = CH / H;
+  const m = H >= 600 ? 42 : 22;
+  const ring = (part, inset, thick, colour) => {
+    const x = R((m + inset) * sx), y = R((m + inset) * sy);
+    const w = R(900 * sx) - 2 * x, h = R(H * sy) - 2 * y;
+    thick = Math.max(thick, R(thick * sx));
+    return [
+      { part: `${part}-top`, x, y, width: w, height: thick, colour },
+      { part: `${part}-bottom`, x, y: y + h - thick, width: w, height: thick, colour },
+      { part: `${part}-left`, x, y, width: thick, height: h, colour },
+      { part: `${part}-right`, x: x + w - thick, y, width: thick, height: h, colour },
+    ];
+  };
+  return [...ring('frame-outer', 0, 5, t.gold), ...ring('frame-inner', 16, 2, t.accent)];
+}
+
 
 // 0.6.9, Hilal's PDF: offer text longer than its pill overflowed
 // to the right and the pill looked small/dark behind it. The pill
@@ -185,10 +234,9 @@ export function buildFieldTemplateItems(t, company = {}) {
     // Classic old: ornate double frame, corner stars, rule lines,
     // heritage colours and Naskh typography.
     const m = tall ? 42 : 22;
-    shape('frame-outer', 'rectangle', m, m, 900 - 2 * m, H - 2 * m,
-      { fill: 'transparent', stroke: t.gold, strokeWidth: 5 });
-    shape('frame-inner', 'rectangle', m + 16, m + 16, 900 - 2 * m - 32, H - 2 * m - 32,
-      { fill: 'transparent', stroke: t.accent, strokeWidth: 2 });
+    for (const bar of classicFrameBars(t))
+      shape(bar.part, 'rectangle', bar.x, bar.y, bar.width, bar.height,
+        { fill: bar.colour, stroke: bar.colour, strokeWidth: 0 });
     for (const [part, cx, cy] of [['star-tl', m, m], ['star-tr', 900 - m, m],
         ['star-bl', m, H - m], ['star-br', 900 - m, H - m]])
       shape(part, 'star', cx - 17, cy - 17, 34, 34, { fill: t.accent, stroke: t.accent });
@@ -234,8 +282,9 @@ export function buildFieldTemplateItems(t, company = {}) {
 // width (height keeps its base 16% proportion, anchored to the
 // template height so growth/zoom never sinks it onto the title),
 // its accent bar/dot keep
-// their centred/corner places, and the classic double frame, corner
-// stars and centred rules follow the frame edges. Recognised by the
+// their centred/corner places, and the classic double frame (filled
+// bars, 0.7.0), corner stars and centred rules stay anchored to the
+// base design. Recognised by the
 // template element ids, so a design already saved with a short band
 // is repaired on load/growth without re-applying the template.
 // Texts (except the offer word's pill fit) and user elements are
@@ -258,19 +307,78 @@ export function fitFieldTemplatePanels(items, canvasWidth, canvasHeight) {
       pillBaseFontSize: g.pillBaseFontSize });
   }
   let changed = false;
-  const next = (items || []).map((it) => {
+  const next = (items || []).flatMap((it) => {
     if (it && pillPatches.has(it.id)) {
       const patch = pillPatches.get(it.id);
       const same = Object.entries(patch).every(([k, v]) => v === undefined ? it[k] === undefined : it[k] === v);
-      if (same) return it;
+      if (same) return [it];
       changed = true;
       const out = { ...it, ...patch };
       if (patch.pillBaseFontSize === undefined) delete out.pillBaseFontSize;
-      return out;
+      return [out];
     }
-    if (!it || it.type !== 'shape' || typeof it.id !== 'string') return it;
+    // 0.7.0: classic content scales/centres with the grown frame
+    // (Hilal at 175%: frame huge, content small at the left, in
+    // the editor and PDF) + title contrast repair. Scaling is
+    // derived from a stored base geometry, so it is reversible
+    // (175 -> 100 restores base exactly) and a user edit made at
+    // any width becomes the new base instead of being reverted.
+    if (it && typeof it.id === 'string') {
+      const t = FIELD_TEMPLATES.find((x) => it.id.startsWith(`${x.id}-`));
+      const part = t ? it.id.slice(t.id.length + 1) : '';
+      if (t && t.style === 'classic'
+          && ['title', 'sub', 'offer', 'contact', 'detail', 'rule-top', 'rule-bottom'].includes(part)) {
+        const H = fieldTemplateCanvasHeight(t);
+        const sx = W / 900, sy = CH / H;
+        const prev = Number(it.classicScale) || 1;
+        let base = it.classicBase || null;
+        const matches = base
+          && Math.abs((Number(it.x) || 0) - base.x * prev) <= 1.5
+          && Math.abs((Number(it.y) || 0) - base.y * (Number(it.classicScaleY) || prev)) <= 1.5
+          && Math.abs((Number(it.width) || 0) - base.width * prev) <= 1.5;
+        if (!matches) {
+          const prevY = Number(it.classicScaleY) || prev;
+          base = { x: (Number(it.x) || 0) / prev, y: (Number(it.y) || 0) / prevY,
+            width: (Number(it.width) || 0) / prev,
+            ...(it.height !== undefined ? { height: (Number(it.height) || 0) / prevY } : {}),
+            ...(it.fontSize !== undefined ? { fontSize: (Number(it.fontSize) || 0) / prev } : {}),
+            ...(it.strokeWidth !== undefined ? { strokeWidth: (Number(it.strokeWidth) || 0) / prev } : {}),
+            ...(it.textDefaults ? { defaults: {
+              ...(it.textDefaults.x !== undefined ? { x: it.textDefaults.x / prev } : {}),
+              ...(it.textDefaults.y !== undefined ? { y: it.textDefaults.y / prevY } : {}),
+              ...(it.textDefaults.width !== undefined ? { width: it.textDefaults.width / prev } : {}),
+              ...(it.textDefaults.fontSize !== undefined ? { fontSize: it.textDefaults.fontSize / prev } : {}),
+            } } : {}) };
+        }
+        let fill = it.fill;
+        if (part === 'title') {
+          const ratio = contrastRatio(fill, t.bg);
+          if (ratio !== null && ratio < 3) fill = t.gold;
+        }
+        if (sx === 1 && sy === 1 && prev === 1 && fill === it.fill) return [it];
+        const out = { ...it, x: R(base.x * sx), y: R(base.y * sy), width: R(base.width * sx),
+          classicBase: base, classicScale: sx, classicScaleY: sy, fill };
+        if (base.height !== undefined) out.height = Math.max(1, R(base.height * sy));
+        if (base.fontSize !== undefined) out.fontSize = Math.max(8, R(base.fontSize * sx));
+        if (base.strokeWidth !== undefined) out.strokeWidth = Math.max(1, R(base.strokeWidth * sx));
+        if (it.textDefaults) {
+          out.textDefaults = { ...it.textDefaults,
+            ...(base.defaults?.x !== undefined ? { x: R(base.defaults.x * sx) } : {}),
+            ...(base.defaults?.y !== undefined ? { y: R(base.defaults.y * sy) } : {}),
+            ...(base.defaults?.width !== undefined ? { width: R(base.defaults.width * sx) } : {}),
+            ...(base.defaults?.fontSize !== undefined ? { fontSize: Math.max(8, R(base.defaults.fontSize * sx)) } : {}),
+            ...(part === 'title' && fill === t.gold ? { fill: t.gold } : {}) };
+        }
+        const same = ['x', 'y', 'width', 'height', 'fontSize', 'strokeWidth', 'fill']
+          .every((k) => out[k] === it[k]) && it.classicScale === sx && it.classicScaleY === sy;
+        if (same) return [it];
+        changed = true;
+        return [out];
+      }
+    }
+    if (!it || it.type !== 'shape' || typeof it.id !== 'string') return [it];
     const t = FIELD_TEMPLATES.find((x) => it.id.startsWith(`${x.id}-`));
-    if (!t) return it;
+    if (!t) return [it];
     const part = it.id.slice(t.id.length + 1);
     const H = fieldTemplateCanvasHeight(t);
     const tall = H >= 600;
@@ -303,23 +411,35 @@ export function fitFieldTemplatePanels(items, canvasWidth, canvasHeight) {
       patch = t.layout === 0
         ? { x: W - 110, y: H - 92, width: 64, height: 64 }
         : { x: 46, y: R(H * 0.12) + 34, width: 44, height: 44 };
-    } else if (part === 'frame-outer' && t.style === 'classic') {
-      patch = { x: m, y: m, width: W - 2 * m, height: CH - 2 * m };
-    } else if (part === 'frame-inner' && t.style === 'classic') {
-      patch = { x: m + 16, y: m + 16, width: W - 2 * m - 32, height: CH - 2 * m - 32 };
+    } else if ((part === 'frame-outer' || part === 'frame-inner') && t.style === 'classic') {
+      // 0.7.0: saved stroked-rectangle ring expands into its four
+      // filled bars, anchored to the base design.
+      changed = true;
+      return classicFrameBars(t, W, CH).filter((bar) => bar.part.startsWith(`${part}-`))
+        .map((bar) => ({ ...it, id: `${t.id}-${bar.part}`, shapeKind: 'rectangle',
+          x: bar.x, y: bar.y, width: bar.width, height: bar.height,
+          fill: bar.colour, stroke: bar.colour, strokeWidth: 0,
+          gradientStops: undefined, gradientPreset: undefined, gradientDirection: undefined }));
+    } else if (/^frame-(outer|inner)-(top|bottom|left|right)$/.test(part) && t.style === 'classic') {
+      const bar = classicFrameBars(t, W, CH).find((b) => b.part === part);
+      patch = { x: bar.x, y: bar.y, width: bar.width, height: bar.height,
+        fill: bar.colour, stroke: bar.colour, strokeWidth: 0 };
     } else if (part.startsWith('star-') && t.style === 'classic') {
-      const cx = part.endsWith('l') ? m : W - m;
-      const cy = part.includes('-t') ? m : CH - m;
-      patch = { x: cx - 17, y: cy - 17, width: 34, height: 34 };
+      // Stars sit on the grown frame corners (0.7.0), the same
+      // corners the filled bars meet at, scaled with the frame.
+      const sx = W / 900, sy = CH / H, size = Math.max(34, R(34 * sx));
+      const cx = (part.endsWith('l') ? m : 900 - m) * sx;
+      const cy = (part.includes('-t') ? m : H - m) * sy;
+      patch = { x: R(cx - size / 2), y: R(cy - size / 2), width: size, height: size };
     } else if ((part === 'rule-top' || part === 'rule-bottom') && t.style === 'classic') {
       // Same 0.6.8 centre rule as the modern bar: rules centre
       // on the base design (450), not the grown canvas.
       patch = { x: 300, width: 300 };
     }
-    if (!patch) return it;
-    if (Object.entries(patch).every(([k, v]) => Number(it[k]) === v)) return it;
+    if (!patch) return [it];
+    if (Object.entries(patch).every(([k, v]) => typeof v === 'string' ? it[k] === v : Number(it[k]) === v)) return [it];
     changed = true;
-    return { ...it, ...patch };
+    return [{ ...it, ...patch }];
   });
   return changed ? next : items;
 }

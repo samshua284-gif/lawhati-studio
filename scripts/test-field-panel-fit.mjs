@@ -10,7 +10,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight, fi
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.6.9');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.0');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -86,19 +86,25 @@ for (const t of FIELD_TEMPLATES) {
       if (t.layout === 0) assert.equal(bar.x + bar.width / 2, 450, `${t.id}: bar centred on design at every width`);
     } else {
       const m = H >= 600 ? 42 : 22;
-      const outer = byPart('frame-outer'), inner = byPart('frame-inner');
-      assert.deepEqual([outer.x, outer.y, outer.width, outer.height],
-        [m, m, W - 2 * m, CH - 2 * m], `${t.id} ${W}x${CH}: outer frame follows grown frame`);
-      assert.deepEqual([inner.x, inner.y, inner.width, inner.height],
-        [m + 16, m + 16, W - 2 * m - 32, CH - 2 * m - 32], `${t.id}: inner frame follows`);
-      for (const [part, cx, cy] of [['star-tl', m, m], ['star-tr', W - m, m],
-          ['star-bl', m, CH - m], ['star-br', W - m, CH - m]]) {
+      // 0.7.0: classic frame bars + content scale/centre with the
+      // grown frame (Hilal at 175%: content small at the left).
+      const sx = W / 900, sy = CH / H;
+      const oLeft = byPart('frame-outer-left'), oRight = byPart('frame-outer-right');
+      const iLeft = byPart('frame-inner-left'), iRight = byPart('frame-inner-right');
+      assert.deepEqual([oLeft.x, oLeft.y, oLeft.height], [Math.round(m * sx), Math.round(m * sy), Math.round(H * sy) - 2 * Math.round(m * sy)], `${t.id} ${W}x${CH}: outer left continuous grown`);
+      assert.equal(oRight.x + oRight.width, Math.round(900 * sx) - Math.round(m * sx), `${t.id}: outer right continuous`);
+      assert.equal(iLeft.x, Math.round((m + 16) * sx), `${t.id}: inner left continuous`);
+      assert.equal(iRight.x + iRight.width, Math.round(900 * sx) - Math.round((m + 16) * sx), `${t.id}: inner right continuous`);
+      const cTitle = byPart('title');
+      assert.ok(Math.abs(cTitle.x + cTitle.width / 2 - W / 2) <= 1, `${t.id} ${W}x${CH}: title centred in grown frame`);
+      for (const [part, cx, cy] of [['star-tl', m * sx, m * sy], ['star-tr', (900 - m) * sx, m * sy],
+          ['star-bl', m * sx, (H - m) * sy], ['star-br', (900 - m) * sx, (H - m) * sy]]) {
         const star = byPart(part);
-        assert.deepEqual([star.x + 17, star.y + 17], [cx, cy], `${t.id}: ${part} on frame corner`);
+        assert.ok(Math.abs(star.x + star.width / 2 - cx) <= 1 && Math.abs(star.y + star.height / 2 - cy) <= 1, `${t.id}: ${part} on frame corner`);
       }
       for (const part of ['rule-top', 'rule-bottom']) {
         const rule = byPart(part);
-        assert.equal(rule.x + rule.width / 2, 450, `${t.id}: ${part} centred on design (0.6.8)`);
+        assert.ok(Math.abs(rule.x + rule.width / 2 - W / 2) <= 1, `${t.id}: ${part} centred in grown frame (0.7.0)`);
       }
     }
     // No fitted decorative shape leaves the frame.
