@@ -1275,7 +1275,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
         const ratio = effectiveTextContrast({ fill: c, opacity: it.opacity ?? 1 }, t.bg);
         return ratio !== null && ratio >= 1.15;
       });
-      patch = { x: 0, y: userY ?? (t.layout === 0 ? 0 : CH - bandH), width: W, height: bandH,
+      patch = { x: 0, y: userY ?? (t.layout === 0 ? 0 : CH - bandH), width: W, height: bandH, ...(Number(it.rotation) ? { rotation: 0 } : {}),
         effectDefaults: { fill: t.accent, stroke: t.accent, strokeWidth: 0,
           gradientStops: canonStops, gradientPreset: 'custom',
           gradientDirection: 'horizontal' },

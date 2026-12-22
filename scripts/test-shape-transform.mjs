@@ -149,7 +149,7 @@ function drag(sc, anchorName, dx, dy, steps = 20) {
 // Wiring in the real canvas/app.
 const canvas = readFileSync(new URL('../src/editor/DesignCanvas.jsx', import.meta.url), 'utf8');
 assert.ok(canvas.includes('SHAPE_ANCHOR_SIZE') && canvas.includes('SHAPE_ANCHOR_HIT'), 'shape anchors wired');
-assert.ok(canvas.includes('boundShapeBox(oldBox,newBox,scale,effW,effH)'), 'shape bound wired');
+assert.ok(canvas.includes("boundShapeBox(oldBox,newBox,scale,effW,effH,{bandExtension:/-panel$/.test(selectedItem.id||'')})"), 'shape bound wired');
 assert.ok(/frozen=\{frozenActive\(it,thawed\)\}/.test(canvas), 'shape frozen passed');
 assert.ok(canvas.includes('listening:!frozen'), 'frozen shape tap pass-through');
 const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');

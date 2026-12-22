@@ -11,8 +11,9 @@ import { designContentBounds, planDesignPlacement, editorPointToPdf, bandStripRe
 import { planPrintPdf } from '../src/editor/printPdf.js';
 import { shapeResetPlan, elementResetPlan } from '../src/editor/sectionResets.js';
 import { applyBackgroundToItems } from '../src/editor/boardBackground.js';
+import { boundShapeBox } from '../src/editor/shapeTransform.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.19');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.20');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -784,3 +785,50 @@ for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
   }
 }
 console.log('PASS 0.7.19 transparent band colour restored visible both edges editor+PDF saved: all modern templates');
+
+// 0.7.20, Hilal «عاد الشريط ولكن الامتداد يرجع ويعود»: handles
+// bound inside the frame inset shrank/shifted the band during the
+// gesture, then the fit restored it. Band transform bound is
+// edge-to-edge for the whole drag (shrink/shift/rotate attempts),
+// only dragged y moves; saved rotation repaired; colour visible,
+// texts above, PDF both edges — all modern templates/sizes.
+{
+  const canvas = readSrc('src/editor/DesignCanvas.jsx', 'utf8');
+  assert.ok(canvas.includes("bandExtension:/-panel$/.test(selectedItem.id||'')"),
+    'editor: panel handles bound edge-to-edge');
+  for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
+    for (const [W, CH] of [[900, 300], [900, 900], [900, 1350], [900, 2700], [1575, 2363], [1575, 4725]]) {
+      for (const scale of [0.25, 0.4, 1]) {
+        const base = fitFieldTemplatePanels(buildFieldTemplateItems(t, {}), W, CH);
+        const p0 = base.find((x) => x.id === `${t.id}-panel`);
+        const oldBox = { x: 0, y: p0.y * scale, width: W * scale, height: p0.height * scale, rotation: 0 };
+        // Left-handle shrink, right shift, height grow, rotate.
+        for (const attempt of [
+          { x: 140 * scale, y: oldBox.y, width: (W - 280) * scale, height: oldBox.height, rotation: 0 },
+          { x: 60 * scale, y: CH * 0.3 * scale, width: W * scale, height: oldBox.height * 3, rotation: 25 },
+          { x: -80 * scale, y: -50 * scale, width: (W + 160) * scale, height: oldBox.height, rotation: 0 },
+        ]) {
+          const b = boundShapeBox(oldBox, attempt, scale, W, CH, { bandExtension: true });
+          assert.deepEqual([b.x, b.width, b.height, b.rotation],
+            [0, W * scale, oldBox.height, 0],
+            `${t.id} ${W}x${CH} s${scale}: extension never leaves edges during drag`);
+          assert.ok(b.y >= 0 && b.y + b.height <= CH * scale + 0.001,
+            `${t.id}: band y clamped in board`);
+        }
+        // Ordinary shapes keep the frame inset bound.
+        const plain = boundShapeBox(oldBox, { x: 0, y: 0, width: W * scale, height: 100 * scale, rotation: 0 }, scale, W, CH);
+        assert.ok(plain.x > 0 && plain.width < W * scale, 'ordinary shape inset unchanged');
+        // Saved rotated/shrunk band repaired, colour visible.
+        const saved = base.map((x) => x.id === p0.id
+          ? { ...x, x: 140, width: W - 280, rotation: 25, userMovedPanel: true } : x);
+        const panel = fitFieldTemplatePanels(saved, W, CH).find((x) => x.id === p0.id);
+        assert.deepEqual([panel.x, panel.width, panel.rotation], [0, W, 0],
+          `${t.id} ${W}x${CH}: saved band extension restored, unrotated`);
+        assert.ok(panel.gradientStops?.some((c) => typeof c === 'string'
+          && (effectiveTextContrast({ fill: c }, t.bg) || 0) >= 1.15),
+          `${t.id}: band colour visible`);
+      }
+    }
+  }
+}
+console.log('PASS 0.7.20 band extension stays both edges during handle drag, colour visible, saved repaired: all modern templates');

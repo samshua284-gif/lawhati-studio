@@ -19,8 +19,20 @@ export const SHAPE_FRAME_INSET = 12.5;
 // always works, and the opposite edge stays put when the dragged
 // edge is the one that moved. Only the shape's own box is touched
 // — texts above it are never part of this geometry.
-export function boundShapeBox(oldBox, newBox, scale, canvasWidth = 900, canvasHeight = 500) {
+export function boundShapeBox(oldBox, newBox, scale, canvasWidth = 900, canvasHeight = 500, opts = {}) {
   const s = Number(scale) > 0 ? Number(scale) : 1;
+  // 0.7.20, Hilal «عاد الشريط ولكن الامتداد يرجع ويعود»: the
+  // transparent band's handles were bound inside the frame inset,
+  // so dragging them shrank/shifted the band off the board edges
+  // and the template fit then restored it — extension came and
+  // went. A band transform is bound edge-to-edge for the whole
+  // gesture: x/width/height/rotation never leave the extension,
+  // only its dragged y moves, clamped inside the board.
+  if (opts?.bandExtension) {
+    const height = Math.max(8, Math.abs(Number(oldBox?.height ?? newBox.height) || 8) / s);
+    const y = Math.max(0, Math.min(Math.max(0, canvasHeight - height), (Number(newBox.y) || 0) / s));
+    return { ...newBox, x: 0, y: y * s, width: canvasWidth * s, height: height * s, rotation: 0 };
+  }
   if (newBox && Math.abs(Number(newBox.rotation) || 0) > 1e-9) return newBox;
   const inset = SHAPE_FRAME_INSET;
   const maxW = Math.max(8, canvasWidth - 2 * inset);
