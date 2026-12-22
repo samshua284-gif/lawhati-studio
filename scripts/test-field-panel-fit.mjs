@@ -13,7 +13,7 @@ import { shapeResetPlan, elementResetPlan } from '../src/editor/sectionResets.js
 import { applyBackgroundToItems } from '../src/editor/boardBackground.js';
 import { boundShapeBox } from '../src/editor/shapeTransform.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.34');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.35');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -766,7 +766,7 @@ for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
     const plan = planPrintPdf({ widthCm: 100, heightCm: 100 * CH / W, bleedMm: 5 });
     const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan, bounds });
     const br = bandStripRect(pl, { ...panel, height: CH * 3 }, { y: 0, height: pl.pageHeightPx });
-    assert.ok(br && br.height <= pl.pageHeightPx + 1 && br.gradientY1 - br.gradientY0 <= pl.destHeight + 1, `${t.id} ${W}x${CH}: PDF band gradient within board, paint to page edges ${br?.height}`); // 0.7.34 bleed
+    assert.ok(br && br.height <= pl.pageHeightPx + 1 && br.gradientY1 - br.gradientY0 <= pl.destHeight + 1, `${t.id} ${W}x${CH}: PDF band gradient within board, paint to page edges ${br?.height}`); // 0.7.35 bleed
     assert.ok(br.x === 0 && br.width === pl.pageWidthPx, `${t.id} ${W}x${CH}: PDF band both page edges`);
   }
 }
@@ -1024,7 +1024,7 @@ console.log('PASS 0.7.22 band strip height, both edges, colour, texts above uncr
         const br = bandStripRect(pl, panel, { y: 0, height: pl.pageHeightPx });
         assert.ok(br && br.x === 0 && br.width === pl.pageWidthPx, `${t.id} ${name}: PDF both edges`);
         assert.deepEqual(br.gradientStops, GRADIENT_PRESETS[name], `${t.id} ${name}: PDF gradient`);
-        assert.ok(br.y === 0 && Math.abs(br.height - (panel.height * pl.scale + pl.destY)) <= 1 && Math.abs(br.gradientY1 - br.gradientY0 - panel.height * pl.scale) <= 1, `${t.id} ${name}: PDF at his height + top bleed (0.7.34)`);
+        assert.ok(br.y === 0 && Math.abs(br.height - (panel.height * pl.scale + pl.destY)) <= 1 && Math.abs(br.gradientY1 - br.gradientY0 - panel.height * pl.scale) <= 1, `${t.id} ${name}: PDF at his height + top bleed (0.7.35)`);
       }
     }
   }

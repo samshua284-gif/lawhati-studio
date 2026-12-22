@@ -15,7 +15,7 @@ import { pickShapeDragTarget, dragShapePosition, pointInShape, shapeBox, smallSh
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight } from '../src/editor/fieldTemplates.js';
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.34');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.35');
 ok(SMALL_SHAPE_TOUCH_PX === 48, 'finger-sized 48px touch target');
 
 const DS = 0.9; // phone display scale near his 125% screenshot

@@ -376,3 +376,39 @@ export function bandStripRect(placement, panel, strip) {
     gradientStops: panel.gradientStops || null, gradientDirection: panel.gradientDirection || 'horizontal', fill: panel.fill || '#000000',
     opacity: panel.opacity ?? 1 };
 }
+
+// 0.7.35, Hilal «ما زالت خطوط في اللون»: gradient banding lines
+// in the saved PDF. These are the strip-canvas rects that carry
+// a gradient and get dithered before JPEG encoding (see
+// gradientDither.js): field panels use their full band rect
+// (bleed extension included), any other gradient shape uses its
+// mapped bounding box (rotation-expanded). All fields,
+// templates and orientations; solid designs return no rects.
+export function gradientDitherRects(items, placement, strip) {
+  if (!placement || !strip) return [];
+  const rects = [];
+  for (const it of items || []) {
+    if (!it || it.hidden || it.type !== 'shape'
+      || !Array.isArray(it.gradientStops) || it.gradientStops.length < 4) continue;
+    if (/-panel$/.test(it.id || '')) {
+      const br = bandStripRect(placement, it, strip);
+      if (br) rects.push({ x: br.x, y: br.y, width: br.width, height: br.height });
+      continue;
+    }
+    const w = Math.max(0, Number(it.width) || 0);
+    const h = Math.max(0, Number(it.height) || 0);
+    if (!(w > 0) || !(h > 0)) continue;
+    let bx = Number(it.x) || 0, by = Number(it.y) || 0;
+    if (['ellipse', 'star', 'triangle'].includes(it.shapeKind)) { bx -= w / 2; by -= h / 2; }
+    const rad = Math.abs((Number(it.rotation) || 0) * Math.PI / 180);
+    const ew = w * Math.abs(Math.cos(rad)) + h * Math.abs(Math.sin(rad));
+    const eh = w * Math.abs(Math.sin(rad)) + h * Math.abs(Math.cos(rad));
+    rects.push({
+      x: placement.destX + (bx + w / 2 - ew / 2) * placement.scale,
+      y: placement.destY + (by + h / 2 - eh / 2) * placement.scale - strip.y,
+      width: ew * placement.scale,
+      height: eh * placement.scale,
+    });
+  }
+  return rects;
+}
