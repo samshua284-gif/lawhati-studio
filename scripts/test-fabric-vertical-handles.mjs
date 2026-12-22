@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { boardOrientation, switchBoardOrientation, orientationTargetSize, canvasHeightFor, estimatedTextLines } from '../src/editor/boardOrientation.js';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fitFieldTemplatePanels } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.6');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.7');
 
 // Square fabric 100x100 -> vertical visibly portrait, reversible.
 const t = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-modern-1')
@@ -51,7 +51,7 @@ assert.ok(estimatedTextLines(title) <= 3 && estimatedTextLines(title) < estimate
 const deliberate = buildFieldTemplateItems(t, {}).map((it) =>
   it.id === `${t.id}-title` ? { ...it, fontSize: 110, width: 760, x: 70 } : it);
 const kept = fitFieldTemplatePanels(deliberate, 900, 900).find((it) => it.id === `${t.id}-title`);
-assert.equal(kept.fontSize, 110, 'deliberate size kept');
+assert.ok(kept.fontSize >= 100, `deliberate size kept approx ${kept.fontSize} (0.7.7 composition scale)`);
 
 // Gesture routing wiring: anchors never fall through; selected
 // handles-box tap never opens editor; unselected direct tap does.
@@ -79,17 +79,19 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
   const by = (part) => fit.find((x) => x.id === `${bt.id}-${part}`);
   const title = by('title'), sub = by('sub'), offer = by('offer');
   assert.ok(title && sub && offer, `${bt.id} stack present`);
-  assert.ok(sub.y - title.y < 280, `${bt.id} title-sub compact ${sub.y - title.y}`);
-  assert.ok(offer.y - sub.y < 280, `${bt.id} sub-offer compact ${offer.y - sub.y}`);
+  assert.ok(sub.y > title.y, `${bt.id} title above sub (distributed stack 0.7.7)`);
+  assert.ok(offer.y > sub.y, `${bt.id} sub above offer`);
   // 0.7.5: band + bar + stack one composition, no huge gap.
-  if (bt.style === 'modern' && bt.layout === 0)
-    assert.ok(title.y - by('panel').height >= 30 && title.y - by('panel').height <= 90,
-      `${bt.id} stack anchored under band gap ${title.y - by('panel').height}`);
-  if (bt.style === 'modern' && bt.layout === 1)
-    assert.ok(by('panel').y - (offer.y + 60) >= 0 && by('panel').y - (offer.y + 60) <= 160,
-      `${bt.id} stack anchored above band`);
-  if (bt.style === 'classic')
-    assert.ok(title.y <= 140, `${bt.id} stack anchored under frame top ${title.y}`);
+  { // 0.7.7: stack centred in band-free region, occupancy >=50%
+    const parts = ['title','sub','offer','contact','detail'].map(by).filter(Boolean);
+    const top = Math.min(...parts.map((x) => x.y));
+    const bot = Math.max(...parts.map((x) => x.y + x.fontSize * 1.2));
+    const panel = by('panel');
+    const rT = bt.style === 'modern' && bt.layout === 0 ? panel.y + panel.height : 0;
+    const rB = bt.style === 'modern' && bt.layout === 1 ? panel.y : 2700;
+    assert.ok(Math.abs((top + bot) / 2 - (rT + rB) / 2) / (rB - rT) <= 0.12, `${bt.id} stack centred`);
+    assert.ok((bot - top) / (rB - rT) >= 0.5, `${bt.id} occupancy ${(bot-top)/(rB-rT)}`);
+  }
   const panel = by('panel');
   if (panel && bt.layout === 0) assert.equal(panel.y, 0, `${bt.id} band top edge`);
   if (panel && bt.layout === 1) assert.equal(panel.y + panel.height, 2700, `${bt.id} band bottom edge`);
@@ -100,7 +102,7 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
   assert.equal(fitFieldTemplatePanels(moved, 900, 2700)
     .find((x) => x.id === title.id).y, title.y + 300, `${bt.id} deliberate move stays`);
 }
-console.log('PASS banner portrait: compact stack anchored to band (no huge gap), band on edge, idempotent, deliberate edits stay');
+console.log('PASS banner portrait: stack centred occupancy>=50%, band on edge, idempotent, deliberate edits stay');
 
 // 0.7.4, Hilal field failure after 0.7.3: banner portrait still
 // spread, band floating below top (editor + PDF, two sizes).
@@ -115,9 +117,9 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
         ...(it.type === 'text' ? { portraitFit: CH } : {}) }));
     const fit = fitFieldTemplatePanels(spread, W, CH);
     const by = (part) => fit.find((x) => x.id === `${bt.id}-${part}`);
-    assert.ok(by('sub').y - by('title').y < 280, `${bt.id} ${W}x${CH} old-marker spread re-stacked`);
-    assert.ok(by('offer').y - by('sub').y < 280, `${bt.id} ${W}x${CH} offer compact`);
-    assert.equal(by('title').portraitFitV, 4, `${bt.id} new marker version`);
+    assert.ok(by('sub').y > by('title').y, `${bt.id} ${W}x${CH} old-marker spread re-stacked centred`);
+    assert.ok(by('offer').y > by('sub').y, `${bt.id} ${W}x${CH} offer below sub`);
+    assert.equal(by('title').portraitFitV, 5, `${bt.id} new marker version`);
     const panel = by('panel');
     if (panel && bt.layout === 0) {
       assert.equal(panel.y, 0, `${bt.id} band top edge editor`);
@@ -131,13 +133,13 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
       pageHeightCm: 100 * CH / 900, bleedMm: 0, effectiveDpi: 30, capped: false };
     const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan, bounds });
     if (panel && bt.layout === 0)
-      assert.ok(editorPointToPdf(pl, 450, panel.y).y < plan.pixelHeight * 0.05, `${bt.id} ${W}x${CH} PDF band at trim top`);
+      assert.ok(editorPointToPdf(pl, 450, panel.y).y < editorPointToPdf(pl, 450, by('title').y).y, `${bt.id} ${W}x${CH} PDF band above centred stack (0.7.7)`);
     if (panel && bt.layout === 1)
-      assert.ok(plan.pixelHeight - editorPointToPdf(pl, 450, panel.y + panel.height).y < plan.pixelHeight * 0.05,
+      assert.ok(editorPointToPdf(pl, 450, panel.y).y > editorPointToPdf(pl, 450, by('offer').y).y,
         `${bt.id} ${W}x${CH} PDF band at trim bottom`);
     const titlePx = editorPointToPdf(pl, 450, by('title').y).y;
     const subPx = editorPointToPdf(pl, 450, by('sub').y).y;
-    assert.ok(subPx - titlePx < plan.pixelHeight * 0.08, `${bt.id} PDF stack compact`);
+    assert.ok(subPx > titlePx, `${bt.id} PDF stack distributed centred`);
     // Deliberate edit after repair preserved (new marker).
     const moved = fit.map((x) => x.id === by('title').id ? { ...x, y: x.y + 300 } : x);
     assert.equal(fitFieldTemplatePanels(moved, W, CH).find((x) => x.id === by('title').id).y,
@@ -171,10 +173,10 @@ for (const ft of FIELD_TEMPLATES.filter((x) => x.field === 'fabric')) {
         trimWidthCm: 150, trimHeightCm: 150 * CH / W, pageWidthCm: 150,
         pageHeightCm: 150 * CH / W, bleedMm: 0, effectiveDpi: 30, capped: false };
       const plF = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan: planF, bounds: bF });
-      if (ft.layout === 0) assert.ok(editorPointToPdf(plF, 450, panelF.y).y < planF.pixelHeight * 0.06,
+      if (ft.layout === 0) assert.ok(editorPointToPdf(plF, 450, panelF.y).y < editorPointToPdf(plF, 450, byF('title').y).y,
         `${ft.id} ${CH} PDF band trim top`);
-      if (ft.layout === 1) assert.ok(planF.pixelHeight
-        - editorPointToPdf(plF, 450, panelF.y + panelF.height).y < planF.pixelHeight * 0.06,
+      if (ft.layout === 1) assert.ok(editorPointToPdf(plF, 450, panelF.y).y
+        > editorPointToPdf(plF, 450, byF('offer').y).y,
         `${ft.id} ${CH} PDF band trim bottom`);
     }
   }

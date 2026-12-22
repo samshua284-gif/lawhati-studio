@@ -13,7 +13,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
   fitFieldTemplatePanels } from '../src/editor/fieldTemplates.js';
 import { estimatedTextLines } from '../src/editor/boardOrientation.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.6');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.7');
 
 // Every modern field template: pill tap resolves to its offer
 // text with the current word; every text resolves to itself.
@@ -89,18 +89,16 @@ for (const t of FIELD_TEMPLATES) {
       assert.equal(x.fontSize, parts2[i].fontSize, `${t.id} ${W}x${CH}: refit stable font`);
     });
     if (W === 900 && CH === Math.round(H * 1.5)) {
-      // Portrait composition: no huge gap between band/frame
-      // and stack, every field, modern and classic.
+      // 0.7.7 portrait composition: stack centred in the
+      // band-free region, occupancy >=50%, band on its edge.
       const panel = f.find((x) => x.id === `${t.id}-panel`);
-      const title = parts[0], last = parts[parts.length - 1];
-      if (t.style === 'modern' && t.layout === 0)
-        assert.ok(title.y - panel.height <= 100,
-          `${t.id} portrait gap under band ${title.y - panel.height}`);
-      if (t.style === 'modern' && t.layout === 1)
-        assert.ok(panel.y - (last.y + last.fontSize * 1.25) <= 140,
-          `${t.id} portrait gap above band`);
-      if (t.style === 'classic')
-        assert.ok(title.y <= 150, `${t.id} portrait stack under frame top ${title.y}`);
+      const top = Math.min(...parts.map((x) => x.y));
+      const bot = Math.max(...parts.map((x) => x.y + x.fontSize * 1.2));
+      const rT = t.style === 'modern' ? (t.layout === 0 ? panel.y + panel.height + 26 : 26) : 0;
+      const rB = t.style === 'modern' && t.layout === 1 ? panel.y : CH;
+      assert.ok(Math.abs((top + bot) / 2 - (rT + rB) / 2) / (rB - rT) <= 0.12,
+        `${t.id} portrait stack centred`);
+      assert.ok((bot - top) / (rB - rT) >= 0.5, `${t.id} portrait occupancy`);
     }
     const pill = f.find((x) => x.id === `${t.id}-pill`);
     const offer = f.find((x) => x.id === `${t.id}-offer`);

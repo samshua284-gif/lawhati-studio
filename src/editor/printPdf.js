@@ -18,11 +18,18 @@ export const PRINT_MAX_DIMENSION = 8192;
 // 80 MB of RGBA and over the ~16.7 MP canvas-area limit of many
 // Android WebViews, so drawImage/toBlob failed on his phone
 // (0.2.57 field report). The page is therefore rendered in
-// horizontal strips of at most 2 MP each (8 MB RGBA) and the
-// strips are stacked as image XObjects in the PDF: the total
-// pixels and the announced effective DPI stay exactly as planned,
-// only the peak canvas memory drops by an order of magnitude.
-export const PRINT_STRIP_MAX_PIXELS = 2_000_000;
+// horizontal strips and the strips are stacked as image
+// XObjects in the PDF: the total pixels and the announced
+// effective DPI stay exactly as planned, only the peak canvas
+// memory drops by an order of magnitude.
+// 0.7.7, Hilal «عد رسم الشريط بطيء»: every strip re-draws the
+// stage slice and JPEG-encodes, so strip COUNT is the cost.
+// Strips grow 2 MP -> 4 MP (16 MB RGBA peak, still far under
+// the ~16.7 MP canvas-area ceiling): measured strip counts
+// halve — 4472x4472 page 11 -> 6 strips, 2600x7692 sign
+// 11 -> 6 — with identical pixels/DPI/quality. Cache behaviour
+// unchanged (unchanged design at same size still skips drawing).
+export const PRINT_STRIP_MAX_PIXELS = 4_000_000;
 
 export function planPrintStrips(plan, maxStripPixels = PRINT_STRIP_MAX_PIXELS) {
   if (!plan) return [];

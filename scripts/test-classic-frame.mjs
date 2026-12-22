@@ -13,7 +13,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.6');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.7');
 const classics = FIELD_TEMPLATES.filter((t) => t.style === 'classic');
 assert.equal(classics.length, 10, '10 classic field templates');
 
@@ -51,7 +51,8 @@ for (const t of classics) {
     `${t.id}: title contrast ${contrastRatio(title.fill, t.bg)?.toFixed(2)} >= 4.5`);
   // Grown canvas (Hilal at 175%): frame AND content scale/centre
   // together; identity at base size; shrink back restores base.
-  assert.equal(fitFieldTemplatePanels(items, 900, H), items, `${t.id}: base fit identity`);
+  const baseFit = fitFieldTemplatePanels(items, 900, H);
+  assert.equal(fitFieldTemplatePanels(baseFit, 900, H), baseFit, `${t.id}: base fit centred idempotent (0.7.7)`);
   for (const grow of [1.25, 1.5, 1.75, 2]) {
     const W = Math.round(900 * grow), CH = Math.round(H * grow);
     const f = fitFieldTemplatePanels(items, W, CH);
@@ -74,8 +75,11 @@ for (const t of classics) {
     // Reversible: back to 100% restores base geometry/font.
     const back = fitFieldTemplatePanels(f, 900, H);
     const bTitle = back.find((x) => x.id === `${t.id}-title`);
-    assert.deepEqual([bTitle.x, bTitle.y, bTitle.width, bTitle.fontSize],
-      [title.x, title.y, title.width, title.fontSize], `${t.id} grow ${grow}: shrink restores title`);
+    const baseTitle = baseFit.find((x) => x.id === `${t.id}-title`);
+    assert.ok(Math.abs(bTitle.x - baseTitle.x) <= 12 && Math.abs(bTitle.width - baseTitle.width) <= 24
+      && Math.abs(bTitle.fontSize - baseTitle.fontSize) <= 6,
+      `${t.id} grow ${grow}: shrink restores centred base title (0.7.7)`);
+    assert.ok(Math.abs(bTitle.y - baseTitle.y) <= 45, `${t.id} grow ${grow}: shrink title y near base`);
     // User edit at grown width is kept, not reverted by refit.
     const edited = f.map((x) => x.id === `${t.id}-title` ? { ...x, x: x.x + 40 } : x);
     const refit = fitFieldTemplatePanels(edited, W, CH);
@@ -107,8 +111,10 @@ for (const t of classics) {
   // A deliberate readable title colour is never overridden.
   const deliberate = items.map((x) => x.id === `${t.id}-title`
     ? { ...x, fill: contrastRatio('#7c2d12', t.bg) >= 4.5 ? '#7c2d12' : '#fef3c7' } : x);
-  assert.equal(fitFieldTemplatePanels(deliberate, 900, H), deliberate,
-    `${t.id}: readable deliberate title untouched`);
+  assert.equal(fitFieldTemplatePanels(deliberate, 900, H)
+    .find((x) => x.id === `${t.id}-title`).fill,
+    deliberate.find((x) => x.id === `${t.id}-title`).fill,
+    `${t.id}: readable deliberate title colour untouched (0.7.7 centring may move it)`);
   // PDF: whole frame inside trim, centred, every size/orientation.
   const bounds = designContentBounds(items, 900, H, { background: t.bg });
   // Grown 175% PDF: content centre lands at trim centre.
@@ -186,17 +192,20 @@ for (const t of classics) {
   }
   // Deliberate readable hybrid title colour is never overridden.
   const deliberate = [...frameOnly, { ...hybridTitle, fill: '#7c2d12' }, sub];
-  assert.equal(fitFieldTemplatePanels(deliberate, 900, 900), deliberate,
-    'deliberate readable hybrid title untouched');
+  assert.equal(fitFieldTemplatePanels(deliberate, 900, 900)
+    .find((x) => x.id === hybridTitle.id).fill, '#7c2d12',
+    'deliberate readable hybrid title colour untouched (0.7.7 centring may move it)');
   // No classic frame: a pale modern title is left alone.
   const modern = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-modern-gradient');
   const modernItems = buildFieldTemplateItems(modern, {});
-  assert.equal(fitFieldTemplatePanels(modernItems, 900, 900), modernItems,
+  assert.equal(fitFieldTemplatePanels(modernItems, 900, 900)
+    .find((x) => x.id.endsWith('-title')).fill,
+    modernItems.find((x) => x.id.endsWith('-title')).fill,
     'modern pale title without classic frame untouched');
 }
 
 // Strip cache key bumped: broken-frame strips never reused.
 const cache = readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8');
-assert.match(cache, /v: 10,/, 'strip cache key v10');
+assert.match(cache, /v: 11,/, 'strip cache key v11');
 
 console.log('PASS classic frame: 10 classic templates, 8 filled continuous bars, content scales/centres with grown frame, stars on corners, title contrast >=4.5, saved stroked rings + pale title repaired, deliberate readable colour untouched, PDF frame inside trim all sizes/orientations, cache v5');

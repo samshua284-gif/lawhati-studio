@@ -477,6 +477,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const mine = (items || []).filter((x) => x && typeof x.id === 'string' && x.id.startsWith(`${t.id}-`));
     const title = mine.find((x) => x.id === `${t.id}-title`);
     if (!title) continue;
+    if (title.portraitFitV === 5 && title.portraitFitDims === `${W}x${CH}`) continue;
     const hasContact = mine.some((x) => x.id === `${t.id}-contact`);
     const ml = modernFieldLayout(t, hasContact);
     const bandBottom = t.layout === 0 ? Math.round(fieldTemplateCanvasHeight(t) * 0.16) : 0;
@@ -521,6 +522,9 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const d = it.textDefaults;
     const defaultLines = d && Number(d.width) > 0 && Number(d.fontSize) > 0
       ? estimatedTextLines({ ...it, width: d.width, fontSize: d.fontSize }) : 1;
+    // 0.7.7: composition-scaled offer/contact fonts are not
+    // broken geometry when stamped for this exact board.
+    if (it.portraitFitV === 5 && it.portraitFitDims === `${W}x${CH}`) continue;
     const broken = (font > templateSize * 1.8
         && (Number(it.width) || 0) <= 760 * (t.style === 'classic' ? Math.max(W / 900, Number(it.classicScale) || 1) : 1))
       || (lines >= 3 && font > templateSize * 1.3)
@@ -578,10 +582,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     // on any board whose aspect differs from the template base
     // or is portrait, all 20 templates both orientations; the
     // repair stamps V4 and deliberate moves after it stay.
-    if (W === 900 && CH === H) continue; // fresh base design identity
     const aspectDiff = Math.abs(CH / W - H / 900) / (H / 900);
-    if (!(ratio >= 1.4 || (ratio <= 0.85 && CH <= W * 0.9)
-        || aspectDiff > 0.12 || CH > W * 1.05 || CH < W * 0.95)) continue;
     const mine = (items || []).filter((x) => x && typeof x.id === 'string' && x.id.startsWith(`${t.id}-`));
     const title = mine.find((x) => x.id === `${t.id}-title`);
     if (!title) continue;
@@ -590,13 +591,14 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       .filter((x) => x && x.type === 'text');
     if (!parts.length) continue;
     const baseY = (x) => {
+      if (Number.isFinite(Number(x.classicBase?.y))) return Number(x.classicBase.y);
       const d = Number(x.textDefaults?.y);
       if (Number.isFinite(d)) return d > H ? d / ratio : d;
       return (Number(x.y) || 0) / ratio;
     };
     const titleBaseY = baseY(title);
     const stackBottom = Math.max(...parts.map((x) => baseY(x)
-      + (Number(x.textDefaults?.fontSize ?? x.fontSize) || 24) * 1.2));
+      + (Number(x.classicBase?.fontSize ?? x.textDefaults?.fontSize ?? x.fontSize) || 24) * 1.2));
     const stackH = Math.max(1, stackBottom - titleBaseY);
     const actualTop = Math.min(...parts.map((x) => Number(x.y) || 0));
     const actualBottom = Math.max(...parts.map((x) => (Number(x.y) || 0)
@@ -610,59 +612,63 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       && (Number(x.y) || 0) < (Number(parts[i - 1].y) || 0)
         + (Number(parts[i - 1].fontSize) || 24) * 1.05);
     const bandH = Math.min(R(H * 0.16), R(CH * 0.16));
-    // 0.7.5, Hilal «بنزات عمودي»: compact stack sat low with a
-    // huge gap under the top band. Portrait composition is one
-    // piece — band + bar + stack anchored together (layout 0
-    // under the top band, layout 1 above the bottom band,
-    // classic under the frame top), all fields/templates. A
-    // pre-0.7.5 centred stack (marker < 3) with a huge band gap
-    // is re-anchored once; marker 3 deliberate moves stay.
+    // 0.7.7, Hilal «بنز أفقي وعمودي اتوقع المشكله في القالب او
+    // المحرر»: measured on the host matrix, the 0.7.5/0.7.6
+    // band-glued composition left the stack occupying only
+    // 14-34% of a portrait board, glued to the top (layout 0 /
+    // classic) or bottom (layout 1) with the empty majority on
+    // the other side. Composition rule for ALL 20 templates,
+    // both layouts, both orientations (his rule «الإصلاح للكل
+    // مره واحده»): the stack is centred vertically in the region
+    // the band leaves free (band stays on its board edge, bar
+    // adjacent above the title), scaled up and, when width caps
+    // the font, gap-distributed until it occupies ~62% of that
+    // region — never glued to an edge, never a tiny stack on a
+    // mostly-empty board. The repair stamps V5 + board dims; a
+    // deliberate move at the same dims stays, switching board
+    // dims re-centres once.
     const portrait = ratio >= 1.4 || CH > W * 1.05;
-    const bandGap = t.style === 'modern' && t.layout === 1 ? CH - bandH - actualBottom
-      : t.style === 'modern' ? actualTop - bandH
-      : actualTop - 96;
+    const regionTop = t.style === 'modern' && t.layout === 0 ? bandH + 26 : t.style === 'modern' ? 26 : 0;
+    const regionBottom = t.style === 'modern' && t.layout === 1 ? CH - bandH : CH;
+    const regionH = Math.max(1, regionBottom - regionTop);
+    const centreOff = Math.abs((actualTop + actualBottom) / 2
+      - (regionTop + regionBottom) / 2) / regionH;
+    const occupancy = spread / regionH;
     const wantTitleFont = t.style === 'modern' ? modernFieldLayout(t, true).titleSize : H >= 600 ? 92 : 84;
     const shrunkStack = (Number(title.fontSize) || 0) < wantTitleFont * 0.7;
-    // 0.7.6, Hilal «قالب اخر من بنزات افقي» + rule «الإصلاح
-    // للكل مره واحده»: a stack tiny on a mostly-empty board
-    // scales up to fill it sensibly — every field/template/
-    // orientation at once, matrix-tested.
-    const tinyStack = stackH < CH * 0.5;
-    const needsRepair = (spread > stackH * 1.6 + 40 && title.portraitFitV !== 4) || parts.some((x) => brokenIds.has(x.id))
-      || ((portrait || aspectDiff > 0.12 || CH < W * 0.95) && (shrunkStack || tinyStack) && title.portraitFitV !== 4)
-      || ((portrait || aspectDiff > 0.12 || CH < W * 0.95) && bandGap > 90 && title.portraitFitV !== 4)
-      || (compressed && (overlap || actualBottom > CH || actualTop < 0
-        || title.portraitFitV !== 4));
+    const dims = `${W}x${CH}`;
+    const stampedSame = title.portraitFitV === 5 && title.portraitFitDims === dims;
+    const needsRepair = !stampedSame && (spread > stackH * 1.6 + 40
+      || parts.some((x) => brokenIds.has(x.id)) || shrunkStack
+      || centreOff > 0.08 || occupancy < 0.5 || occupancy > 0.92
+      || actualTop < regionTop - 4 || actualBottom > regionBottom + 4);
     const glyphCap = 800 / Math.max(1, estimatedOfferGlyphWidth(title.text, wantTitleFont));
-    const scaleFit = compressed ? Math.min(1, (CH * 0.78) / stackH)
-      : tinyStack ? Math.max(1, Math.min(1.8, (CH * 0.62) / stackH, Math.max(1, glyphCap))) : 1;
-    let offset = (CH - stackH * scaleFit) / 2 - titleBaseY * scaleFit;
-    if ((portrait || aspectDiff > 0.12 || CH < W * 0.95) && t.style === 'modern' && t.layout === 0 && !compressed)
-      offset = bandH + 56 - titleBaseY * scaleFit;
-    else if ((portrait || aspectDiff > 0.12 || CH < W * 0.95) && t.style === 'modern' && t.layout === 1 && !compressed)
-      offset = CH - bandH - 40 - stackBottom * scaleFit;
-    else if ((portrait || aspectDiff > 0.12 || CH < W * 0.95) && t.style === 'classic' && !compressed)
-      offset = 96 - titleBaseY * scaleFit;
-    else if (t.style === 'modern' && t.layout === 0)
-      offset = Math.max(offset, bandH + 30 - titleBaseY * scaleFit);
-    else if (t.style === 'modern' && t.layout === 1)
-      offset = Math.min(offset, CH - bandH - 16 - stackBottom * scaleFit);
-    portraitStacks.set(t.id, { offset,
-      titleY: needsRepair ? titleBaseY * scaleFit + offset : Number(title.y) || 0,
-      stackBottom: needsRepair ? stackBottom * scaleFit + offset : actualBottom,
+    const targetH = regionH * (compressed ? 0.82 : 0.62);
+    const scaleFit = compressed ? Math.min(1, targetH / stackH)
+      : stackH > regionH * 0.92 ? Math.min(1, (regionH * 0.88) / stackH)
+      : Math.max(1, Math.min(2.2, targetH / stackH, Math.max(1, glyphCap)));
+    // Width caps the font on tall boards: distribute the gaps so
+    // the composition still occupies the target height.
+    const gapStretch = Math.max(1, Math.min(4, targetH / Math.max(1, stackH * scaleFit)));
+    const stackSpan = stackH * scaleFit * gapStretch;
+    const targetTop = regionTop + (regionH - stackSpan) / 2;
+    const yFor = (x) => targetTop + (baseY(x) - titleBaseY) * scaleFit * gapStretch;
+    portraitStacks.set(t.id, { offset: targetTop - titleBaseY * scaleFit * gapStretch,
+      titleY: needsRepair ? yFor(title) : Number(title.y) || 0,
+      stackBottom: needsRepair ? targetTop + stackSpan : actualBottom,
       ratio, H, needsRepair });
     if (!needsRepair) {
       // Compact already: stamp the new marker version without
       // moving anything, so deliberate placement is preserved.
-      if (title.portraitFitV !== 4) for (const x of parts) {
+      if (!stampedSame) for (const x of parts) {
         const prior = textPatches.get(x.id) || {};
-        textPatches.set(x.id, { ...prior, portraitFit: CH, portraitFitV: 4 });
+        textPatches.set(x.id, { ...prior, portraitFit: CH, portraitFitV: 5, portraitFitDims: dims });
       }
       continue;
     }
     for (const x of parts) {
       const prior = textPatches.get(x.id) || {};
-      const y = R(baseY(x) * scaleFit + offset);
+      const y = R(yFor(x));
       const part = x.id.slice(t.id.length + 1);
       const wantFont = part === 'title'
         ? (t.style === 'modern' ? modernFieldLayout(t, true).titleSize : H >= 600 ? 92 : 84)
@@ -670,11 +676,17 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
         : part === 'offer' ? 27 : 24;
       const shrunk = !compressed && prior.fontSize === undefined
         && (Number(x.fontSize) || 0) < wantFont * 0.85;
-      const scaledFont = scaleFit > 1
-        ? R(Math.max(Number(prior.fontSize ?? x.fontSize) || 0, shrunk ? wantFont : 0) * scaleFit) : undefined;
-      const scaledWidth = scaleFit > 1 && (part === 'title' || part === 'sub' || part === 'contact')
+      // Font follows the composition scale; a font left over
+      // from another board (huge portrait title in landscape)
+      // resets to the template size at this scale.
+      const curFont = Number(prior.fontSize ?? x.fontSize) || 0;
+      const scaledFont = !compressed && prior.fontSize === undefined
+          && (scaleFit > 1 || curFont < wantFont * 0.85 || curFont > wantFont * scaleFit * 1.05)
+        ? R(wantFont * scaleFit) : undefined;
+      const scaledWidth = (part === 'title' || part === 'sub' || part === 'contact')
+          && (scaleFit > 1 || (Number(x.width) || 0) < 600 || (Number(x.width) || 0) > 845)
         ? Math.min(840, R(720 * scaleFit)) : undefined;
-      const patch = { ...prior, y, portraitFit: CH, portraitFitV: 4,
+      const patch = { ...prior, y, portraitFit: CH, portraitFitV: 5, portraitFitDims: dims,
         ...(scaledFont ? { fontSize: scaledFont } : shrunk ? { fontSize: wantFont } : {}),
         ...(scaledWidth ? { x: R(450 - scaledWidth / 2), width: scaledWidth }
           : shrunk && (part === 'title' || part === 'sub' || part === 'contact')
@@ -914,12 +926,12 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
         ?? (items || []).find((x) => x && x.id === `${t.id}-title`)?.y;
       patch = t.layout === 0
         ? { x: 350, y: ps && finalTitleY !== undefined ? R(finalTitleY - 18) : modernFieldLayout(t, false).barY, width: 200, height: 8 }
-        : { x: 60, y: ps && finalTitleY !== undefined ? R(finalTitleY - 20) : modernFieldLayout(t, false).barY, width: 120, height: 10 };
+        : { x: 390, y: ps && finalTitleY !== undefined ? R(finalTitleY - 20) : modernFieldLayout(t, false).barY, width: 120, height: 10 };
     } else if (part === 'dot' && t.style === 'modern') {
       const ps = portraitStacks.get(t.id);
       patch = t.layout === 0
         ? { x: W - 110, y: ps ? Math.max(Math.min(R(H * 0.16), R(CH * 0.16)) + 10, R(ps.titleY - 96)) : H - 92, width: 64, height: 64 }
-        : { x: tall ? 46 : 800, y: ps ? R(ps.titleY - 64) : tall ? R(H * 0.12) + 34 : 24, width: 44, height: 44 };
+        : { x: tall ? 46 : 800, y: ps ? Math.max(8, R(ps.titleY - 64)) : tall ? R(H * 0.12) + 34 : 24, width: 44, height: 44 };
     } else if ((part === 'frame-outer' || part === 'frame-inner') && t.style === 'classic') {
       // 0.7.0: saved stroked-rectangle ring expands into its four
       // filled bars, anchored to the base design.

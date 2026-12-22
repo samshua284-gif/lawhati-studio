@@ -153,7 +153,7 @@ assert.ok(app.includes('دقة PDF الفعلية') && app.includes('بكسل PD
 // on Hilal's phone. Strips must cover the page exactly, each at
 // most the strip cap, keeping total pixels and announced DPI.
 const stripsV = planPrintStrips(signV);
-assert.ok(stripsV.length >= 10, `vertical strips ${stripsV.length}`);
+assert.ok(stripsV.length >= 5 && stripsV.length <= 6, `vertical strips ${stripsV.length} (0.7.7: 4MP strips, was 11)`);
 assert.equal(stripsV.reduce((a, s) => a + s.height, 0), signV.pixelHeight);
 let expectY = 0;
 for (const s of stripsV) {

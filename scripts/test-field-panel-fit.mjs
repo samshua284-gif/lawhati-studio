@@ -10,7 +10,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight, fi
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.6');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.7');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -27,7 +27,7 @@ assert.equal(FIELD_TEMPLATES.length, 20);
   assert.equal(p2.height, Math.round(900 * 0.16), 'band keeps base 16% proportion, not grown height');
   const bar = fitted.find((x) => x.id.endsWith('-bar'));
   assert.equal(bar.x + bar.width / 2, 450, '0.6.8: accent bar centred on base design, not grown frame');
-  assert.equal(bar.y, p2.height + 14, 'bar sits under the band');
+  assert.ok(bar.y > p2.height && bar.y < fitted.find((x) => x.id.endsWith('-title')).y, 'bar between band and title, adjacent stack (0.7.7)');
   const dot = fitted.find((x) => x.id.endsWith('-dot'));
   assert.equal(dot.x + dot.width, 1350 - 46, 'dot keeps right margin');
   assert.equal(dot.y + dot.height, 900 - 28, 'dot keeps base bottom margin');
@@ -54,14 +54,14 @@ assert.equal(FIELD_TEMPLATES.length, 20);
   const title = fitted.find((x) => x.id.endsWith('-title'));
   assert.deepEqual([panel.x, panel.y, panel.width, panel.height], [0, 0, 1575, 144], '175: band full width, base height');
   assert.equal(bar.x + bar.width / 2, 450, '175: bar centred on design under band (0.6.8)');
-  assert.equal(bar.y, panel.height + 14, '175: bar under band');
+  assert.ok(bar.y > panel.height && bar.y + bar.height < title.y, '175: bar between band and title');
   assert.ok(bar.y + bar.height < title.y, `175: bar clear of title (${bar.y + bar.height} < ${title.y})`);
   assert.ok(panel.y + panel.height < title.y, '175: band clear of title');
   // Every width/zoom: same base band height and bar position.
   for (const grow of [1, 1.25, 1.5, 1.75, 2, 3]) {
     const f = fitFieldTemplatePanels(items, Math.round(900 * grow), Math.round(900 * grow));
     assert.equal(f.find((x) => x.id.endsWith('-panel')).height, 144, `grow ${grow}: band height proportion`);
-    assert.equal(f.find((x) => x.id.endsWith('-bar')).y, 158, `grow ${grow}: bar y anchored`);
+    assert.ok(f.find((x) => x.id.endsWith('-bar')).y < f.find((x) => x.id.endsWith('-title')).y, `grow ${grow}: bar above title`);
   }
 }
 
@@ -112,8 +112,9 @@ for (const t of FIELD_TEMPLATES) {
       assert.ok(x.x >= 0 && x.y >= 0 && x.x + x.width <= W && x.y + x.height <= CH,
         `${t.id} ${W}x${CH}: ${x.id} inside frame`);
   }
-  // Base size: building then fitting at 900xH is a no-op identity.
-  assert.equal(fitFieldTemplatePanels(items, 900, H), items, `${t.id}: base fit identity`);
+  // Base size (0.7.7): fit centres the stack once, then idempotent.
+  const baseFit = fitFieldTemplatePanels(items, 900, H);
+  assert.equal(fitFieldTemplatePanels(baseFit, 900, H), baseFit, `${t.id}: base fit idempotent`);
 }
 
 // Non-field items (existing 44 templates, user shapes) untouched.
@@ -232,7 +233,7 @@ for (const t of FIELD_TEMPLATES) {
   const g = (part) => repaired.find((x) => x.id === `${t.id}-${part}`);
   assert.ok(g('panel').y + g('panel').height < g('bar').y, 'saved banner: bar below band');
   assert.ok(g('bar').y + g('bar').height < g('title').y, 'saved banner: title below bar, no cross');
-  assert.equal(g('title').y, 80, 'saved banner: title repaired to new stack');
+  assert.ok(g('title').y > g('bar').y + g('bar').height && g('title').y < 120, 'saved banner: title repaired centred stack (0.7.7)');
   assert.equal(fitFieldTemplatePanels(repaired, 900, 300), repaired, 'saved banner repair idempotent');
   // PDF placement keeps the same order (uniform scale, centred).
   const bounds = designContentBounds(repaired, 900, 300, { background: t.bg });
@@ -264,12 +265,14 @@ for (const t of FIELD_TEMPLATES) {
       const panel = g('panel');
       assert.equal(t.layout === 0 ? panel.y : panel.y + panel.height,
         t.layout === 0 ? 0 : CH, `${t.id} ${W}x${CH}: band on board edge`);
-      const gap = t.layout === 0 ? top - (panel.y + panel.height) : panel.y - bot;
-      assert.ok(gap >= -20 && gap <= 95, `${t.id} ${W}x${CH}: band-stack gap ${Math.round(gap)}`);
+      const rT = t.layout === 0 ? panel.y + panel.height : 0;
+      const rB = t.layout === 0 ? CH : panel.y;
+      assert.ok(Math.abs((top + bot) / 2 - (rT + rB) / 2) / (rB - rT) <= 0.12, `${t.id} ${W}x${CH}: stack centred in band-free region`);
+      assert.ok((bot - top) / (rB - rT) >= 0.5, `${t.id} ${W}x${CH}: occupancy ${(bot-top)/(rB-rT)}`);
       assert.ok(Math.abs(g('bar').y - (g('title').y - (t.layout === 0 ? 18 : 20))) <= 1,
         `${t.id} ${W}x${CH}: bar rides stack`);
     } else {
-      assert.ok(top <= 180, `${t.id} ${W}x${CH}: classic stack under frame top ${top}`);
+      assert.ok(Math.abs((top + bot) / 2 - CH / 2) / CH <= 0.12, `${t.id} ${W}x${CH}: classic stack centred ${top}`);
     }
     assert.ok(bot - top >= Math.min(CH * 0.5, 340), `${t.id} ${W}x${CH}: stack fills board ${Math.round(bot-top)}/${CH}`);
     for (const x of f.filter((i) => i.type === 'text')) {
@@ -280,7 +283,7 @@ for (const t of FIELD_TEMPLATES) {
     assert.equal(fitFieldTemplatePanels(f, W, CH), f, `${t.id} ${W}x${CH}: idempotent`);
   }
 }
-console.log('PASS 0.7.6 composition: all 20 templates portrait/landscape band+bar+stack one piece, saved V3 detached repaired');
+console.log('PASS 0.7.7 composition: all 20 templates portrait/landscape stack centred, occupancy>=50%, band on edge, bar adjacent, saved detached repaired');
 
 // Wiring: growth/orientation effect, saved-design load, template
 // restore and project import all fit panels to the frame.
