@@ -26,7 +26,9 @@ export function arabicLineHeightFloor(item) {
   // touched the upper name line at 1.55 on his phone (Alexandria
   // diacritics rise higher). Floor is now 1.75 diacritic / 1.55
   // plain multiline, saved designs repaired, all templates.
-  return diacritic ? 1.75 : (/\r?\n/.test(text) ? 1.55 : 0);
+  // 0.7.25, Hilal banner: shadda + its stroke still connected
+  // to the name line above at 1.75. Floor is now 1.95.
+  return diacritic ? 1.95 : (/\r?\n/.test(text) ? 1.55 : 0);
 }
 export function repairArabicLineHeight(items) {
   let changed = false;
@@ -50,7 +52,7 @@ export function repairArabicLineHeight(items) {
     .sort((a, b) => (Number(a.y) || 0) - (Number(b.y) || 0));
   for (let i = 0; i < texts.length; i++) {
     const a = texts[i];
-    const lines = Math.max(1, String(a.text || '').split(/\r?\n/).length);
+    const lines = Math.max(1, estimatedTextLines(a)); // wrapped lines count, not only explicit breaks
     const aBottom = (Number(a.y) || 0) + lines * (Number(a.fontSize) || 24)
       * (Number(a.lineHeight) || 1.2);
     for (let j = i + 1; j < texts.length; j++) {
@@ -680,6 +682,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
   // edits after the repair stay — only a renewed huge spread
   // (snapshot restore) is repaired again.
   const portraitStacks = new Map();
+  const brokenTextIds = new Set();
   for (const t of FIELD_TEMPLATES) {
     const H = fieldTemplateCanvasHeight(t);
     const ratio = CH / H;
@@ -852,11 +855,23 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       || (Number(x.x) || 0) + (Number(x.width) || 0) > 902
       || Math.abs((Number(x.x) || 0) + (Number(x.width) || 0) / 2 - 450) > 130);
     const portraitTiny = portrait && occupancy < 0.42; // 0.7.15: 20-28% occupancy left the empty majority Hilal saw; force regardless of stamp
+    // 0.7.25, Hilal «العمودي لاتظهر الكتابه» + banner shadda:
+    // sub above the title (inverted stack order, shadda touching
+    // the line above), a hidden part, or a near-invisible part
+    // is broken geometry and forces a re-stack in canonical
+    // order, whatever stamp or userMoved flag it carries.
+    const invertedOrder = judgeParts.some((x, i) => i > 0
+      && (Number(x.y) || 0) <= (Number(judgeParts[i - 1].y) || 0));
+    const invisiblePart = parts.some((x) => x.hidden
+      || (Number(x.opacity ?? 1) || 0) < 0.05
+      || !String(x.text || '').trim());
     const brokenForce = tinyStack || overlap || hugeGap || bandSplit || stackOutside
+      || invertedOrder || invisiblePart
       || croppedX || portraitTiny
       || excessiveGap || centreOff > 0.10 || classicCompressedOverlap
       || landscapeTiny
       || parts.some((x) => brokenIds.has(x.id));
+    if (invertedOrder || invisiblePart) for (const x of parts) brokenTextIds.add(x.id);
     const needsRepair = brokenForce || (!stampedSame && (shrunkStack
       || centreOff > 0.08 || occupancy < 0.5 || occupancy > 0.92
       || actualTop < regionTop - 4 || actualBottom > regionBottom + 4));
@@ -980,7 +995,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       const scaledWidth = (part === 'title' || part === 'sub' || part === 'contact' || part === 'offer' || part === 'detail')
           && (brokenForce || scaleFit > 1 || (Number(x.width) || 0) < 600 || (Number(x.width) || 0) > 845)
         ? Math.min(840, R(720 * scaleFit)) : undefined;
-      const patch = { ...prior, y, portraitFit: CH, portraitFitV: 9, portraitFitDims: dims,
+      const patch = { ...prior, y, hidden: false, opacity: Math.max(0.05, Number(x.opacity ?? 1) || 1), portraitFit: CH, portraitFitV: 9, portraitFitDims: dims,
         ...(scaledFont ? { fontSize: scaledFont } : shrunk ? { fontSize: wantFont } : {}),
         ...(scaledWidth ? { x: R(450 - scaledWidth / 2), width: scaledWidth }
           : shrunk && (part === 'title' || part === 'sub' || part === 'contact' || part === 'offer' || part === 'detail')
@@ -1011,13 +1026,14 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
   // fitFieldTemplatePanels, all 20 templates, both orientations.
   const spacingEffective = (it) => textPatches.has(it.id)
     ? { ...it, ...textPatches.get(it.id) } : it;
+  const spacingFixedIds = new Set();
   const stackTextHeight = (it, fontSize) => estimatedTextLines(
     { ...it, fontSize, width: Math.max(40, (Number(it.width) || 40) * 0.9) })
     * fontSize * Math.max(1.2, Number(it.lineHeight) || 1.2);
   for (const t of FIELD_TEMPLATES) {
     const parts = ['title', 'sub', 'offer', 'contact', 'detail']
       .map((part) => (items || []).find((x) => x && x.id === `${t.id}-${part}`))
-      .filter((x) => x && x.type === 'text' && !x.hidden)
+      .filter((x) => x && x.type === 'text')
       .map(spacingEffective);
     if (parts.length < 2 || !parts[0].id.endsWith('-title')) continue;
     const H = fieldTemplateCanvasHeight(t);
@@ -1052,7 +1068,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       let cursor = null, shift = 0, bottom = 0;
       const ys = effParts.map((it, i) => {
         let y = (Number(it.y) || 0) + shift;
-        if (cursor !== null && y < cursor) { shift += cursor - y; y = cursor; }
+        if (cursor !== null && y < cursor - 2) { shift += cursor - y; y = cursor; }
         const font = i === 0 ? titleFont : Number(it.fontSize) || 24;
         // Offer word lives in its pill at the shrunk font;
         // its unshrunk wrapped height must not push the
@@ -1060,7 +1076,11 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
         bottom = y + (it.id.endsWith('-offer') && t.style === 'modern'
           ? Math.max(font * 1.2, offerPillGeometry(it).height)
           : stackTextHeight(it, font));
-        cursor = bottom + 3;
+        // 0.7.25: clear gap under a diacritic line so the next
+        // line's shadda/stroke never connects to the name above.
+        const diacritic = /[\u064B-\u065F\u0670]/.test(String(it.text || ''))
+          || /[\u064B-\u065F\u0670]/.test(String(effParts[i + 1]?.text || ''));
+        cursor = bottom + (diacritic ? Math.max(14, R(font * 0.42)) : 3);
         return y;
       });
       return { ys, bottom, shift };
@@ -1069,14 +1089,29 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     let sim = simulate(titleFont);
     if (sim.shift > 0) {
       const titleLines = estimatedTextLines({ ...effParts[0], fontSize: titleFont });
-      while (titleLines > 1 && sim.bottom > limit
-          && sim.ys[1] > (Number(effParts[1].y) || 0)
+      while (sim.bottom > limit
           && titleFont > Math.max(24, R(24 * (W / 900)))) {
         titleFont -= 2; sim = simulate(titleFont);
       }
+      const orderOrDiacritic = effParts.some((x, i) => i > 0
+        && ((Number(x.y) || 0) <= (Number(effParts[i - 1].y) || 0)
+          || (/[\u064B-\u065F\u0670]/.test(String(x.text || '') + String(effParts[i - 1].text || ''))
+            && (Number(x.y) || 0) < (Number(effParts[i - 1].y) || 0)
+              + stackTextHeight(effParts[i - 1], Number(effParts[i - 1].fontSize) || 24) + 10)));
       effParts.forEach((it, i) => {
+        if (orderOrDiacritic && t.style !== 'classic') spacingFixedIds.add(it.id);
         const prior = textPatches.get(it.id) || {};
-        const patch = { ...prior };
+        // Spacing/order fix only: a sound user geometry keeps his
+        // x/width/font; restack geometry applies only when the
+        // stack was objectively broken (inverted/hidden/outside).
+        const patch = (brokenTextIds.has(it.id) || t.style === 'classic') ? { ...prior, hidden: false }
+          : { hidden: false, y: Math.ceil(sim.ys[i]),
+              ...(it.fontSize !== undefined ? { fontSize: i === 0 ? titleFont : it.fontSize } : {}),
+              // A narrow box that wraps the title onto the next
+              // line keeps the fitted width; sound user widths stay.
+              ...(prior.width && estimatedTextLines({ ...it, width: (items.find((x) => x.id === it.id)?.width) || it.width })
+                  > estimatedTextLines(it)
+                ? { x: prior.x, width: prior.width } : {}) };
         if (Math.ceil(sim.ys[i]) !== R(Number(it.y) || 0)) patch.y = Math.ceil(sim.ys[i]);
         if (i === 0 && titleFont !== (Number(it.fontSize) || 24))
           patch.fontSize = titleFont;
@@ -1155,7 +1190,9 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
   // band. A user move/resize of ANY element is preserved:
   // template repair never re-geometries it (panel extension
   // x/width alone still applies below).
-  for (const it of items || []) if ((it?.userMovedElement || it?.userMovedShape) && !glyphFitIds.has(it.id)) {
+  for (const it of items || []) if ((it?.userMovedElement || it?.userMovedShape) && !glyphFitIds.has(it.id)
+      && !spacingFixedIds.has(it.id) && !brokenTextIds.has(it.id)
+      && !(it.type === 'text' && (it.hidden || (Number(it.opacity ?? 1) || 0) < 0.05))) {
     textPatches.delete(it.id);
     pillPatches.delete(it.id);
     if (/-offer$/.test(it.id)) pillPatches.delete(it.id.replace(/-offer$/, '-pill'));

@@ -67,7 +67,7 @@ export function printStripCacheKey({
   hashValue({
     // 0.7.10: key version bumped so strips rendered with the
     // tight Arabic line spacing (shadda overlap) are never reused.
-    v: 20,
+    v: 25, // 0.7.25: portrait texts + shadda clearance; old strips never reused
     items: items || [],
     canvasWidth, canvasHeight, background, primaryColor,
     print: print || null, orientation: orientation || null,

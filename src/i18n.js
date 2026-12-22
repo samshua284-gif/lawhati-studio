@@ -2,6 +2,16 @@
 // tr() translates interface strings only; user design texts are variables
 // and are never passed through here, so they stay exactly as written.
 export const STRINGS={
+ "وردي القماش": "Fabric Pink",
+ "ذهبي البنر": "Banner Gold",
+ "أزرق سماوي": "Sky Blue",
+ "أخضر زمردي": "Emerald Green",
+ "بنفسجي ليلي": "Night Violet",
+ "غروب برتقالي": "Orange Sunset",
+ "فيروزي بحري": "Sea Turquoise",
+ "عنابي وردي": "Burgundy Rose",
+ "بني ذهبي": "Golden Brown",
+ "نيلي قزحي": "Iridescent Indigo",
  "لافتة نيون عصرية": "Modern Neon Sign",
  "أحدث موضة · داكن ونيون": "Latest fashion · Dark and neon",
  "لافتة ذهبية داكنة": "Dark Gold Sign",

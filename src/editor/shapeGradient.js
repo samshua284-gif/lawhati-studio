@@ -11,17 +11,25 @@
 // fabric) and ordered ten optional gradient colours for all
 // fields: «عشره». Optional only — nothing changes until he taps
 // one in shape properties, in every field/template/orientation.
+// 0.7.25, Hilal «لم تضيفي العشره كلها»: the ten presets are now
+// exactly the ten samples he approved («كلها جميله ضعيها»),
+// sampled from that sheet, three stops each, in sample order.
+// Old preset keys are kept so saved designs keep their choice:
+// rose=وردي القماش amber=ذهبي البنر ocean=أزرق سماوي
+// forest=أخضر زمردي violet=بنفسجي ليلي sunset=غروب برتقالي
+// turquoise=فيروزي بحري crimson=عنابي وردي gold=بني ذهبي
+// night=نيلي قزحي.
 export const GRADIENT_PRESETS = {
-  gold: [0, '#f7d774', 1, '#d97706'],
-  sunset: [0, '#ff6b6b', 1, '#7c3aed'],
-  ocean: [0, '#22d3ee', 1, '#1d4ed8'],
-  forest: [0, '#86efac', 1, '#166534'],
-  rose: [0, '#e0e7ff', 1, '#ec4899'],
-  amber: [0, '#111827', 1, '#f59e0b'],
-  violet: [0, '#c4b5fd', 1, '#6d28d9'],
-  turquoise: [0, '#99f6e4', 1, '#0f766e'],
-  crimson: [0, '#fecaca', 1, '#b91c1c'],
-  night: [0, '#38bdf8', 1, '#1e3a8a'],
+  rose: [0, '#dbe8fc', 0.5, '#f8a7d3', 1, '#ec4a9a'],
+  amber: [0, '#131829', 0.5, '#b45309', 1, '#f39c0a'],
+  ocean: [0, '#1e3b8c', 0.5, '#2563eb', 1, '#37baf7'],
+  forest: [0, '#05503c', 0.5, '#059668', 1, '#9ee336'],
+  violet: [0, '#301168', 0.5, '#7c39ec', 1, '#d8277a'],
+  sunset: [0, '#811d1d', 0.5, '#dc2625', 1, '#f87016'],
+  turquoise: [0, '#083547', 0.5, '#0891b2', 1, '#2cd2be'],
+  crimson: [0, '#4c0519', 0.5, '#9f1239', 1, '#f86e83'],
+  gold: [0, '#2b1605', 0.5, '#92400e', 1, '#f8bb23'],
+  night: [0, '#12182b', 0.5, '#4238ca', 1, '#07b2d3'],
 };
 
 export const GRADIENT_DIRECTIONS = ['horizontal', 'vertical', 'diagonal'];
