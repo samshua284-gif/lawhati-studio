@@ -12,7 +12,7 @@ import {
 import { planPrintPdf, planPrintStrips, buildPrintPdf } from '../src/editor/printPdf.js';
 import { planDesignPlacement, designContentBounds } from '../src/editor/printRender.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.21');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.22');
 
 // His fabric case geometry: square 100x100, field template title.
 const items = [

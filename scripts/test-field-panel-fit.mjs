@@ -13,7 +13,7 @@ import { shapeResetPlan, elementResetPlan } from '../src/editor/sectionResets.js
 import { applyBackgroundToItems } from '../src/editor/boardBackground.js';
 import { boundShapeBox } from '../src/editor/shapeTransform.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.21');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.22');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -728,7 +728,7 @@ for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
     const plan = planPrintPdf({ widthCm: 100, heightCm: 100 * CH / W, bleedMm: 5 });
     const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan, bounds });
     const br = bandStripRect(pl, { ...panel, height: CH * 3 }, { y: 0, height: pl.pageHeightPx });
-    assert.ok(br && br.height <= 0.16 * pl.destHeight + 1, `${t.id} ${W}x${CH}: PDF band height capped ${br?.height} vs ${pl.destHeight}`);
+    assert.ok(br && br.height <= 0.256 * pl.destHeight + 1, `${t.id} ${W}x${CH}: PDF band height capped ${br?.height} vs ${pl.destHeight}`);
     assert.ok(br.x === 0 && br.width === pl.pageWidthPx, `${t.id} ${W}x${CH}: PDF band both page edges`);
   }
 }
@@ -814,9 +814,9 @@ console.log('PASS 0.7.19 transparent band colour restored visible both edges edi
           assert.deepEqual([b.x, b.width, b.rotation],
             [0, W * scale, 0],
             `${t.id} ${W}x${CH} s${scale}: extension never leaves edges during drag`);
-          assert.ok(b.height <= Math.min(CH * scale, Math.max(8 * scale, Math.abs(attempt.height))) + 0.001
-            && b.height >= Math.min(oldBox.height, Math.abs(attempt.height)) - 0.001,
-            `${t.id} ${W}x${CH} s${scale}: band height extends by his drag, board-clamped`);
+          assert.ok(b.height <= CH * 0.256 * scale + 0.001
+            && b.height >= Math.min(oldBox.height, Math.abs(attempt.height), CH * 0.256 * scale) - 0.001,
+            `${t.id} ${W}x${CH} s${scale}: band height extends to strip cap only (0.7.22)`);
           assert.ok(b.y >= 0 && b.y + b.height <= CH * scale + 0.001,
             `${t.id}: band y clamped in board`);
         }
@@ -853,7 +853,7 @@ console.log('PASS 0.7.20 band extension stays both edges during handle drag, col
         const p0 = base.find((x) => x.id === `${t.id}-panel`);
         const oldBox = { x: 0, y: p0.y * scale, width: W * scale, height: p0.height * scale, rotation: 0 };
         // Bottom handle extends down; top handle extends up.
-        const grownH = Math.min(CH, p0.height * 2.5);
+        const grownH = Math.floor(Math.min(CH * 0.256, p0.height * 1.6));
         const bb = boundShapeBox(oldBox,
           { x: 30 * scale, y: oldBox.y, width: (W - 60) * scale, height: grownH * scale, rotation: 0 },
           scale, W, CH, { bandExtension: true });
@@ -881,8 +881,9 @@ console.log('PASS 0.7.20 band extension stays both edges during handle drag, col
             userMovedPanel: true, userSizedPanel: true, userMovedShape: true } : x);
       const f = fitFieldTemplatePanels(saved, W, CH);
       const panel = f.find((x) => x.id === p0.id);
-      assert.deepEqual([panel.x, panel.width, panel.y, panel.height], [0, W, userY, userH],
-        `${t.id} ${W}x${CH}: saved extended band kept, both edges`);
+      const capH = Math.floor(Math.min(Math.round(fieldTemplateCanvasHeight(t) * 0.16), Math.round(CH * 0.16)) * 1.6);
+      assert.deepEqual([panel.x, panel.width, panel.y, panel.height], [0, W, Math.min(userY, CH - capH), capH],
+        `${t.id} ${W}x${CH}: saved extended band capped to strip, both edges (0.7.22)`);
       assert.ok(panel.gradientStops?.some((c) => typeof c === 'string'
         && (effectiveTextContrast({ fill: c }, t.bg) || 0) >= 1.15), `${t.id}: colour visible`);
       assert.ok(f.some((x) => x.type === 'text' && x.id === `${t.id}-title`), `${t.id}: title kept above`);
@@ -891,8 +892,8 @@ console.log('PASS 0.7.20 band extension stays both edges during handle drag, col
       const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan, bounds });
       const br = bandStripRect(pl, panel, { y: 0, height: pl.pageHeightPx });
       assert.ok(br && br.x === 0 && br.width === pl.pageWidthPx, `${t.id}: PDF both edges`);
-      assert.ok(Math.abs(br.height - userH * pl.scale) <= 1,
-        `${t.id} ${W}x${CH}: PDF band at his extended height ${br.height} vs ${userH * pl.scale}`);
+      assert.ok(Math.abs(br.height - panel.height * pl.scale) <= 1 && br.height <= 0.256 * pl.destHeight + 1,
+        `${t.id} ${W}x${CH}: PDF band strip height ${br.height}`);
       // Unsized saved whole-board height still capped (0.7.18).
       const unsized = fitFieldTemplatePanels(base.map((x) => x.id === p0.id
         ? { ...x, height: CH, userMovedPanel: true } : x), W, CH).find((x) => x.id === p0.id);
@@ -901,3 +902,49 @@ console.log('PASS 0.7.20 band extension stays both edges during handle drag, col
   }
 }
 console.log('PASS 0.7.21 band extends by his handles (not frozen), both edges, colour, texts above, editor+PDF saved: all modern templates');
+
+// 0.7.22, Hilal «اصلحيها»: band covering whole board + texts
+// cropped at edges. Saved whole-board user-sized band returns to
+// strip height, both edges, colour visible; huge title/sub shrink
+// to fit inside board; PDF placement contains glyph overhang.
+{
+  const { estimatedOfferGlyphWidth } = await import('../src/editor/fieldTemplates.js').catch(() => ({}));
+  for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
+    for (const [W, CH] of [[900, 300], [900, 900], [900, 1350], [900, 2700], [1575, 1575]]) {
+      const base = fitFieldTemplatePanels(buildFieldTemplateItems(t, {}), W, CH);
+      const p0 = base.find((x) => x.id === `${t.id}-panel`);
+      const saved = base.map((x) => x.id === p0.id
+        ? { ...x, y: 0, height: CH, userMovedPanel: true, userSizedPanel: true, userMovedShape: true }
+        : x.id === `${t.id}-title` ? { ...x, x: -120, width: 1140, fontSize: 220, userMovedElement: true }
+        : x.id === `${t.id}-sub` ? { ...x, x: -60, width: 1020, fontSize: 90, userMovedElement: true } : x);
+      const f = fitFieldTemplatePanels(saved, W, CH);
+      const panel = f.find((x) => x.id === p0.id);
+      assert.deepEqual([panel.x, panel.width], [0, W], `${t.id} ${W}x${CH}: band both edges`);
+      assert.ok(panel.height <= CH * 0.256 + 1, `${t.id} ${W}x${CH}: band strip not board ${panel.height}/${CH}`);
+      assert.ok(panel.gradientStops?.some((c) => typeof c === 'string'
+        && (effectiveTextContrast({ fill: c }, t.bg) || 0) >= 1.15), `${t.id}: colour visible`);
+      for (const part of ['title', 'sub']) {
+        const tx = f.find((x) => x.id === `${t.id}-${part}`);
+        assert.ok(tx.x >= -2 && tx.x + tx.width <= Math.max(W, 900) + 2,
+          `${t.id} ${part}: box inside board ${tx.x}+${tx.width}`);
+        if (estimatedOfferGlyphWidth) {
+          const gw = Math.max(...String(tx.text || '').split(/\s+/)
+            .map((l) => estimatedOfferGlyphWidth(l, tx.fontSize) * 1.15));
+          assert.ok(gw <= 842, `${t.id} ${part}: glyphs uncropped ${Math.round(gw)}`);
+        }
+      }
+      const bounds = designContentBounds(f, W, CH, { background: t.bg });
+      const plan = planPrintPdf({ widthCm: 100, heightCm: 100 * CH / W, bleedMm: 5 });
+      const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan, bounds });
+      for (const tx of f.filter((x) => x.type === 'text')) {
+        const left = pl.destX + tx.x * pl.scale, right = pl.destX + (tx.x + tx.width) * pl.scale;
+        assert.ok(left >= pl.bleedPxX - 1 && right <= pl.bleedPxX + pl.trimWidthPx + 1,
+          `${t.id} ${W}x${CH} ${tx.id}: PDF text inside trim ${Math.round(left)}..${Math.round(right)}`);
+      }
+      const br = bandStripRect(pl, { ...panel, height: CH, userSizedPanel: true }, { y: 0, height: pl.pageHeightPx });
+      assert.ok(br && br.x === 0 && br.width === pl.pageWidthPx && br.height <= 0.256 * pl.destHeight + 1,
+        `${t.id}: PDF band strip both edges`);
+    }
+  }
+}
+console.log('PASS 0.7.22 band strip height, both edges, colour, texts above uncropped editor+PDF saved: all modern templates');

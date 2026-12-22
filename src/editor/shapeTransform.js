@@ -34,14 +34,18 @@ export function boundShapeBox(oldBox, newBox, scale, canvasWidth = 900, canvasHe
   // edge anchored on a top drag, top edge on a bottom drag),
   // clamped inside the board, while the width stays edge-to-edge.
   if (opts?.bandExtension) {
-    let height = Math.max(8, Math.min(canvasHeight, Math.abs(Number(newBox.height) || 8) / s));
+    // 0.7.22: strip cap — handles extend only to ~25.6% of the
+    // board (or the panel's stored bandMaxHeight), never cover it.
+    const maxH = Math.max(8, Number(opts.bandMaxHeight) > 0
+      ? Number(opts.bandMaxHeight) : canvasHeight * 0.256);
+    let height = Math.max(8, Math.min(maxH, canvasHeight, Math.abs(Number(newBox.height) || 8) / s));
     const oldY = (Number(oldBox?.y) || 0) / s;
     const oldH = Math.abs(Number(oldBox?.height) || 0) / s;
     let y = (Number(newBox.y) || 0) / s;
     if (oldBox && Math.abs(y - oldY) > 0.5 && Math.abs(height - oldH) > 0.5) {
       // Top handle: the bottom edge stays where it was.
       y = oldY + oldH - height;
-      if (y < 0) { height = Math.max(8, oldY + oldH); y = 0; }
+      if (y < 0) { height = Math.max(8, Math.min(maxH, oldY + oldH)); y = 0; }
     }
     y = Math.max(0, Math.min(Math.max(0, canvasHeight - height), y));
     return { ...newBox, x: 0, y: y * s, width: canvasWidth * s, height: height * s, rotation: 0 };

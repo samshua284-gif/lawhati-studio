@@ -408,13 +408,13 @@ export function buildFieldTemplateItems(t, company = {}) {
     if (t.layout === 0) {
       shape('panel', 'rectangle', 0, 0, 900, H * 0.16, {
         fill: t.accent, stroke: t.accent,
-        gradientStops: [0, t.accent, 1, t.gold], gradientPreset: 'custom', gradientDirection: 'horizontal' });
+        gradientStops: [0, t.accent, 1, t.gold], gradientPreset: 'custom', gradientDirection: 'horizontal', bandMaxHeight: R(H * 0.256) });
       shape('bar', 'rectangle', 350, ml.barY, 200, 8, { fill: t.accent, stroke: t.accent, radius: 4 });
       shape('dot', 'ellipse', 790, H - 92, 64, 64, { fill: t.accent, stroke: t.accent, opacity: 0.85 });
     } else {
       shape('panel', 'rectangle', 0, H * 0.84, 900, H * 0.16, {
         fill: t.accent, stroke: t.accent,
-        gradientStops: [0, t.gold, 1, t.accent], gradientPreset: 'custom', gradientDirection: 'horizontal' });
+        gradientStops: [0, t.gold, 1, t.accent], gradientPreset: 'custom', gradientDirection: 'horizontal', bandMaxHeight: R(H * 0.256) });
       shape('bar', 'rectangle', 60, ml.barY, 120, 10, { fill: t.accent, stroke: t.accent, radius: 5 });
       shape('dot', 'ellipse', tall ? 46 : 800, tall ? H * 0.12 + 34 : 24, 44, 44, { fill: t.gold, stroke: t.gold, opacity: 0.9 });
     }
@@ -1111,11 +1111,51 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     pillPatches.set(it.id, { ...(textPatches.get(it.id) || {}), x: g.x, width: g.width, fontSize: g.fontSize,
       pillBaseFontSize: g.pillBaseFontSize });
   }
+  // 0.7.22, Hilal «اصلحيها»: title/sub cropped at both board
+  // edges (glyphs wider than the 900 design width). Any field
+  // text whose estimated glyph line exceeds the safe width
+  // shrinks until it fits inside the board, centred, editor+PDF,
+  // saved designs repaired, all templates/orientations. Cropped
+  // is broken geometry, so this wins over userMoved preservation.
+  const glyphFitIds = new Set();
+  for (const it of items || []) {
+    if (!it || it.type !== 'text' || typeof it.id !== 'string') continue;
+    const t = FIELD_TEMPLATES.find((x) => it.id.startsWith(`${x.id}-`));
+    if (!t) continue;
+    const part = it.id.slice(t.id.length + 1);
+    if (!['title', 'sub', 'contact', 'detail'].includes(part) || t.style === 'classic') continue;
+    const eff = textPatches.has(it.id) ? { ...it, ...textPatches.get(it.id) } : it;
+    const safeW = Math.min(840, Math.max(200, W - 60));
+    const centre = W <= 900 ? 450 : (Number(eff.x) || 0) + (Number(eff.width) || 0) / 2;
+    let font = Number(eff.fontSize) || 24;
+    // Longest WORD: sentences wrap inside the box, only a word
+    // wider than the board actually crops at the edges.
+    const glyphW = (f) => Math.max(...String(eff.text || '').split(/\s+/)
+      .map((word) => estimatedOfferGlyphWidth(word, f) * 1.15), 0);
+    const boxCropped = (Number(it.x) || 0) < -2
+      || (Number(it.x) || 0) + (Number(it.width) || 0) > Math.max(W, 900) + 2
+      || (Number(eff.x) || 0) < -2
+      || (Number(eff.x) || 0) + (Number(eff.width) || 0) > Math.max(W, 900) + 2;
+    // Composition-scaled stacks wrap inside their box by design;
+    // only a cropped box or his own resized text is repaired.
+    if (!boxCropped) continue;
+    // Composition patch already fits: keep it (do not let
+    // userMoved preservation restore the cropped original).
+    if ((Number(eff.x) || 0) >= -2
+        && (Number(eff.x) || 0) + (Number(eff.width) || 0) <= Math.max(W, 900) + 2
+        && glyphW(font) <= safeW) { glyphFitIds.add(it.id); continue; }
+    while (glyphW(font) > safeW && font > 14) font -= 1;
+    const width = Math.min(safeW, Math.max(200, R(glyphW(font)) + 24));
+    textPatches.set(it.id, { ...(textPatches.get(it.id) || {}),
+      x: R(centre - width / 2), width, fontSize: font });
+    // Mark so userMoved preservation below does not undo the fit.
+    glyphFitIds.add(it.id);
+  }
   // 0.7.17, Hilal: other elements resized snap back like the
   // band. A user move/resize of ANY element is preserved:
   // template repair never re-geometries it (panel extension
   // x/width alone still applies below).
-  for (const it of items || []) if (it?.userMovedElement || it?.userMovedShape) {
+  for (const it of items || []) if ((it?.userMovedElement || it?.userMovedShape) && !glyphFitIds.has(it.id)) {
     textPatches.delete(it.id);
     pillPatches.delete(it.id);
     if (/-offer$/.test(it.id)) pillPatches.delete(it.id.replace(/-offer$/, '-pill'));
@@ -1262,8 +1302,14 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       // inside the board; only an unsized saved band (the
       // whole-board bug era) returns to the template height.
       // Texts render above the band in editor and PDF either way.
+      // 0.7.22, Hilal «اصلحيها»: band extended to cover the
+      // whole board, texts cropped at the edges. The band is a
+      // strip: his height is honoured only up to 1.6x the
+      // template strip (~25.6% of the board), saved whole-board
+      // heights repaired, all templates/orientations.
+      const bandMaxH = Math.max(8, Math.floor(bandH * 1.6));
       const userH = it.userSizedPanel
-        ? Math.max(8, Math.min(CH, R(Number(it.height) || bandH))) : bandH;
+        ? Math.max(8, Math.min(bandMaxH, R(Number(it.height) || bandH))) : bandH;
       const userY = it.userMovedPanel
         ? Math.max(0, Math.min(CH - userH, R(Number(it.y) || 0))) : null;
       // 0.7.19, Hilal «الشريط الشفاف عاد كسابق عهده وايضا
@@ -1284,6 +1330,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
         return ratio !== null && ratio >= 1.15;
       });
       patch = { x: 0, y: userY ?? (t.layout === 0 ? 0 : CH - userH), width: W, height: userH, ...(Number(it.rotation) ? { rotation: 0 } : {}),
+        bandMaxHeight: bandMaxH,
         effectDefaults: { fill: t.accent, stroke: t.accent, strokeWidth: 0,
           gradientStops: canonStops, gradientPreset: 'custom',
           gradientDirection: 'horizontal' },

@@ -254,8 +254,15 @@ export function planDesignPlacement({ canvasWidth, canvasHeight, plan, bounds } 
   // fits the board, so it spans both trim edges at the height
   // he dragged it to; the board centres vertically instead.
   const boardFit = anchored || !!b.bandFullWidth;
+  // 0.7.22, Hilal «اصلحيها»: texts cropped at both page edges —
+  // glyph bounds wider than the board were ignored by board-fit.
+  // Fit the horizontal extent (board + any glyph overhang) into
+  // the trim; band still paints full page width via bandStripRect.
+  const overflow = boardFit && (b.x < -cw * 0.1 || b.x + b.width > cw * 1.1);
+  const extX0 = overflow ? Math.min(0, b.x) : 0;
+  const extX1 = overflow ? Math.max(cw, b.x + b.width) : cw;
   const scale = boardFit
-    ? Math.min(trimWidthPx / cw, trimHeightPx / ch)
+    ? Math.min(trimWidthPx / (extX1 - extX0), trimHeightPx / ch)
     : Math.min(cap * trimWidthPx / b.width,
       cap * trimHeightPx / b.height);
   const destWidth = cw * scale;
@@ -268,7 +275,7 @@ export function planDesignPlacement({ canvasWidth, canvasHeight, plan, bounds } 
     // the trim, so the origin shifts by the bounds offset. It may
     // sit in the bleed; strip slices intersect with the page.
     destX: boardFit
-      ? bleedPxX + (trimWidthPx - cw * scale) / 2
+      ? bleedPxX + (trimWidthPx - (extX1 - extX0) * scale) / 2 - extX0 * scale
       : bleedPxX + (trimWidthPx - b.width * scale) / 2 - b.x * scale,
     destY: b.anchorY === 'bottom'
       ? bleedPxY + trimHeightPx - ch * scale
@@ -331,10 +338,10 @@ export function bandStripRect(placement, panel, strip) {
   // slice so texts are always above it.
   // 0.7.21: a height he extended himself (userSizedPanel) paints
   // at his size in PDF too; only an unsized saved height is capped.
-  const height = Math.max(1, panel.userSizedPanel
-    ? (Number(panel.height) || 0) * placement.scale
-    : Math.min((Number(panel.height) || 0) * placement.scale,
-      0.16 * (placement.destHeight || Infinity)));
+  // 0.7.22: strip cap in PDF too (~25.6% of board height max),
+  // whatever a saved/user-sized height says.
+  const height = Math.max(1, Math.min((Number(panel.height) || 0) * placement.scale,
+    0.256 * (placement.destHeight || Infinity)));
   const y0 = Math.max(strip.y, top), y1 = Math.min(strip.y + strip.height, top + height);
   if (y1 <= y0) return null;
   return { x: 0, y: y0 - strip.y, width: placement.pageWidthPx, height: y1 - y0,
