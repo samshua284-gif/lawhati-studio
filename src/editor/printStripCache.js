@@ -67,7 +67,7 @@ export function printStripCacheKey({
   hashValue({
     // 0.7.10: key version bumped so strips rendered with the
     // tight Arabic line spacing (shadda overlap) are never reused.
-    v: 18,
+    v: 19,
     items: items || [],
     canvasWidth, canvasHeight, background, primaryColor,
     print: print || null, orientation: orientation || null,

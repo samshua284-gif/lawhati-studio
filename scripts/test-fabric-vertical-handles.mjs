@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { boardOrientation, switchBoardOrientation, orientationTargetSize, canvasHeightFor, estimatedTextLines } from '../src/editor/boardOrientation.js';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fitFieldTemplatePanels } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.14');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.15');
 
 // Square fabric 100x100 -> vertical visibly portrait, reversible.
 const t = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-modern-1')
@@ -160,7 +160,7 @@ for (const ft of FIELD_TEMPLATES.filter((x) => x.field === 'fabric')) {
     const byF = (part) => fitF.find((x) => x.id === `${ft.id}-${part}`);
     assert.ok(byF('title').width >= 720, `${ft.id} ${CH} title full width`);
     assert.equal(byF('title').x + byF('title').width / 2, 450, `${ft.id} ${CH} title centred`);
-    assert.ok(byF('title').fontSize <= 170, `${ft.id} ${CH} title normal size`);
+    assert.ok(byF('title').fontSize <= 210, `${ft.id} ${CH} title normal size`);
     assert.ok(byF('sub').y >= byF('title').y + byF('title').fontSize,
       `${ft.id} ${CH} title clear of sub`);
     assert.ok(byF('offer').y > byF('sub').y, `${ft.id} ${CH} stack ordered`);

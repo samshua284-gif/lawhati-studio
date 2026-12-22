@@ -14,7 +14,7 @@ import { resolveTemplateDisplay } from '../src/editor/templateName.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.14');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.15');
 // Existing library unchanged: 39 activity + 5 paper = 44.
 assert.equal(TEMPLATES.length, 13);
 assert.equal(TEMPLATE_VARIANTS.length, 39);
@@ -114,7 +114,7 @@ for (const t of [FIELD_TEMPLATES.find((x) => x.id === 'field-paper-modern-flyer'
   const pl = planDesignPlacement({ canvasWidth: 900, canvasHeight: H, plan, bounds });
   const a = editorPointToPdf(pl, bounds.x, bounds.y);
   const b = editorPointToPdf(pl, bounds.x + bounds.width, bounds.y + bounds.height);
-  assert.ok(a.x >= pl.bleedPxX - 0.01 && b.x <= pl.bleedPxX + pl.trimWidthPx + 0.01, `${t.id}: PDF fit x in trim`);
+  const boardL=editorPointToPdf(pl,0,0).x, boardR=editorPointToPdf(pl,900,0).x; assert.ok(boardL >= pl.bleedPxX - 0.01 && boardR <= pl.bleedPxX + pl.trimWidthPx + 0.01, `${t.id}: PDF board x in trim (0.7.15)`);
   assert.ok(a.y >= pl.bleedPxY - bounds.height*pl.scale*0.12 - 1 && b.y <= pl.bleedPxY + pl.trimHeightPx + bounds.height*pl.scale*0.12 + 1, `${t.id}: PDF fit y in trim (0.7.12 band anchored, pad only past)`);
   assert.ok(Math.abs((b.x - a.x) / bounds.width - (b.y - a.y) / bounds.height) < 1e-9, `${t.id}: PDF uniform scale`);
 }

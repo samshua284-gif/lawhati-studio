@@ -327,11 +327,11 @@ export default function App(){
  // Silent commits (automatic cover trim/edge-colour recording) must
  // not push undo history or clear redo: invisible bookkeeping steps
  // in the undo stack made repeated undo walk back past the photo.
- const commit=(next,h,opts,w)=>{if(!opts?.silent){setHistory(hh=>[...hh.slice(-40),snapshot(items)]);setFuture([]);setLastArrange(null);}setItems(clampImages(next,h,w))};
+ const commit=(next,h,opts,w)=>{if(!opts?.silent){setHistory(hh=>[...hh.slice(-40),snapshot(items)]);setFuture([]);setLastArrange(null);}const marked=next.map(x=>{const prev=items.find(y=>y.id===x.id);return prev&&x.type==='shape'&&(Number(x.y)!==Number(prev.y)||Number(x.x)!==Number(prev.x))?{...x,userMovedShape:true,...(/-panel$/.test(x.id)?{userMovedPanel:true}:{})}:x;});setItems(clampImages(marked,h,w))};
  // 0.4.0: background change recolours board-cover frame shapes too,
  // so it is visible in EVERY template, and persists with the items.
  const changeBackground=value=>{const next=normalizeBackground(value);setBg(next);const recoloured=applyBackgroundToItems(itemsRef.current,next,canvasWidth,canvasHeight);if(recoloured!==itemsRef.current)commit(recoloured);};
- const update=(id,p)=>{if(p&&Object.prototype.hasOwnProperty.call(p,'text'))resetGuardRef.current.delete(id);const current=items.find(x=>x.id===id);if(!current||(current.locked&&p.locked!==false)){if(current?.locked)setNotice(tr("العنصر مقفل؛ ألغِ قفله أولاً لتعديل خصائصه."));return;}const next=items.map(x=>x.id===id?{...x,...p}:x);if(next.some((x,i)=>Object.keys(x).length!==Object.keys(items[i]).length||Object.keys(x).some(k=>x[k]!==items[i][k]))){setHistory(h=>[...h.slice(-40),snapshot(items)]);setFuture([]);setItems(clampImages(next));}};
+ const update=(id,p)=>{if(p&&Object.prototype.hasOwnProperty.call(p,'text'))resetGuardRef.current.delete(id);const current=items.find(x=>x.id===id);if(!current||(current.locked&&p.locked!==false)){if(current?.locked)setNotice(tr("العنصر مقفل؛ ألغِ قفله أولاً لتعديل خصائصه."));return;}const next=items.map(x=>x.id===id?{...x,...p,...(/-panel$/.test(id)&&p.y!==undefined&&Number(p.y)!==Number(x.y)?{userMovedPanel:true}:{})}:x);if(next.some((x,i)=>Object.keys(x).length!==Object.keys(items[i]).length||Object.keys(x).some(k=>x[k]!==items[i][k]))){setHistory(h=>[...h.slice(-40),snapshot(items)]);setFuture([]);setItems(clampImages(next));}};
  const restoreTemplateSnapshot=(t,snap)=>{
   resetGuardRef.current=new Set();
   // 0.4.0: a saved cover shape recolours to the saved background,

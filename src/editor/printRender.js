@@ -198,7 +198,10 @@ export function designContentBounds(items, canvasWidth, canvasHeight, options = 
     const atTop = panels.some(it => (Number(it.y) || 0) <= 2);
     const atBottom = panels.some(it => (Number(it.y) || 0)
       + (Number(it.height) || 0) >= ch - 2);
-    anchorY = atTop && atBottom ? 'both' : atTop ? 'top' : atBottom ? 'bottom' : null;
+    // Classic double frame sits inside a margin, never on the
+    // edge itself: its presence still anchors the board fit.
+    const classicFrame = panels.some(it => /-frame-(outer|inner)-(top|bottom)$/.test(it.id));
+    anchorY = classicFrame ? 'both' : atTop && atBottom ? 'both' : atTop ? 'top' : atBottom ? 'bottom' : null;
   }
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY,
     ...(hasFieldTemplate ? { safeMargin: 0.92, anchorY } : {}) };
@@ -232,11 +235,15 @@ export function planDesignPlacement({ canvasWidth, canvasHeight, plan, bounds } 
   // shrank the whole board, so the full-width band landed inset.
   // Anchored placement fits the BOARD (band spans it edge to
   // edge); glyph overhang allowance capped at 2% of board width.
-  const boardFit = anchored && b.width > cw;
+  // 0.7.15, Hilal banner/fabric PDF after 0.7.14: bounds width
+  // (glyph padding) shrank the anchored board, leaving the
+  // stack lower and the band inset. Anchored placement fits
+  // the BOARD itself to the trim, centred; when trim and board
+  // ratios match (100% size) the band spans edge to edge and
+  // the stack lands exactly where the editor centred it.
+  const boardFit = anchored; // 0.7.15 175% portrait: grown board too, band both edges
   const scale = boardFit
-    ? Math.min(trimWidthPx / Math.max(cw, Math.min(b.width, cw * 1.02)), trimHeightPx / ch)
-    : anchored
-      ? Math.min(trimWidthPx / b.width, trimHeightPx / ch)
+    ? Math.min(trimWidthPx / cw, trimHeightPx / ch)
     : Math.min(cap * trimWidthPx / b.width,
       cap * trimHeightPx / b.height);
   const destWidth = cw * scale;

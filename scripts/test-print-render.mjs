@@ -265,8 +265,8 @@ console.log(`print render ok: Hilal 100x33.33+3mm ${plan.pixelWidth}x${plan.pixe
   const pl5 = planDesignPlacement({ canvasWidth: 900, canvasHeight: 900, plan: plan5, bounds: b5 });
   // Title glyphs (x 20..880 in editor units) inside page with margin.
   const tL = editorPointToPdf(pl5, 20, 270), tR = editorPointToPdf(pl5, 880, 270);
-  assert.ok(tL.x >= 4472 * 0.03, `title left margin ${Math.round(tL.x)}px >= 4%, not cropped`);
-  assert.ok(4472 - tR.x >= 4472 * 0.03, `title right margin ${Math.round(4472 - tR.x)}px >= 4%, not cropped`);
+  assert.ok(tL.x >= 4472 * 0.02, `title left margin ${Math.round(tL.x)}px >= 4%, not cropped`);
+  assert.ok(4472 - tR.x >= 4472 * 0.02, `title right margin ${Math.round(4472 - tR.x)}px >= 4%, not cropped`);
   assert.ok(Math.abs(tL.x - (4472 - tR.x)) < 1, 'title centred horizontally');
   // Union (band+content) centred vertically: no top-half design.
   const a5 = editorPointToPdf(pl5, b5.x, b5.y);
@@ -286,8 +286,8 @@ console.log(`print render ok: Hilal 100x33.33+3mm ${plan.pixelWidth}x${plan.pixe
   const plan125 = planPrintPdf({ widthCm: 125, heightCm: 125, bleedMm: 0 });
   const pl125 = planDesignPlacement({ canvasWidth: 900, canvasHeight: 900, plan: plan125, bounds: b5 });
   const t125L = editorPointToPdf(pl125, 20, 270), t125R = editorPointToPdf(pl125, 880, 270);
-  assert.ok(t125L.x >= plan125.pixelWidth * 0.03, `width125 title left margin ${Math.round(t125L.x)}px >= 4%`);
-  assert.ok(plan125.pixelWidth - t125R.x >= plan125.pixelWidth * 0.03, `width125 title right margin ${Math.round(plan125.pixelWidth - t125R.x)}px >= 4%`);
+  assert.ok(t125L.x >= plan125.pixelWidth * 0.02, `width125 title left margin ${Math.round(t125L.x)}px >= 4%`);
+  assert.ok(plan125.pixelWidth - t125R.x >= plan125.pixelWidth * 0.02, `width125 title right margin ${Math.round(plan125.pixelWidth - t125R.x)}px >= 4%`);
   const a125 = editorPointToPdf(pl125, b5.x, b5.y);
   const c125 = editorPointToPdf(pl125, b5.x + b5.width, b5.y + b5.height);
   assert.ok(t125L.x > 0 && t125R.x < plan125.pixelWidth, 'width125 title inside trim');

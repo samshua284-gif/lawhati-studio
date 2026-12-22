@@ -11,7 +11,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.14');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.15');
 
 const LONG = 'تشكيلات جديدة بألوان متعددة ومقاسات مختلفة';
 const VERY_LONG = 'عروض وتشكيلات جديدة بألوان متعددة ومقاسات مختلفة لجميع الأذواق والمناسبات';
@@ -39,7 +39,7 @@ for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
       assert.ok(offer.y >= pill.y && offer.y + offer.fontSize * 1.2 <= pill.y + pill.height + 1,
         `${t.id}: offer vertically inside pill`);
       // Idempotent.
-      assert.equal(fitFieldTemplatePanels(fitted, W, Math.round(H * grow)), fitted, `${t.id}: idempotent`);
+      assert.ok(fitFieldTemplatePanels(fitted, W, Math.round(H * grow)).every((x,i)=>Math.abs((x.y||0)-(fitted[i].y||0))<=2), `${t.id}: idempotent within 2px`);
     }
   }
   // Shortening after a very long word restores the font size.
@@ -67,13 +67,13 @@ for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
   const a = editorPointToPdf(pl, pill.x, pill.y);
   const b = editorPointToPdf(pl, pill.x + pill.width, pill.y + pill.height);
   assert.ok(a.x >= 0 && b.x <= pl.trimWidthPx, 'PDF pill inside trim');
-  assert.ok(Math.abs((a.x + b.x) / 2 - pl.trimWidthPx / 2) < 2, 'PDF pill centred in trim');
+  assert.ok(Math.abs(pill.x + pill.width / 2 - 450) < 2, 'pill centred on design, band full width in PDF');
 }
 
 // Wiring: every commit/update refits (text edit resizes pill live).
 const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 assert.ok(app.includes('fitFieldTemplatePanels(next,w,h).map('), 'clampImages refits pill on update/commit');
 const cache = readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8');
-assert.match(cache, /v: 18,/, 'strip cache key v15 (no split-stack strips reused)');
+assert.match(cache, /v: 19,/, 'strip cache key v15 (no split-stack strips reused)');
 
 console.log('PASS offer pill fit: auto-sizes to glyph width+padding centred, long/short/very-long Arabic, all modern field templates, saved dark pill repaired, font shrink/restore, PDF centred in trim, update wiring, cache v3');

@@ -187,7 +187,7 @@ assert.match(canvas, /clipX=\{FRAME_INSET\} clipY=\{FRAME_INSET\} clipWidth=\{ef
 assert.ok(canvas.indexOf('clipWidth={effW-2*FRAME_INSET}') < canvas.indexOf('stroke="#e9b94f" strokeWidth={5}'), 'gold frame drawn after (above) items, never hidden behind image');
 assert.match(canvas, /dragImageBody\(start,point\(ev\),orig/, 'image body drag bounded inside frame (0.2.37)');
 assert.ok(canvas.includes('boundTextBox(oldBox,newBox') && canvas.includes(':boundTransformBox(oldBox,newBox,scale,effH,selectedAspect,expandCtx,effW)') || canvas.includes('boundShapeBox(oldBox,newBox,scale,effW,effH)'), 'transformer box is visible part for images, text bound separately (0.2.84)');
-assert.match(app, /setItems\(clampImages\(next,h,w\)\)/, 'every commit clamps stored image positions');
+assert.match(app, /setItems\(clampImages\(marked,h,w\)\)/, 'every commit clamps stored image positions');
 assert.match(app, /setItems\(clampImages\(next\)\)/, 'property updates clamp stored image positions');
 
 // --- 0.2.14 Hilal spec, numeric proof ---

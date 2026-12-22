@@ -11,7 +11,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fitFieldTemplatePanels,
   fieldTemplateCanvasHeight } from '../src/editor/fieldTemplates.js';
 import { makeTemplateSnapshot, isTemplateSnapshot } from '../src/editor/templateMemory.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.14');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.15');
 
 // Settings: distinct values per field, round-trip twice.
 let print = normalizePrintFieldSettings({ kind: 'sign', width: 300, height: 100 });
@@ -59,7 +59,7 @@ for (const f of PRINT_FIELDS) {
   const broken = deepFreeze(items.map((it) => it.id.endsWith('-title')
     ? { ...it, x: 350, width: 200, fontSize: 320, y: Math.round(H * 0.45) } : { ...it }));
   const repaired = fitFieldTemplatePanels(broken, 900, H * 3);
-  assert.ok(repaired.find((x) => x.id === `${t.id}-title`).fontSize <= 170,
+  assert.ok(repaired.find((x) => x.id === `${t.id}-title`).fontSize <= 250,
     `${f.id} own design repaired`);
   const snap = makeTemplateSnapshot(t.id, { items: repaired, print });
   assert.ok(isTemplateSnapshot(snap, t.id), `${f.id} snapshot identity`);

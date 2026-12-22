@@ -458,7 +458,12 @@ export function buildFieldTemplateItems(t, company = {}) {
     text('detail', tr('اكتب التفاصيل هنا'), 160, offerY + 110, 580, 28,
       { fontFamily: subFont, fill: body, bold: false });
   }
-  return items.map(stampTextDefaults);
+  return items.map(stampTextDefaults).map((it) => ({ ...it,
+    effectDefaults: { fill: it.fill, stroke: it.stroke || '',
+      strokeWidth: Number(it.strokeWidth) || 0,
+      gradientStops: it.gradientStops ?? null,
+      gradientPreset: it.gradientPreset ?? null,
+      gradientDirection: it.gradientDirection ?? null } }));
 }
 
 // 0.6.4, Hilal 2026-12-21: «اللون العلوي لايذهب مع العرض» — the
@@ -821,7 +826,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
           ? estimatedTextLines({ ...prev, fontSize: Number(prev.pillBaseFontSize) })
             * Number(prev.pillBaseFontSize) * 1.2 : 0);
       return (Number(x.y) || 0) - ((Number(prev.y) || 0) + prevH)
-        > Math.max(230, (Number(prev.fontSize) || 24) * 3.2);
+        > Math.max(230, regionH * 0.18, (Number(prev.fontSize) || 24) * 3.2); // 0.7.15: own distributed gaps cap at 16% region; threshold above that or deliberate moves snap back
     });
     // Classic content scales y by ratio but font by width: on a
     // compressed board that alone overlaps the lines.
@@ -846,10 +851,10 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const croppedX = W <= 900 && !(t.style === 'classic' && parts.some((x) => Number(x.classicScale) > 1)) && parts.some((x) => (Number(x.x) || 0) < -2
       || (Number(x.x) || 0) + (Number(x.width) || 0) > 902
       || Math.abs((Number(x.x) || 0) + (Number(x.width) || 0) / 2 - 450) > 130);
-    const portraitTiny = portrait && occupancy < 0.16; // 0.7.14 banner portrait lower-half, empty top
+    const portraitTiny = portrait && occupancy < 0.42; // 0.7.15: 20-28% occupancy left the empty majority Hilal saw; force regardless of stamp
     const brokenForce = tinyStack || overlap || hugeGap || bandSplit || stackOutside
       || croppedX || portraitTiny
-      || excessiveGap || centreOff > 0.08 || classicCompressedOverlap
+      || excessiveGap || centreOff > 0.10 || classicCompressedOverlap
       || landscapeTiny
       || parts.some((x) => brokenIds.has(x.id));
     const needsRepair = brokenForce || (!stampedSame && (shrunkStack
@@ -881,7 +886,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const targetH = regionH * (compressed ? 0.82 : 0.62);
     const scaleFit = compressed ? Math.min(1, targetH / stackH)
       : stackH > regionH * 0.92 ? Math.min(1, (regionH * 0.88) / stackH)
-      : Math.max(1, Math.min(2.6, targetH / stackH, Math.max(1, glyphCap * 2))); // title may wrap to two lines, never huge vertical letters
+      : Math.max(1, Math.min(2.6, targetH / stackH, Math.max(1, glyphCap * 2.6))); // title may wrap to two lines, never huge vertical letters
     // Width caps the font on tall boards: distribute the gaps so
     // the composition still occupies the target height.
     // 0.7.9: gaps stretch at most 1.45x — occupancy comes from
@@ -915,7 +920,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
           : part === 'offer' ? 27 : 24;
         return compressed && !brokenForce
           ? Math.max(14, R((Number(x.fontSize) || want) * scaleFit))
-          : Math.max(14, Math.min(R(want * 1.85), R(want * scaleFit)));
+          : Math.max(14, Math.min(R(want * 2.6), R(want * scaleFit)));
       };
       const heights = parts.map((x) => {
         const f = fontFor(x);
@@ -925,8 +930,12 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
         return x.id.endsWith('-offer') && t.style === 'modern' ? f * 1.95 : h;
       });
       const heightsSum = heights.reduce((a, b) => a + b, 0);
-      const gap = Math.max(8, Math.min(64, R(38 * scaleFit),
-        parts.length > 1 ? R((regionH * 0.94 - heightsSum) / (parts.length - 1)) : 64));
+      // 0.7.15: distribute gaps toward 55% portrait / 62%
+      // landscape occupancy (bounded, never spread to edges).
+      const targetSpan = regionH * (portrait ? 0.55 : 0.68);
+      const gap = parts.length > 1
+        ? Math.max(8, Math.min(R(regionH * 0.16), R((targetSpan - heightsSum) / (parts.length - 1))))
+        : 64;
       seqSpan = heightsSum + gap * Math.max(0, parts.length - 1);
       seqTop = Math.min(regionTop + Math.max(0, (regionH - seqSpan) / 2), Math.max(regionTop, regionBottom - seqSpan));
       let cursor = seqTop;
@@ -967,7 +976,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       const scaledFont = (brokenForce || prior.fontSize === undefined)
           && (brokenForce || (!compressed
             && (scaleFit > 1 || curFont < wantFont * 0.85 || curFont > wantFont * scaleFit * 1.05)))
-        ? Math.max(14, Math.min(R(wantFont * 1.85), R(wantFont * scaleFit))) : undefined;
+        ? Math.max(14, Math.min(R(wantFont * 2.6), R(wantFont * scaleFit))) : undefined;
       const scaledWidth = (part === 'title' || part === 'sub' || part === 'contact' || part === 'offer' || part === 'detail')
           && (brokenForce || scaleFit > 1 || (Number(x.width) || 0) < 600 || (Number(x.width) || 0) > 845)
         ? Math.min(840, R(720 * scaleFit)) : undefined;
@@ -1097,7 +1106,8 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     if (!(items || []).some((x) => x && x.id === `${t.id}-pill`)) continue;
     const g = offerPillGeometry(textPatches.has(it.id) ? { ...it, ...textPatches.get(it.id) } : it);
     pillPatches.set(`${t.id}-pill`, { x: g.x, y: R(((textPatches.get(it.id)?.y ?? Number(it.y)) || 0) - (g.height - g.fontSize * 1.2) / 2),
-      width: g.width, height: g.height, radius: g.radius, fill: t.accent, stroke: t.accent });
+      width: g.width, height: g.height, radius: g.radius, fill: t.accent, stroke: t.accent,
+      effectDefaults: { fill: t.accent, stroke: t.accent, strokeWidth: 0, gradientStops: null, gradientPreset: null, gradientDirection: null } });
     pillPatches.set(it.id, { ...(textPatches.get(it.id) || {}), x: g.x, width: g.width, fontSize: g.fontSize,
       pillBaseFontSize: g.pillBaseFontSize });
   }
@@ -1134,6 +1144,10 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       const part = t ? it.id.slice(t.id.length + 1) : '';
       if (t && t.style === 'classic'
           && ['title', 'sub', 'offer', 'contact', 'detail', 'rule-top', 'rule-bottom'].includes(part)) {
+        if (!it.effectDefaults) {
+          const canon = buildFieldTemplateItems(t, {}).find((x) => x.id === it.id);
+          if (canon) { changed = true; it = { ...it, effectDefaults: canon.effectDefaults }; }
+        }
         const H = fieldTemplateCanvasHeight(t);
         const sx = W / 900, sy = CH / H;
         const prev = Number(it.classicScale) || 1;
@@ -1188,6 +1202,21 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const t = FIELD_TEMPLATES.find((x) => it.id.startsWith(`${x.id}-`));
     if (!t) return [it];
     const part = it.id.slice(t.id.length + 1);
+    // 0.7.15, Hilal: transparent background box in fabrics
+    // snaps up when dragged down. Any field shape he moved
+    // stays where he put it (panel keeps full width below).
+    if (!it.effectDefaults) {
+      const canon = buildFieldTemplateItems(t, {}).find((x) => x.id === it.id)
+        || classicFrameBars(t, W, CH).filter((b) => `${t.id}-${b.part}` === it.id)
+          .map((b) => ({ fill: b.colour, stroke: b.colour, strokeWidth: 0 }))[0];
+      if (canon) { changed = true; it = { ...it, effectDefaults: {
+        fill: canon.fill, stroke: canon.stroke || '',
+        strokeWidth: Number(canon.strokeWidth) || 0,
+        gradientStops: canon.gradientStops ?? null,
+        gradientPreset: canon.gradientPreset ?? null,
+        gradientDirection: canon.gradientDirection ?? null } }; }
+    }
+    if (it.userMovedShape && part !== 'panel') return [it];
     const H = fieldTemplateCanvasHeight(t);
     const tall = H >= 600;
     const m = tall ? 42 : 22;
@@ -1206,9 +1235,13 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       // portrait stack, so layout 1 fell back to base H*0.84).
       // The band is ALWAYS pinned to its board edge, every
       // template/orientation/size, saved designs forced.
-      patch = t.layout === 0
-        ? { x: 0, y: 0, width: W, height: bandH }
-        : { x: 0, y: CH - bandH, width: W, height: bandH };
+      // 0.7.15, Hilal «عند إنزال مربع الخلفيه للاسفل يرجع
+      // للاعلى»: a panel he deliberately dragged stays where
+      // he put it (full width both edges, clamped in board);
+      // only an unmoved saved panel is pinned to its edge.
+      const userY = it.userMovedPanel
+        ? Math.max(0, Math.min(CH - bandH, R(Number(it.y) || 0))) : null;
+      patch = { x: 0, y: userY ?? (t.layout === 0 ? 0 : CH - bandH), width: W, height: bandH };
     } else if (part === 'bar' && t.style === 'modern') {
       // 0.6.8, Hilal's PDF: accent bar at the far right edge, not
       // centred under the band. Centring it on the GROWN canvas

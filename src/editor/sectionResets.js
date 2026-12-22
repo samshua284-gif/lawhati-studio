@@ -129,7 +129,12 @@ export function originalShapeFill(item, primaryColor) {
 export function shapeStyleDefaults(item, primaryColor) {
   return {
     fill: originalShapeFill(item, primaryColor),
-    gradientStops: null, gradientPreset: null, gradientDirection: null,
+    // 0.7.15: restore the shape's OWN original gradient (field
+    // panel band), not always clear it — clearing made reset
+    // look dead / wrong on every field template.
+    gradientStops: item?.effectDefaults?.gradientStops ?? null,
+    gradientPreset: item?.effectDefaults?.gradientPreset ?? null,
+    gradientDirection: item?.effectDefaults?.gradientDirection ?? null,
     gradientStart: null, gradientEnd: null,
     ...originalElementBorder(item),
     opacity: 1, shadowBlur: 0, shadowColor: '#000000',
