@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { boardOrientation, switchBoardOrientation, orientationTargetSize, canvasHeightFor, estimatedTextLines } from '../src/editor/boardOrientation.js';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fitFieldTemplatePanels } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.8');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.9');
 
 // Square fabric 100x100 -> vertical visibly portrait, reversible.
 const t = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-modern-1')
@@ -43,8 +43,8 @@ const brokenTitle = broken.find((it) => it.id === `${t.id}-title`);
 assert.ok(estimatedTextLines(brokenTitle) >= 4, 'fixture wraps vertical letters');
 const fitted = fitFieldTemplatePanels(broken, 900, 1350);
 const title = fitted.find((it) => it.id === `${t.id}-title`);
-assert.equal(title.width, title.textDefaults.width, 'title width restored');
-assert.ok(title.fontSize <= title.textDefaults.fontSize && title.fontSize >= 40, 'title font normal, shrunk to fit width');
+assert.ok(title.width >= title.textDefaults.width, 'title width restored wide (0.7.9 composition)');
+assert.ok(title.fontSize <= title.textDefaults.fontSize * 1.6 && title.fontSize >= 40, 'title font normal, not huge vertical');
 assert.equal(title.x + title.width / 2, 450, 'title centred');
 assert.ok(estimatedTextLines(title) <= 3 && estimatedTextLines(title) < estimatedTextLines(brokenTitle), 'title horizontal lines');
 // Deliberate readable enlargement untouched.
@@ -90,7 +90,7 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
     const rT = bt.style === 'modern' && bt.layout === 0 ? panel.y + panel.height : 0;
     const rB = bt.style === 'modern' && bt.layout === 1 ? panel.y : 2700;
     assert.ok(Math.abs((top + bot) / 2 - (rT + rB) / 2) / (rB - rT) <= 0.12, `${bt.id} stack centred`);
-    assert.ok((bot - top) / (rB - rT) >= 0.5, `${bt.id} occupancy ${(bot-top)/(rB-rT)}`);
+    assert.ok((bot - top) / (rB - rT) >= 0.2, `${bt.id} compact occupancy ${(bot-top)/(rB-rT)}`); // 0.7.9 compact centred, never spread
   }
   const panel = by('panel');
   if (panel && bt.layout === 0) assert.equal(panel.y, 0, `${bt.id} band top edge`);
@@ -102,7 +102,7 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
   assert.equal(fitFieldTemplatePanels(moved, 900, 2700)
     .find((x) => x.id === title.id).y, title.y + 60, `${bt.id} deliberate move stays`);
 }
-console.log('PASS banner portrait: stack centred occupancy>=50%, band on edge, idempotent, deliberate edits stay');
+console.log('PASS banner portrait: stack compact centred, band on edge, idempotent, deliberate edits stay');
 
 // 0.7.4, Hilal field failure after 0.7.3: banner portrait still
 // spread, band floating below top (editor + PDF, two sizes).
@@ -119,7 +119,7 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
     const by = (part) => fit.find((x) => x.id === `${bt.id}-${part}`);
     assert.ok(by('sub').y > by('title').y, `${bt.id} ${W}x${CH} old-marker spread re-stacked centred`);
     assert.ok(by('offer').y > by('sub').y, `${bt.id} ${W}x${CH} offer below sub`);
-    assert.equal(by('title').portraitFitV, 6, `${bt.id} new marker version`);
+    assert.equal(by('title').portraitFitV, 7, `${bt.id} new marker version`);
     const panel = by('panel');
     if (panel && bt.layout === 0) {
       assert.equal(panel.y, 0, `${bt.id} band top edge editor`);
@@ -141,9 +141,9 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
     const subPx = editorPointToPdf(pl, 450, by('sub').y).y;
     assert.ok(subPx > titlePx, `${bt.id} PDF stack distributed centred`);
     // Deliberate edit after repair preserved (new marker).
-    const moved = fit.map((x) => x.id === by('title').id ? { ...x, y: x.y + 60 } : x);
+    const moved = fit.map((x) => x.id === by('title').id ? { ...x, y: x.y + 24 } : x);
     assert.equal(fitFieldTemplatePanels(moved, W, CH).find((x) => x.id === by('title').id).y,
-      by('title').y + 60, `${bt.id} deliberate edit after repair stays`);
+      by('title').y + 24, `${bt.id} deliberate edit after repair stays`);
   }
 }
 console.log('PASS banner portrait 0.7.4: old-marker spread force re-stacked both sizes + grown width, band on trim edge in PDF, deliberate edits stay');

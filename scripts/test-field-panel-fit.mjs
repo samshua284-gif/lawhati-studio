@@ -10,7 +10,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight, fi
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.8');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.9');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -268,7 +268,7 @@ for (const t of FIELD_TEMPLATES) {
       const rT = t.layout === 0 ? panel.y + panel.height : 0;
       const rB = t.layout === 0 ? CH : panel.y;
       assert.ok(Math.abs((top + bot) / 2 - (rT + rB) / 2) / (rB - rT) <= 0.12, `${t.id} ${W}x${CH}: stack centred in band-free region`);
-      assert.ok((bot - top) / (rB - rT) >= 0.5, `${t.id} ${W}x${CH}: occupancy ${(bot-top)/(rB-rT)}`);
+      assert.ok((bot - top) / (rB - rT) >= (CH >= 2700 ? 0.2 : 0.4), `${t.id} ${W}x${CH}: occupancy ${(bot-top)/(rB-rT)}`); // 0.7.9: very tall boards centre a compact stack, never spread lines to fake occupancy
       assert.ok(Math.abs(g('bar').y - (g('title').y - (t.layout === 0 ? 18 : 20))) <= 1,
         `${t.id} ${W}x${CH}: bar rides stack`);
     } else {
@@ -283,7 +283,7 @@ for (const t of FIELD_TEMPLATES) {
     assert.equal(fitFieldTemplatePanels(f, W, CH), f, `${t.id} ${W}x${CH}: idempotent`);
   }
 }
-console.log('PASS 0.7.7 composition: all 20 templates portrait/landscape stack centred, occupancy>=50%, band on edge, bar adjacent, saved detached repaired');
+console.log('PASS 0.7.7 composition: all 20 templates portrait/landscape stack centred, compact centred occupancy, band on edge, bar adjacent, saved detached repaired');
 
 // Wiring: growth/orientation effect, saved-design load, template
 // restore and project import all fit panels to the frame.
@@ -344,3 +344,64 @@ for (const t of FIELD_TEMPLATES) {
   }
 }
 console.log('PASS 0.7.8 split/tiny/overlap stack wearing same-dims stamp force re-stacked: all 20 templates landscape/portrait/square, fonts restored, band clear, idempotent');
+
+// 0.7.9, Hilal «بنز» at 100% width: landscape stack top small,
+// portrait spread. All 20 templates at banner dims both ways,
+// saved geometry wearing the current stamp: compact stack
+// centred, inter-line gaps bounded, idempotent.
+for (const t of FIELD_TEMPLATES) {
+  for (const [W, CH] of [[900, 300], [900, 2700]]) {
+    const dims = `${W}x${CH}`;
+    const saved = buildFieldTemplateItems(t, { name: 'x', phone: '1' }).map((x) => {
+      const part = x.id.slice(t.id.length + 1);
+      const geo = { title: [Math.round(CH * 0.04), 62], sub: [Math.round(CH * 0.45), 31],
+        offer: [Math.round(CH * 0.68), 27], contact: [Math.round(CH * 0.88), 24],
+        detail: [Math.round(CH * 0.88), 24] }[part];
+      if (geo && x.type === 'text') return { ...x, y: geo[0], fontSize: geo[1],
+        portraitFitV: 7, portraitFitDims: dims,
+        textDefaults: { ...x.textDefaults, y: geo[0], fontSize: geo[1] } };
+      return { ...x, portraitFitV: 7, portraitFitDims: dims };
+    });
+    const f = fitFieldTemplatePanels(saved, W, CH);
+    const g = (part) => f.find((x) => x.id === `${t.id}-${part}`);
+    const parts = ['title', 'sub', 'offer', 'contact', 'detail'].map(g).filter(Boolean)
+      .sort((a, b) => a.y - b.y);
+    const top = Math.min(...parts.map((x) => x.y));
+    const bot = Math.max(...parts.map((x) => x.y + (x.fontSize || 24) * 1.2));
+    for (let i = 1; i < parts.length; i++) {
+      const gap = parts[i].y - (parts[i - 1].y + parts[i - 1].fontSize * 1.2);
+      assert.ok(gap <= Math.max(240, parts[i - 1].fontSize * 3.4),
+        `${t.id} ${dims}: gap bounded ${Math.round(gap)}`);
+      assert.ok(gap >= -parts[i - 1].fontSize * 0.2, `${t.id} ${dims}: no overlap`);
+    }
+    if (t.style === 'modern') {
+      const panel = g('panel');
+      const rT = t.layout === 0 ? panel.y + panel.height : 0;
+      const rB = t.layout === 0 ? CH : panel.y;
+      assert.ok(Math.abs((top + bot) / 2 - (rT + rB) / 2) / (rB - rT) <= 0.16,
+        `${t.id} ${dims}: stack centred ${Math.round(top)}-${Math.round(bot)} in ${rT}-${rB}`);
+    } else {
+      assert.ok(Math.abs((top + bot) / 2 - CH / 2) / CH <= 0.16,
+        `${t.id} ${dims}: classic stack centred`);
+    }
+    assert.equal(fitFieldTemplatePanels(f, W, CH), f, `${t.id} ${dims}: idempotent`);
+  }
+}
+console.log('PASS 0.7.9 banner 100%: all 20 templates landscape/portrait compact centred, gaps bounded, saved forced');
+
+// 0.7.9, Hilal «اقمشه»: duplicate title/sub (hybrid saved
+// design) deduped to the primary template, all templates.
+for (const t of FIELD_TEMPLATES) {
+  const other = FIELD_TEMPLATES.find((x) => x.id !== t.id && x.style === t.style);
+  const mine = buildFieldTemplateItems(t, { name: 'x', phone: '1' });
+  const dupTexts = buildFieldTemplateItems(other, { name: 'x', phone: '1' })
+    .filter((x) => x.type === 'text')
+    .map((x) => ({ ...x, text: mine.find((y) => y.type === 'text'
+      && y.id.endsWith(x.id.slice(other.id.length)))?.text ?? x.text, y: (x.y || 0) + 500 }));
+  const hybrid = [...mine, ...dupTexts, mine.find((x) => x.type === 'text')];
+  const f = fitFieldTemplatePanels(hybrid, 900, 900);
+  const texts = f.filter((x) => x.type === 'text').map((x) => String(x.text).trim());
+  assert.equal(new Set(texts).size, texts.length, `${t.id}: no duplicate texts ${texts}`);
+  assert.equal(fitFieldTemplatePanels(f, 900, 900), f, `${t.id}: dedupe idempotent`);
+}
+console.log('PASS 0.7.9 dedupe: hybrid duplicate title/sub removed, all 20 templates');

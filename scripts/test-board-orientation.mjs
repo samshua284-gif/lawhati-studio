@@ -52,5 +52,15 @@ check('font size graduated integer', app.includes('{tr("حجم الخط:")} {cla
   console.log('PASS 0.7.6 selector above editor only');
 }
 
+// 0.7.9, Hilal: orientation boxes slightly smaller with a light
+// white shadow on the box edges; selected state stays clear.
+{
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.ok(css.includes('.board-orientation-bar .shape-list button{min-width:72px;min-height:38px'), 'smaller boxes, usable touch height');
+  assert.ok(css.includes('box-shadow:0 0 0 1px rgba(255,255,255,.28)'), 'light white edge shadow');
+  assert.ok(css.includes('.board-orientation-bar .shape-list button[aria-pressed="true"]{background:linear-gradient(135deg,#f2cf78,#c58b2c)'), 'selected gold clear');
+  console.log('PASS 0.7.9 smaller orientation boxes, white edge shadow');
+}
+
 if (failed) { console.error(`test-board-orientation: ${failed} failing case(s)`); process.exit(1); }
 console.log('test-board-orientation: all cases pass');
