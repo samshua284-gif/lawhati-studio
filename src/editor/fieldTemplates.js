@@ -871,7 +871,22 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       || excessiveGap || centreOff > 0.10 || classicCompressedOverlap
       || landscapeTiny
       || parts.some((x) => brokenIds.has(x.id));
-    if (invertedOrder || invisiblePart) for (const x of parts) brokenTextIds.add(x.id);
+    // 0.7.26, Hilal «لاتوجد كتابه في الافقي»: landscape parts
+    // staggered below the board (stackOutside) wore userMoved
+    // flags, so userMoved preservation below deleted the
+    // re-stack patches and the writing stayed off-board while
+    // portrait (inverted/hidden) was repaired. Objectively
+    // invisible geometry — outside the board, cropped in x,
+    // inverted, hidden — wins over userMoved in BOTH
+    // orientations; a merely off-centre deliberate stack
+    // (centreOff alone) still keeps his measurements.
+    // Two or more parts off the board is the broken-snapshot
+    // signature (Hilal landscape: sub+offer+contact gone);
+    // one part nudged past an edge is his own measurement.
+    const offBoard = judgeParts.filter((x) => (Number(x.y) || 0) >= CH
+      || (Number(x.y) || 0) + (Number(x.fontSize) || 24) * 1.2 <= 0).length >= 2;
+    if (invertedOrder || invisiblePart || offBoard)
+      for (const x of parts) brokenTextIds.add(x.id);
     const needsRepair = brokenForce || (!stampedSame && (shrunkStack
       || centreOff > 0.08 || occupancy < 0.5 || occupancy > 0.92
       || actualTop < regionTop - 4 || actualBottom > regionBottom + 4));
@@ -1229,6 +1244,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       const t = FIELD_TEMPLATES.find((x) => it.id.startsWith(`${x.id}-`));
       const part = t ? it.id.slice(t.id.length + 1) : '';
       if ((it.userMovedElement || it.userMovedShape) && t && t.style === 'classic'
+          && !brokenTextIds.has(it.id)
           && ['title', 'sub', 'offer', 'contact', 'detail', 'rule-top', 'rule-bottom'].includes(part)) return [it];
       if (t && t.style === 'classic'
           && ['title', 'sub', 'offer', 'contact', 'detail', 'rule-top', 'rule-bottom'].includes(part)) {

@@ -66,3 +66,38 @@ for (const t of FIELD_TEMPLATES) {
   }
 }
 console.log('PASS 0.7.25 portrait visible + banner shadda order/clearance all templates');
+
+// 0.7.26, Hilal «لاتوجد كتابه في الافقي»: landscape parts
+// staggered below the board wearing userMoved flags stayed
+// off-board (userMoved preservation deleted the re-stack),
+// while portrait showed. All templates, both orientations:
+// every stack part visible inside the board, canonical order.
+for (const t of FIELD_TEMPLATES) {
+  for (const CH of [300, 600, 900, 1350, 2700]) {
+    let k = 0;
+    const items = buildFieldTemplateItems(t, {name: shadda}).map(it => {
+      const p = it.id.slice(t.id.length + 1);
+      if (['sub', 'offer', 'contact', 'detail'].includes(p))
+        return {...it, y: CH + 50 + (k++) * 120, userMovedElement: true};
+      if (p === 'title') return {...it, y: 60, userMovedElement: true};
+      return it;
+    });
+    const out = fitFieldTemplatePanels(items, 900, CH);
+    const parts = ['title', 'sub', 'offer', 'contact', 'detail']
+      .map(p => out.find(x => x.id === `${t.id}-${p}`)).filter(Boolean);
+    for (const x of parts)
+      assert.ok(!x.hidden && x.y >= 0 && x.y < CH,
+        `${t.id} CH${CH} ${x.id} visible in board y=${x.y}`);
+    for (let i = 1; i < parts.length; i++)
+      assert.ok(parts[i].y > parts[i - 1].y,
+        `${t.id} CH${CH} canonical order ${parts[i].id}`);
+    // idempotent: refit keeps every part visible in board
+    const again = fitFieldTemplatePanels(out, 900, CH);
+    for (const p of ['title', 'sub', 'offer', 'contact', 'detail']) {
+      const x = again.find(v => v.id === `${t.id}-${p}`);
+      if (x) assert.ok(!x.hidden && x.y >= 0 && x.y < CH,
+        `${t.id} CH${CH} refit ${x.id} y=${x.y}`);
+    }
+  }
+}
+console.log('PASS 0.7.26 landscape+portrait writing visible all templates');
