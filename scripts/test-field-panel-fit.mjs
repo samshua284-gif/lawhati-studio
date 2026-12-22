@@ -13,7 +13,7 @@ import { shapeResetPlan, elementResetPlan } from '../src/editor/sectionResets.js
 import { applyBackgroundToItems } from '../src/editor/boardBackground.js';
 import { boundShapeBox } from '../src/editor/shapeTransform.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.40');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.41');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -729,6 +729,10 @@ for (const t of FIELD_TEMPLATES) {
     const got = f.find((x) => x.id === want.id);
     assert.ok(got, `${want.id} kept`);
     if (/-panel$/.test(want.id)) { const t = FIELD_TEMPLATES.find((x) => want.id.startsWith(`${x.id}-`)); const bandH = Math.min(Math.round(fieldTemplateCanvasHeight(t) * 0.16), Math.round(900 * 0.16)); assert.deepEqual([got.x, got.width, got.y, got.height], [0, 900, Math.min(want.y, 900-bandH), bandH], `${want.id} panel extension + user y, template height (0.7.18)`); }
+    // 0.7.41: a classic rule is a thin band — user x/y/width
+    // preserved, height stays the scaled band height, never
+    // an inflated diagonal stick.
+    else if (/-rule-(top|bottom)$/.test(want.id)) assert.deepEqual([got.x, got.y, got.width, got.height], [want.x, want.y, want.width, Math.max(1, Math.round(900 / fieldTemplateCanvasHeight(t)))], `${want.id} rule band geometry preserved`);
     else assert.deepEqual([got.x, got.y, got.width, got.height, got.fontSize], [want.x, want.y, want.width, want.height, want.fontSize], `${want.id} user geometry preserved`);
   }
 }

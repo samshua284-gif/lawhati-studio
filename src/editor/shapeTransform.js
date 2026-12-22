@@ -57,10 +57,22 @@ export function boundShapeBox(oldBox, newBox, scale, canvasWidth = 900, canvasHe
   const inset = SHAPE_FRAME_INSET;
   const maxW = Math.max(8, canvasWidth - 2 * inset);
   const maxH = Math.max(8, canvasHeight - 2 * inset);
+  // 0.7.41, Hilal «هذا العنصر يتحرك كشريط ثم يعود كعصا»: a
+  // thin line/rule (height 1-2) bound to the generic 8-unit
+  // minimum box was inflated by every handle drag until the
+  // horizontal band rendered as a diagonal stick. A thin
+  // line keeps its own height as the floor, and a template
+  // rule's height is fixed for the whole gesture — it moves
+  // and widens as a band and stays a band.
+  const minH = Math.max(1, Number(opts?.minHeight) || 8);
   let width = Math.min(maxW, Math.max(8, Math.abs(newBox.width) / s));
-  let height = Math.min(maxH, Math.max(8, Math.abs(newBox.height) / s));
+  let height = Math.min(maxH, Math.max(minH, Math.abs(newBox.height) / s));
   let x = newBox.x / s;
   let y = newBox.y / s;
+  if (Number(opts?.fixedHeight) > 0) {
+    height = Math.max(1, Number(opts.fixedHeight));
+    y = oldBox ? (Number(oldBox.y) || 0) / s : y;
+  }
   // Dragging a left/top handle: keep the right/bottom edge anchored
   // even when the size clamps at the frame.
   if (oldBox && Math.abs(newBox.x - oldBox.x) > 0.5) x = (oldBox.x + oldBox.width) / s - width;
@@ -72,11 +84,18 @@ export function boundShapeBox(oldBox, newBox, scale, canvasWidth = 900, canvasHe
 
 // Commit a finished shape transform: only this shape's geometry.
 export function commitShapeTransform(item, node) {
+  // 0.7.41: a thin line/arrow commits its real thin height
+  // (the generic 8-unit floor turned the band into a stick),
+  // and a template rule commits exactly its band height and
+  // no rotation, whatever the handle gesture did.
+  const isRule = /-rule-(top|bottom)$/.test(item?.id || '');
+  const thin = item?.shapeKind === 'line' || item?.shapeKind === 'arrow';
   return {
-    x: node.x(), y: node.y(),
+    x: node.x(), y: isRule ? (Number(item.y) || node.y()) : node.y(),
     width: Math.max(8, node.width() * node.scaleX()),
-    height: Math.max(8, node.height() * node.scaleY()),
-    rotation: node.rotation(),
+    height: isRule ? Math.max(1, Number(item.height) || 1)
+      : Math.max(thin ? 1 : 8, node.height() * node.scaleY()),
+    rotation: isRule ? 0 : node.rotation(),
   };
 }
 

@@ -1513,12 +1513,57 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
           const ratio = effectiveTextContrast(it, t.bg);
           if (ratio === null || ratio < 4.5) fill = t.gold;
         }
-        if (sx === 1 && sy === 1 && prev === 1 && fill === it.fill)
+        // 0.7.41, Hilal «هذا العنصر يتحرك كشريط ثم يعود كعصا»:
+        // a classic rule is a thin horizontal band (height 1 in
+        // its base), but a handle drag could inflate its box
+        // height until the line rendered as a diagonal stick
+        // corner-to-corner, and this branch then preserved the
+        // corrupted base forever. A rule whose base height is
+        // no longer thin (or whose box left the design) is
+        // broken geometry, not his measurement: it returns to
+        // the canonical thin rule, scaled with the board, in
+        // every field/template/orientation, editor and PDF. A
+        // sane deliberate move (thin, inside the design) keeps
+        // its proportional place below.
+        const isRule = part === 'rule-top' || part === 'rule-bottom';
+        let ruleRepaired = false;
+        if (isRule) {
+          const canon = buildFieldTemplateItems(t, {}).find((x) => x.id === it.id);
+          const sane = base && (Number(base.height) || 0) <= 16
+            && (Number(base.height) || 0) <= base.width * 0.25
+            && base.width >= 100 && base.width <= 700
+            && base.x >= -2 && base.x + base.width <= 952
+            && base.y >= -2 && base.y <= H + 2;
+          if (!sane && canon) {
+            base = { x: canon.x, y: canon.y, width: canon.width,
+              height: 1, strokeWidth: Number(canon.strokeWidth) || 3 };
+            ruleRepaired = true;
+          } else if (base) {
+            base = { ...base, height: 1 };
+          }
+        }
+        if (sx === 1 && sy === 1 && prev === 1 && fill === it.fill && !ruleRepaired
+            && !(isRule && (it.shapeKind !== 'line' || (Number(it.height) || 0) > 4
+              || Number(it.rotation || 0) !== 0)))
           return textPatches.has(it.id) ? [{ ...it, ...textPatches.get(it.id) }] : [it];
         const out = { ...it, ...(textPatches.get(it.id) || {}),
           x: R(base.x * sx), y: R(base.y * sy), width: R(base.width * sx),
           classicBase: base, classicScale: sx, classicScaleY: sy, fill };
         if (base.height !== undefined) out.height = Math.max(1, R(base.height * sy));
+        if (isRule) {
+          out.shapeKind = 'line';
+          out.height = Math.max(1, R(sy));
+          out.rotation = 0;
+          if (ruleRepaired) {
+            out.userMovedElement = undefined;
+            out.userMovedShape = undefined;
+          }
+          // Stamp the canonical thin geometry so element/shape
+          // reset restores the band, never the stick.
+          out.effectDefaults = { ...(out.effectDefaults || {}),
+            geometry: { x: out.x, y: out.y, width: out.width,
+              height: out.height, opacity: out.opacity ?? 1 } };
+        }
         if (base.fontSize !== undefined) out.fontSize = Math.max(8, R(base.fontSize * sx));
         if (base.strokeWidth !== undefined) out.strokeWidth = Math.max(1, R(base.strokeWidth * sx));
         if (it.textDefaults) {
@@ -1529,8 +1574,11 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
             ...(base.defaults?.fontSize !== undefined ? { fontSize: Math.max(8, R(base.defaults.fontSize * sx)) } : {}),
             ...(part === 'title' && fill === t.gold ? { fill: t.gold } : {}) };
         }
-        const same = ['x', 'y', 'width', 'height', 'fontSize', 'strokeWidth', 'fill']
-          .every((k) => out[k] === it[k]) && it.classicScale === sx && it.classicScaleY === sy;
+        const same = ['x', 'y', 'width', 'height', 'fontSize', 'strokeWidth', 'fill',
+          'shapeKind', 'rotation']
+          .every((k) => out[k] === it[k]) && it.classicScale === sx && it.classicScaleY === sy
+          && JSON.stringify(out.effectDefaults) === JSON.stringify(it.effectDefaults)
+          && JSON.stringify(out.classicBase) === JSON.stringify(it.classicBase);
         if (same) return [it];
         changed = true;
         return [out];
