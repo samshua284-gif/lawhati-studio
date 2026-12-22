@@ -10,7 +10,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight, fi
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.12');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.13');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -487,3 +487,45 @@ for (const t of FIELD_TEMPLATES) {
     `${t.id}: portrait sub clear of title (${sub.y} vs ${title.y}+${title.fontSize})`);
 }
 console.log('PASS 0.7.12 banner landscape stack on board + portrait sub clear: all 20 templates');
+
+// 0.7.13, Hilal «بنز» portrait PDF: stack tiny/cropped, duplicate
+// contact far below inflating bounds. All 20 templates portrait:
+// stray duplicate dropped, stack centred no crop, PDF bounds sane.
+for (const t of FIELD_TEMPLATES) {
+  const [W, CH] = [900, 2700];
+  const base = buildFieldTemplateItems(t, { name: 'x', phone: '1' });
+  const contact = base.find((x) => /-(contact|detail)$/.test(x.id));
+  const saved = base.map((x) => x.type === 'text'
+    ? { ...x, x: -180, width: 1100, y: Math.round(CH * 0.5) + (Number(x.y) || 0),
+        fontSize: Math.round((Number(x.fontSize) || 24) * 0.55),
+        portraitFitV: 8, portraitFitDims: `${W}x${CH}` } : x);
+  if (contact) saved.push({ ...contact, id: 'copy999', y: CH - 120, fontSize: 40 });
+  const f = fitFieldTemplatePanels(saved, W, CH);
+  const texts = f.filter((x) => x.type === 'text').map((x) => String(x.text).trim());
+  assert.equal(new Set(texts).size, texts.length, `${t.id}: no duplicate texts`);
+  const parts = f.filter((x) => x.type === 'text' && x.id.startsWith(`${t.id}-`));
+  for (const x of parts) {
+    assert.ok(x.x >= -2 && x.x + x.width <= 902, `${t.id}: no crop ${x.id} ${x.x}+${x.width}`);
+    assert.ok(Math.abs(x.x + x.width / 2 - 450) <= 130, `${t.id}: centred ${x.id}`);
+  }
+  const top = Math.min(...parts.map((x) => x.y));
+  const bot = Math.max(...parts.map((x) => x.y + x.fontSize * 1.2));
+  assert.ok(Math.abs((top + bot) / 2 - CH / 2) / CH <= 0.2, `${t.id}: portrait centred ${top}-${bot}`);
+  assert.equal(fitFieldTemplatePanels(f, W, CH), f, `${t.id}: idempotent`);
+}
+console.log('PASS 0.7.13 portrait tiny/cropped + duplicate contact: all 20 templates deduped centred no crop');
+
+// 0.7.13, Hilal «اقمشه»: band floating portrait — stray panel
+// from another template dropped; own band pinned edge portrait.
+for (const t of FIELD_TEMPLATES) {
+  const other = FIELD_TEMPLATES.find((x) => x.id !== t.id && x.style === 'modern');
+  const base = buildFieldTemplateItems(t, { name: 'x', phone: '1' });
+  const stray = buildFieldTemplateItems(other, {}).filter((x) => /-(panel|bar|dot|pill)$/.test(x.id))
+    .map((x) => ({ ...x, y: 1500 }));
+  const f = fitFieldTemplatePanels([...base, ...stray], 900, 2700);
+  assert.ok(!f.some((x) => x.id.startsWith(`${other.id}-`)), `${t.id}: stray band dropped`);
+  const panel = f.find((x) => x.id === `${t.id}-panel`);
+  if (panel) assert.equal(t.layout === 0 ? panel.y : panel.y + panel.height,
+    t.layout === 0 ? 0 : 2700, `${t.id}: band pinned portrait`);
+}
+console.log('PASS 0.7.13 fabric portrait floating band: stray dropped, own pinned, all templates');

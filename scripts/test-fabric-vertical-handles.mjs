@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { boardOrientation, switchBoardOrientation, orientationTargetSize, canvasHeightFor, estimatedTextLines } from '../src/editor/boardOrientation.js';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fitFieldTemplatePanels } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.12');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.13');
 
 // Square fabric 100x100 -> vertical visibly portrait, reversible.
 const t = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-modern-1')
@@ -119,7 +119,7 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
     const by = (part) => fit.find((x) => x.id === `${bt.id}-${part}`);
     assert.ok(by('sub').y > by('title').y, `${bt.id} ${W}x${CH} old-marker spread re-stacked centred`);
     assert.ok(by('offer').y > by('sub').y, `${bt.id} ${W}x${CH} offer below sub`);
-    assert.equal(by('title').portraitFitV, 8, `${bt.id} new marker version`);
+    assert.equal(by('title').portraitFitV, 9, `${bt.id} new marker version`);
     const panel = by('panel');
     if (panel && bt.layout === 0) {
       assert.equal(panel.y, 0, `${bt.id} band top edge editor`);
