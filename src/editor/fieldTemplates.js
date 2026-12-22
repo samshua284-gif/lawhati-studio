@@ -112,17 +112,119 @@ const R = (n) => Math.round(n);
 // template background is repaired to the template gold (every
 // classic gold measures >=4.5:1 on its background); a deliberate
 // readable colour is never touched.
+// 0.7.1, Hilal 2026-12-22: frame repaired but title STILL pale
+// lavender in PDF. His saved design is a hybrid — classic frame
+// bars around texts carrying another template's ids/colours (the
+// pale lavender is the modern-gradient title colour, in a sans
+// font, not the classic Naskh title), so the 0.7.0 repair, keyed
+// on the classic title id and a plain #rrggbb fill, never saw it.
+// Decisive repair: any design containing a classic frame gets its
+// title (title/brand part, else the largest text) forced to the
+// classic gold/brown whenever its EFFECTIVE contrast on the
+// classic background is <4.5:1 — every colour format (short/long
+// hex, rgb/rgba, hsl/hsla, named), opacity blended over the
+// background, and gradient stops (worst stop) included. A
+// deliberate readable colour (>=4.5:1) is never touched.
+const NAMED_COLOURS = { white: [255, 255, 255], black: [0, 0, 0],
+  lavender: [230, 230, 250], gold: [255, 215, 0], brown: [165, 42, 42],
+  beige: [245, 245, 220], ivory: [255, 255, 240], transparent: [0, 0, 0, 0] };
+export function parseColour(value) {
+  const s = String(value || '').trim().toLowerCase();
+  if (NAMED_COLOURS[s]) { const c = NAMED_COLOURS[s]; return { r: c[0], g: c[1], b: c[2], a: c[3] ?? 1 }; }
+  let m = /^#([0-9a-f]{3,8})$/.exec(s);
+  if (m && [3, 4, 6, 8].includes(m[1].length)) {
+    const h = m[1].length <= 4 ? [...m[1]].map((c) => c + c).join('') : m[1];
+    return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16),
+      b: parseInt(h.slice(4, 6), 16), a: h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1 };
+  }
+  m = /^rgba?\(([^)]+)\)$/.exec(s);
+  if (m) {
+    const p = m[1].split(/[,\s/]+/).filter(Boolean).map((v) =>
+      v.endsWith('%') ? parseFloat(v) * 2.55 : parseFloat(v));
+    if (p.length >= 3 && p.slice(0, 3).every(Number.isFinite))
+      return { r: p[0], g: p[1], b: p[2], a: p.length > 3 && Number.isFinite(p[3]) ? (p[3] > 1 ? p[3] / 100 : p[3]) : 1 };
+    return null;
+  }
+  m = /^hsla?\(([^)]+)\)$/.exec(s);
+  if (m) {
+    const p = m[1].split(/[,\s/]+/).filter(Boolean);
+    const h = ((parseFloat(p[0]) % 360) + 360) % 360 / 360;
+    const sat = parseFloat(p[1]) / 100, li = parseFloat(p[2]) / 100;
+    if (![h, sat, li].every(Number.isFinite)) return null;
+    const f = (n) => { const k = (n + h * 12) % 12;
+      return li - sat * Math.min(li, 1 - li) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+    const a = p.length > 3 ? parseFloat(p[3]) : 1;
+    return { r: f(0) * 255, g: f(8) * 255, b: f(4) * 255, a: a > 1 ? a / 100 : a };
+  }
+  return null;
+}
+const luminance = ({ r, g, b }) => [r, g, b]
+  .map((v) => { const c = Math.max(0, Math.min(255, v)) / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); })
+  .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
 export function contrastRatio(a, b) {
-  const lum = (hex) => {
-    const m = /^#([0-9a-f]{6})$/i.exec(String(hex || ''));
-    if (!m) return null;
-    const c = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255)
-      .map((v) => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
-    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-  };
-  const la = lum(a), lb = lum(b);
-  if (la === null || lb === null) return null;
+  const ca = parseColour(a), cb = parseColour(b);
+  if (!ca || !cb) return null;
+  const la = luminance(ca), lb = luminance(cb);
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+// Effective on-background contrast of a text item: gradient stops
+// (worst), colour alpha and item opacity blended over background.
+export function effectiveTextContrast(item, bg) {
+  const base = parseColour(bg);
+  if (!base) return null;
+  const stops = Array.isArray(item?.gradientStops)
+    ? item.gradientStops.filter((v) => typeof v === 'string') : [];
+  const colours = stops.length ? stops : [item?.fill];
+  let worst = Infinity;
+  for (const value of colours) {
+    const c = parseColour(value);
+    if (!c) return null;
+    const alpha = Math.max(0, Math.min(1, c.a * (Number(item?.opacity ?? 1) || 0)));
+    const blended = { r: c.r * alpha + base.r * (1 - alpha),
+      g: c.g * alpha + base.g * (1 - alpha), b: c.b * alpha + base.b * (1 - alpha) };
+    const la = luminance(blended), lb = luminance(base);
+    worst = Math.min(worst, (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05));
+  }
+  return worst === Infinity ? null : worst;
+}
+export function repairClassicTitleItems(items) {
+  const list = items || [];
+  // Classic context from frame/star/rule items (any id prefix
+  // carrying a classic template), not from the title's own id.
+  let t = null;
+  for (const it of list) {
+    if (!it || typeof it.id !== 'string') continue;
+    const found = FIELD_TEMPLATES.find((x) => x.style === 'classic'
+      && it.id.startsWith(`${x.id}-`)
+      && /^(frame-|star-|rule-|title$)/.test(it.id.slice(x.id.length + 1)));
+    if (found) { t = found; break; }
+  }
+  if (!t) return items;
+  const partOf = (it) => {
+    const owner = FIELD_TEMPLATES.find((x) => typeof it.id === 'string'
+      && it.id.startsWith(`${x.id}-`));
+    return owner ? it.id.slice(owner.id.length + 1) : String(it.id || '');
+  };
+  const texts = list.filter((it) => it && it.type === 'text' && !it.hidden);
+  let candidates = texts.filter((it) => ['title', 'brand'].includes(partOf(it)));
+  if (!candidates.length && texts.length) {
+    const pool = texts.filter((it) => !['sub', 'offer', 'contact', 'detail'].includes(partOf(it)));
+    const largest = (pool.length ? pool : texts)
+      .reduce((a, b) => (Number(b.fontSize) || 0) > (Number(a.fontSize) || 0) ? b : a);
+    candidates = [largest];
+  }
+  let changed = false;
+  const next = list.map((it) => {
+    if (!candidates.includes(it)) return it;
+    const ratio = effectiveTextContrast(it, t.bg);
+    if (ratio !== null && ratio >= 4.5) return it;
+    changed = true;
+    return { ...it, fill: t.gold, opacity: 1,
+      gradientStops: undefined, gradientPreset: undefined, gradientDirection: undefined,
+      ...(it.textDefaults ? { textDefaults: { ...it.textDefaults, fill: t.gold } } : {}) };
+  });
+  return changed ? next : items;
 }
 export function classicFrameBars(t, canvasWidth = 900, canvasHeight = null) {
   const H = fieldTemplateCanvasHeight(t);
@@ -290,7 +392,8 @@ export function buildFieldTemplateItems(t, company = {}) {
 // Texts (except the offer word's pill fit) and user elements are
 // untouched; returns the same
 // array when nothing needs to move.
-export function fitFieldTemplatePanels(items, canvasWidth, canvasHeight) {
+export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
+  const items = repairClassicTitleItems(rawItems);
   const W = Math.max(1, Number(canvasWidth) || 900);
   const CH = Math.max(1, Number(canvasHeight) || 300);
   // 0.6.9: pill/offer pair geometry from the offer word itself.
@@ -352,8 +455,8 @@ export function fitFieldTemplatePanels(items, canvasWidth, canvasHeight) {
         }
         let fill = it.fill;
         if (part === 'title') {
-          const ratio = contrastRatio(fill, t.bg);
-          if (ratio !== null && ratio < 3) fill = t.gold;
+          const ratio = effectiveTextContrast(it, t.bg);
+          if (ratio === null || ratio < 4.5) fill = t.gold;
         }
         if (sx === 1 && sy === 1 && prev === 1 && fill === it.fill) return [it];
         const out = { ...it, x: R(base.x * sx), y: R(base.y * sy), width: R(base.width * sx),

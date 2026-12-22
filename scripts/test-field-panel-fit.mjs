@@ -10,7 +10,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight, fi
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.0');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.1');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown

@@ -13,7 +13,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.0');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.1');
 const classics = FIELD_TEMPLATES.filter((t) => t.style === 'classic');
 assert.equal(classics.length, 10, '10 classic field templates');
 
@@ -106,7 +106,7 @@ for (const t of classics) {
   assert.ok(contrastRatio(rTitle.fill, t.bg) >= 4.5, `${t.id}: repaired title contrast`);
   // A deliberate readable title colour is never overridden.
   const deliberate = items.map((x) => x.id === `${t.id}-title`
-    ? { ...x, fill: contrastRatio('#7c2d12', t.bg) >= 3 ? '#7c2d12' : '#fef3c7' } : x);
+    ? { ...x, fill: contrastRatio('#7c2d12', t.bg) >= 4.5 ? '#7c2d12' : '#fef3c7' } : x);
   assert.equal(fitFieldTemplatePanels(deliberate, 900, H), deliberate,
     `${t.id}: readable deliberate title untouched`);
   // PDF: whole frame inside trim, centred, every size/orientation.
@@ -147,8 +147,56 @@ for (const t of classics) {
     'fabric classic title strong brown on cream');
 }
 
+// 0.7.1, Hilal's exact saved design: classic frame repaired but
+// title still pale lavender in PDF — a hybrid design whose texts
+// carry another template's ids/colours (modern-gradient title
+// #e0e7ff, sans font). Repair must not depend on the title id or
+// on a plain #rrggbb fill.
+{
+  const t = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-classic-ornate');
+  const classic = buildFieldTemplateItems(t, {});
+  const frameOnly = classic.filter((x) => x.type === 'shape');
+  const hybridTitle = { id: 'field-fabric-modern-gradient-title', type: 'text',
+    text: 'عنوان', x: 90, y: 270, width: 720, fontSize: 92,
+    fontFamily: 'Alexandria', align: 'center', bold: true, fill: '#e0e7ff',
+    textDefaults: { text: 'عنوان', fill: '#e0e7ff', fontSize: 92 } };
+  const sub = { id: 'field-fabric-modern-gradient-sub', type: 'text', text: 'وصف',
+    x: 110, y: 394, width: 680, fontSize: 36, fill: '#333333' };
+  for (const variant of [
+    {},
+    { fill: 'rgb(224,231,255)' },
+    { fill: 'rgba(124,74,33,0.25)' },
+    { fill: '#7c4a21', opacity: 0.2 },
+    { fill: '#7c4a21', gradientStops: [0, '#7c4a21', 1, '#e0e7ff'] },
+    { fill: 'hsl(226,100%,94%)' },
+    { fill: '#eef' },
+    { fill: 'lavender' },
+    { id: 'brand' },
+    { id: 'txt123456' },
+  ]) {
+    const design = [...frameOnly, { ...hybridTitle, ...variant }, sub];
+    const fixed = fitFieldTemplatePanels(design, 900, 900);
+    const title = fixed.find((x) => x.type === 'text' && x.fontSize === 92);
+    assert.equal(title.fill, t.gold, `hybrid pale title repaired (${JSON.stringify(variant)})`);
+    assert.ok(contrastRatio(title.fill, t.bg) >= 4.5, 'hybrid title contrast >=4.5');
+    assert.equal(title.opacity, 1, 'hybrid title opacity restored');
+    assert.equal(title.gradientStops, undefined, 'hybrid title gradient cleared');
+    assert.equal(title.textDefaults.fill, t.gold, 'hybrid reset baseline repaired');
+    assert.equal(fixed.find((x) => x.id === sub.id).fill, '#333333', 'sub untouched');
+  }
+  // Deliberate readable hybrid title colour is never overridden.
+  const deliberate = [...frameOnly, { ...hybridTitle, fill: '#7c2d12' }, sub];
+  assert.equal(fitFieldTemplatePanels(deliberate, 900, 900), deliberate,
+    'deliberate readable hybrid title untouched');
+  // No classic frame: a pale modern title is left alone.
+  const modern = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-modern-gradient');
+  const modernItems = buildFieldTemplateItems(modern, {});
+  assert.equal(fitFieldTemplatePanels(modernItems, 900, 900), modernItems,
+    'modern pale title without classic frame untouched');
+}
+
 // Strip cache key bumped: broken-frame strips never reused.
 const cache = readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8');
-assert.match(cache, /v: 4,/, 'strip cache key v4');
+assert.match(cache, /v: 5,/, 'strip cache key v5');
 
-console.log('PASS classic frame: 10 classic templates, 8 filled continuous bars, content scales/centres with grown frame, stars on corners, title contrast >=4.5, saved stroked rings + pale title repaired, deliberate readable colour untouched, PDF frame inside trim all sizes/orientations, cache v4');
+console.log('PASS classic frame: 10 classic templates, 8 filled continuous bars, content scales/centres with grown frame, stars on corners, title contrast >=4.5, saved stroked rings + pale title repaired, deliberate readable colour untouched, PDF frame inside trim all sizes/orientations, cache v5');

@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { resolveTextEditTarget } from '../src/editor/textTapEdit.js';
 import { FIELD_TEMPLATES, buildFieldTemplateItems } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.0');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.1');
 
 // Every modern field template: pill tap resolves to its offer
 // text with the current word; every text resolves to itself.
