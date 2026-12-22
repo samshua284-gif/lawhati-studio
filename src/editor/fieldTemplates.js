@@ -1256,8 +1256,16 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       // band keeps its template height always — extension is
       // width only, his dragged y stays — so it can never cover
       // the writing, saved designs repaired, all templates.
+      // 0.7.21, Hilal «الان صار متجمد لايمتد فقط يتحرك بحجمه
+      // الطبيعي»: a height HE set with the handles
+      // (userSizedPanel) is his measurement and stays, clamped
+      // inside the board; only an unsized saved band (the
+      // whole-board bug era) returns to the template height.
+      // Texts render above the band in editor and PDF either way.
+      const userH = it.userSizedPanel
+        ? Math.max(8, Math.min(CH, R(Number(it.height) || bandH))) : bandH;
       const userY = it.userMovedPanel
-        ? Math.max(0, Math.min(CH - bandH, R(Number(it.y) || 0))) : null;
+        ? Math.max(0, Math.min(CH - userH, R(Number(it.y) || 0))) : null;
       // 0.7.19, Hilal «الشريط الشفاف عاد كسابق عهده وايضا
       // اختفاء لونه من الاقمشه»: after 0.7.18 capped the saved
       // whole-board band height, its colour stayed the board
@@ -1275,7 +1283,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
         const ratio = effectiveTextContrast({ fill: c, opacity: it.opacity ?? 1 }, t.bg);
         return ratio !== null && ratio >= 1.15;
       });
-      patch = { x: 0, y: userY ?? (t.layout === 0 ? 0 : CH - bandH), width: W, height: bandH, ...(Number(it.rotation) ? { rotation: 0 } : {}),
+      patch = { x: 0, y: userY ?? (t.layout === 0 ? 0 : CH - userH), width: W, height: userH, ...(Number(it.rotation) ? { rotation: 0 } : {}),
         effectDefaults: { fill: t.accent, stroke: t.accent, strokeWidth: 0,
           gradientStops: canonStops, gradientPreset: 'custom',
           gradientDirection: 'horizontal' },

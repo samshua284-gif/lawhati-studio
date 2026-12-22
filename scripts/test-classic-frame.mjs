@@ -13,7 +13,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.20');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.21');
 const classics = FIELD_TEMPLATES.filter((t) => t.style === 'classic');
 assert.equal(classics.length, 10, '10 classic field templates');
 

@@ -13,7 +13,7 @@ import { shapeResetPlan, elementResetPlan } from '../src/editor/sectionResets.js
 import { applyBackgroundToItems } from '../src/editor/boardBackground.js';
 import { boundShapeBox } from '../src/editor/shapeTransform.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.20');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.21');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -809,9 +809,14 @@ console.log('PASS 0.7.19 transparent band colour restored visible both edges edi
           { x: -80 * scale, y: -50 * scale, width: (W + 160) * scale, height: oldBox.height, rotation: 0 },
         ]) {
           const b = boundShapeBox(oldBox, attempt, scale, W, CH, { bandExtension: true });
-          assert.deepEqual([b.x, b.width, b.height, b.rotation],
-            [0, W * scale, oldBox.height, 0],
+          // 0.7.21: width/rotation never leave the extension, but
+          // his height drag is honoured (not frozen at natural size).
+          assert.deepEqual([b.x, b.width, b.rotation],
+            [0, W * scale, 0],
             `${t.id} ${W}x${CH} s${scale}: extension never leaves edges during drag`);
+          assert.ok(b.height <= Math.min(CH * scale, Math.max(8 * scale, Math.abs(attempt.height))) + 0.001
+            && b.height >= Math.min(oldBox.height, Math.abs(attempt.height)) - 0.001,
+            `${t.id} ${W}x${CH} s${scale}: band height extends by his drag, board-clamped`);
           assert.ok(b.y >= 0 && b.y + b.height <= CH * scale + 0.001,
             `${t.id}: band y clamped in board`);
         }
@@ -832,3 +837,67 @@ console.log('PASS 0.7.19 transparent band colour restored visible both edges edi
   }
 }
 console.log('PASS 0.7.20 band extension stays both edges during handle drag, colour visible, saved repaired: all modern templates');
+
+// 0.7.21, Hilal «الان صار متجمد لايمتد فقط يتحرك بحجمه الطبيعي»:
+// the band must EXTEND by his handles (height), not only move at
+// natural size — width stays both edges, colour visible, texts
+// above, editor+PDF, saved user size kept; unsized saved band
+// still returns to template height. All modern templates/sizes.
+{
+  const app = readSrc('src/App.jsx', 'utf8');
+  assert.ok(app.includes('userSizedPanel:true'), 'app: his band resize is marked user-sized');
+  for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
+    for (const [W, CH] of [[900, 300], [900, 900], [900, 1350], [900, 2700], [1575, 2363], [1575, 4725]]) {
+      for (const scale of [0.25, 0.4, 1]) {
+        const base = fitFieldTemplatePanels(buildFieldTemplateItems(t, {}), W, CH);
+        const p0 = base.find((x) => x.id === `${t.id}-panel`);
+        const oldBox = { x: 0, y: p0.y * scale, width: W * scale, height: p0.height * scale, rotation: 0 };
+        // Bottom handle extends down; top handle extends up.
+        const grownH = Math.min(CH, p0.height * 2.5);
+        const bb = boundShapeBox(oldBox,
+          { x: 30 * scale, y: oldBox.y, width: (W - 60) * scale, height: grownH * scale, rotation: 0 },
+          scale, W, CH, { bandExtension: true });
+        assert.deepEqual([bb.x, bb.width, bb.y, bb.height], [0, W * scale, Math.min(p0.y, CH - grownH) * scale, grownH * scale],
+          `${t.id} ${W}x${CH}: bottom handle extends band, both edges`);
+        const topY = Math.max(0, p0.y + p0.height - grownH);
+        const tb = boundShapeBox(oldBox,
+          { x: 0, y: topY * scale, width: W * scale, height: (p0.y + p0.height - topY) * scale, rotation: 0 },
+          scale, W, CH, { bandExtension: true });
+        assert.ok(Math.abs(tb.y + tb.height - (oldBox.y + oldBox.height)) < 0.001,
+          `${t.id} ${W}x${CH}: top handle extends, bottom anchored`);
+        assert.deepEqual([tb.x, tb.width], [0, W * scale], `${t.id}: top drag both edges`);
+        // Shrink works too.
+        const sb = boundShapeBox(oldBox,
+          { x: 0, y: oldBox.y, width: W * scale, height: Math.max(8, p0.height / 3) * scale, rotation: 0 },
+          scale, W, CH, { bandExtension: true });
+        assert.ok(sb.height < oldBox.height, `${t.id}: band shrinks by his drag`);
+      }
+      // Saved user-extended height survives refit + PDF at his size.
+      const base = fitFieldTemplatePanels(buildFieldTemplateItems(t, {}), W, CH);
+      const p0 = base.find((x) => x.id === `${t.id}-panel`);
+      const userH = Math.round(CH * 0.45), userY = Math.round(CH * 0.2);
+      const saved = base.map((x) => x.id === p0.id
+        ? { ...x, x: 140, width: W - 280, y: userY, height: userH,
+            userMovedPanel: true, userSizedPanel: true, userMovedShape: true } : x);
+      const f = fitFieldTemplatePanels(saved, W, CH);
+      const panel = f.find((x) => x.id === p0.id);
+      assert.deepEqual([panel.x, panel.width, panel.y, panel.height], [0, W, userY, userH],
+        `${t.id} ${W}x${CH}: saved extended band kept, both edges`);
+      assert.ok(panel.gradientStops?.some((c) => typeof c === 'string'
+        && (effectiveTextContrast({ fill: c }, t.bg) || 0) >= 1.15), `${t.id}: colour visible`);
+      assert.ok(f.some((x) => x.type === 'text' && x.id === `${t.id}-title`), `${t.id}: title kept above`);
+      const bounds = designContentBounds(f, W, CH, { background: t.bg });
+      const plan = planPrintPdf({ widthCm: 100, heightCm: 100 * CH / W, bleedMm: 5 });
+      const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan, bounds });
+      const br = bandStripRect(pl, panel, { y: 0, height: pl.pageHeightPx });
+      assert.ok(br && br.x === 0 && br.width === pl.pageWidthPx, `${t.id}: PDF both edges`);
+      assert.ok(Math.abs(br.height - userH * pl.scale) <= 1,
+        `${t.id} ${W}x${CH}: PDF band at his extended height ${br.height} vs ${userH * pl.scale}`);
+      // Unsized saved whole-board height still capped (0.7.18).
+      const unsized = fitFieldTemplatePanels(base.map((x) => x.id === p0.id
+        ? { ...x, height: CH, userMovedPanel: true } : x), W, CH).find((x) => x.id === p0.id);
+      assert.ok(unsized.height <= CH * 0.16 + 1, `${t.id}: unsized saved band capped`);
+    }
+  }
+}
+console.log('PASS 0.7.21 band extends by his handles (not frozen), both edges, colour, texts above, editor+PDF saved: all modern templates');

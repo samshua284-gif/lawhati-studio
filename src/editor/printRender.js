@@ -329,8 +329,12 @@ export function bandStripRect(placement, panel, strip) {
   // the template band proportion (16% of the board) whatever a
   // saved height says, and App paints it BEFORE the design
   // slice so texts are always above it.
-  const height = Math.max(1, Math.min((Number(panel.height) || 0) * placement.scale,
-    0.16 * (placement.destHeight || Infinity)));
+  // 0.7.21: a height he extended himself (userSizedPanel) paints
+  // at his size in PDF too; only an unsized saved height is capped.
+  const height = Math.max(1, panel.userSizedPanel
+    ? (Number(panel.height) || 0) * placement.scale
+    : Math.min((Number(panel.height) || 0) * placement.scale,
+      0.16 * (placement.destHeight || Infinity)));
   const y0 = Math.max(strip.y, top), y1 = Math.min(strip.y + strip.height, top + height);
   if (y1 <= y0) return null;
   return { x: 0, y: y0 - strip.y, width: placement.pageWidthPx, height: y1 - y0,

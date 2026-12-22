@@ -26,11 +26,24 @@ export function boundShapeBox(oldBox, newBox, scale, canvasWidth = 900, canvasHe
   // so dragging them shrank/shifted the band off the board edges
   // and the template fit then restored it — extension came and
   // went. A band transform is bound edge-to-edge for the whole
-  // gesture: x/width/height/rotation never leave the extension,
-  // only its dragged y moves, clamped inside the board.
+  // gesture: x/width/rotation never leave the extension.
+  // 0.7.21, Hilal «الان صار متجمد لايمتد فقط يتحرك بحجمه
+  // الطبيعي»: freezing the height too made the band a fixed-size
+  // block he could only move. His measurements are his: the
+  // top/bottom handles extend/shrink its height freely (bottom
+  // edge anchored on a top drag, top edge on a bottom drag),
+  // clamped inside the board, while the width stays edge-to-edge.
   if (opts?.bandExtension) {
-    const height = Math.max(8, Math.abs(Number(oldBox?.height ?? newBox.height) || 8) / s);
-    const y = Math.max(0, Math.min(Math.max(0, canvasHeight - height), (Number(newBox.y) || 0) / s));
+    let height = Math.max(8, Math.min(canvasHeight, Math.abs(Number(newBox.height) || 8) / s));
+    const oldY = (Number(oldBox?.y) || 0) / s;
+    const oldH = Math.abs(Number(oldBox?.height) || 0) / s;
+    let y = (Number(newBox.y) || 0) / s;
+    if (oldBox && Math.abs(y - oldY) > 0.5 && Math.abs(height - oldH) > 0.5) {
+      // Top handle: the bottom edge stays where it was.
+      y = oldY + oldH - height;
+      if (y < 0) { height = Math.max(8, oldY + oldH); y = 0; }
+    }
+    y = Math.max(0, Math.min(Math.max(0, canvasHeight - height), y));
     return { ...newBox, x: 0, y: y * s, width: canvasWidth * s, height: height * s, rotation: 0 };
   }
   if (newBox && Math.abs(Number(newBox.rotation) || 0) > 1e-9) return newBox;
