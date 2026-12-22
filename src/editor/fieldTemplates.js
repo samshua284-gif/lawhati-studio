@@ -610,6 +610,7 @@ export function dedupeFieldTemplateTexts(rawItems) {
   }
   if (!counts.size) return rawItems;
   const primaryId = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  const primary = FIELD_TEMPLATES.find((x) => x.id === primaryId);
   const primaryTexts = new Set(items
     .filter((it) => it && it.type === 'text' && typeof it.id === 'string'
       && it.id.startsWith(`${primaryId}-`))
@@ -628,10 +629,28 @@ export function dedupeFieldTemplateTexts(rawItems) {
         && primaryTexts.has(String(it.text || '').trim())) {
       changed = true; return false;
     }
+    // 0.7.40, Hilal «القالب اكتشفت ان داخله شريط شفاف»:
+    // a transparent band was hiding inside a classic template
+    // (expanded to cover the board, title invisible on it).
+    // Classic templates have no panel/bar/dot/pill at all and
+    // modern templates have no classic frame/star/rule: any
+    // such structural piece — own id, another template's id,
+    // or a copied *-panel shape — is a hybrid leftover and
+    // drops whole on load/open/save/print, every field and
+    // orientation. User shapes with their own ids stay.
+    if (primary?.style === 'classic' && it.type === 'shape'
+        && /-(panel|bar|dot|pill)$/.test(it.id)) {
+      changed = true; return false;
+    }
     if (!t) return true;
     if (seenIds.has(it.id)) { changed = true; return false; }
     seenIds.add(it.id);
     const part = it.id.slice(t.id.length + 1);
+    if (primary?.style === 'modern'
+        && (/^frame-/.test(part) || part.startsWith('star-')
+          || part === 'rule-top' || part === 'rule-bottom')) {
+      changed = true; return false;
+    }
     // 0.7.11, Hilal «اقمشه»: duplicate sub/pill landscape,
     // portrait band floating — hybrid leftovers from another
     // template (stack texts, pill, panel, bar, dot) drop whole

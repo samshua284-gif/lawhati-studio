@@ -13,7 +13,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.39');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.40');
 const classics = FIELD_TEMPLATES.filter((t) => t.style === 'classic');
 assert.equal(classics.length, 10, '10 classic field templates');
 
@@ -258,8 +258,60 @@ for (const t of classics) {
     'deliberate classic title move preserved proportionally on shrink');
 }
 
+// 0.7.40, Hilal «القالب اكتشفت ان داخله شريط شفاف» (classic
+// banner at 275%, board covered yellow, title invisible): a
+// transparent band hiding inside a classic template. Classic
+// templates carry no panel/bar/dot/pill and modern templates
+// carry no classic frame/star/rule — own-id, foreign-id and
+// copied *-panel leftovers all drop on fit (load/open/save/
+// print), every field/template/orientation; user shapes stay.
+{
+  let cells = 0;
+  for (const t of FIELD_TEMPLATES) {
+    const H = fieldTemplateCanvasHeight(t);
+    const base = buildFieldTemplateItems(t, {});
+    const other = FIELD_TEMPLATES.find((x) => x.field === t.field && x.style !== t.style);
+    const junk = t.style === 'classic'
+      ? [
+        { id: `${t.id}-panel`, type: 'shape', shapeKind: 'rectangle', x: 0, y: 0, width: 900, height: H, fill: '#f59e0b', opacity: 1, userMovedPanel: true, userSizedPanel: true },
+        { id: `${other.id}-panel`, type: 'shape', shapeKind: 'rectangle', x: 0, y: 0, width: 900, height: H, fill: '#f59e0b', opacity: 1 },
+        { id: `${other.id}-bar`, type: 'shape', shapeKind: 'rectangle', x: 350, y: 60, width: 200, height: 8, fill: '#f59e0b' },
+        { id: `${other.id}-dot`, type: 'shape', shapeKind: 'ellipse', x: 790, y: 24, width: 64, height: 64, fill: '#f59e0b' },
+        { id: `${other.id}-pill`, type: 'shape', shapeKind: 'rectangle', x: 350, y: 200, width: 200, height: 44, fill: '#f59e0b' },
+        { id: 'copy123-panel', type: 'shape', shapeKind: 'rectangle', x: 0, y: 0, width: 900, height: H, fill: '#f59e0b', opacity: 1 },
+      ]
+      : [
+        { id: `${other.id}-frame-outer-top`, type: 'shape', shapeKind: 'rectangle', x: 22, y: 22, width: 856, height: 5, fill: '#92400e' },
+        { id: `${other.id}-star-tl`, type: 'shape', shapeKind: 'star', x: 5, y: 5, width: 34, height: 34, fill: '#92400e' },
+        { id: `${other.id}-rule-top`, type: 'shape', shapeKind: 'line', x: 300, y: 60, width: 300, height: 1, fill: '#92400e' },
+      ];
+    const userShape = { id: 'shape-user-1', type: 'shape', shapeKind: 'rectangle', x: 40, y: 40, width: 80, height: 80, fill: '#123456' };
+    for (const [W, CH] of [[900, H], [2475, Math.round(H * 2.75)], [900, H * 3], [1800, 600]]) {
+      cells++;
+      const fixed = fitFieldTemplatePanels([...base, ...junk, userShape], W, CH);
+      if (t.style === 'classic') {
+        assert.ok(!fixed.some((x) => x.type === 'shape' && /-(panel|bar|dot|pill)$/.test(x.id)),
+          `${t.id} ${W}x${CH}: no transparent band/bar/dot/pill inside classic`);
+        assert.equal(fixed.filter((x) => /-frame-(outer|inner)-(top|bottom|left|right)$/.test(x.id)).length, 8,
+          `${t.id} ${W}x${CH}: classic frame intact`);
+        const title = fixed.find((x) => x.id === `${t.id}-title`);
+        assert.ok(contrastRatio(title.fill, t.bg) >= 4.5,
+          `${t.id} ${W}x${CH}: title visible on classic background`);
+      } else {
+        assert.ok(!fixed.some((x) => /-(frame-|star-|rule-)/.test(x.id)),
+          `${t.id} ${W}x${CH}: no classic frame/star/rule inside modern`);
+        assert.ok(fixed.some((x) => x.id === `${t.id}-panel`),
+          `${t.id} ${W}x${CH}: modern band kept`);
+      }
+      assert.ok(fixed.some((x) => x.id === 'shape-user-1'),
+        `${t.id} ${W}x${CH}: user shape preserved`);
+    }
+  }
+  assert.equal(cells, 80, '0.7.40 hidden-band matrix cells');
+}
+
 // Strip cache key bumped: broken-frame strips never reused.
 const cache = readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8');
-assert.match(cache, /v: 39,/, 'strip cache key v39');
+assert.match(cache, /v: 40,/, 'strip cache key v40');
 
 console.log('PASS classic frame: 10 classic templates, 8 filled continuous bars, content scales/centres with grown frame, stars on corners, title contrast >=4.5, saved stroked rings + pale title repaired, deliberate readable colour untouched, PDF frame inside trim all sizes/orientations, cache v5');

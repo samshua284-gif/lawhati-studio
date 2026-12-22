@@ -17,7 +17,7 @@ import { buildPrintPdfParts, PRINT_LOSSLESS_MAX_PIXELS } from '../src/editor/pri
 import { createPrintStripCache } from '../src/editor/printStripCache.js';
 import { deflateSync, inflateSync } from 'node:zlib';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.39');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.40');
 let modern = 0, classic = 0, cells = 0;
 
 for (const t of FIELD_TEMPLATES) {
