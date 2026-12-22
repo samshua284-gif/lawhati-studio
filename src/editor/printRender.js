@@ -203,8 +203,17 @@ export function designContentBounds(items, canvasWidth, canvasHeight, options = 
     const classicFrame = panels.some(it => /-frame-(outer|inner)-(top|bottom)$/.test(it.id));
     anchorY = classicFrame ? 'both' : atTop && atBottom ? 'both' : atTop ? 'top' : atBottom ? 'bottom' : null;
   }
+  // 0.7.16, Hilal «يجب إصلاح امتداد الشريط الشفاف لكل المجالات
+  // اولا»: a transparent gradient band he dragged away from its
+  // edge lost its anchor, so bounds placement shrank it inset
+  // from both page edges (measured 7.5%..92.5% of trim, and
+  // overflowing right at grown widths). The band extension is
+  // the rule, wherever he put it: any modern panel present
+  // forces board-fit placement below, all fields/templates.
+  const bandFullWidth = visible.some(it => typeof it.id === 'string'
+    && /^field-.+-panel$/.test(it.id));
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY,
-    ...(hasFieldTemplate ? { safeMargin: 0.92, anchorY } : {}) };
+    ...(hasFieldTemplate ? { safeMargin: 0.92, anchorY, bandFullWidth } : {}) };
 }
 
 export function planDesignPlacement({ canvasWidth, canvasHeight, plan, bounds } = {}) {
@@ -241,7 +250,10 @@ export function planDesignPlacement({ canvasWidth, canvasHeight, plan, bounds } 
   // the BOARD itself to the trim, centred; when trim and board
   // ratios match (100% size) the band spans edge to edge and
   // the stack lands exactly where the editor centred it.
-  const boardFit = anchored; // 0.7.15 175% portrait: grown board too, band both edges
+  // 0.7.16: a user-moved transparent band (no edge anchor) also
+  // fits the board, so it spans both trim edges at the height
+  // he dragged it to; the board centres vertically instead.
+  const boardFit = anchored || !!b.bandFullWidth;
   const scale = boardFit
     ? Math.min(trimWidthPx / cw, trimHeightPx / ch)
     : Math.min(cap * trimWidthPx / b.width,
@@ -262,7 +274,9 @@ export function planDesignPlacement({ canvasWidth, canvasHeight, plan, bounds } 
       ? bleedPxY + trimHeightPx - ch * scale
       : (b.anchorY === 'top' || b.anchorY === 'both')
         ? bleedPxY
-        : bleedPxY + (trimHeightPx - b.height * scale) / 2 - b.y * scale,
+        : boardFit
+          ? bleedPxY + (trimHeightPx - ch * scale) / 2
+          : bleedPxY + (trimHeightPx - b.height * scale) / 2 - b.y * scale,
     destWidth, destHeight,
     canvasWidth: cw, canvasHeight: ch,
   };

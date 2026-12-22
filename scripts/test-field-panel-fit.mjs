@@ -11,7 +11,7 @@ import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../s
 import { planPrintPdf } from '../src/editor/printPdf.js';
 import { shapeResetPlan, elementResetPlan } from '../src/editor/sectionResets.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.15');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.16');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -624,3 +624,31 @@ for (const t of FIELD_TEMPLATES) {
   assert.ok(refit.filter((x) => x.type === 'shape').every((x) => x.effectDefaults), `${t.id}: saved shapes stamped`);
 }
 console.log('PASS 0.7.15 shape+element reset restore original: all 20 templates');
+
+// 0.7.16, Hilal «يجب إصلاح امتداد الشريط الشفاف لكل المجالات
+// اولا»: transparent band dragged away from its edge (saved
+// inset/cropped too) must extend full width to both edges in
+// editor AND PDF, staying at the height he put it, all modern
+// templates (all five fields) x portrait/landscape/grown.
+for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
+  for (const [W, CH] of [[900, 1350], [900, 2700], [900, 300], [900, 900], [1575, 2363]]) {
+    const base = fitFieldTemplatePanels(buildFieldTemplateItems(t, { name: 'x'.repeat(20), phone: '1' }), W, CH);
+    const p0 = base.find((x) => x.id === `${t.id}-panel`);
+    const dragY = Math.round(CH * 0.35);
+    const saved = base.map((x) => x.id === p0.id
+      ? { ...x, x: 140, width: W - 280, y: dragY, userMovedPanel: true, userMovedShape: true } : x);
+    const f = fitFieldTemplatePanels(saved, W, CH);
+    const panel = f.find((x) => x.id === p0.id);
+    assert.deepEqual([panel.x, panel.width], [0, W], `${t.id} ${W}x${CH}: editor band extends both edges`);
+    assert.equal(panel.y, dragY, `${t.id} ${W}x${CH}: band stays where he dragged it`);
+    const bounds = designContentBounds(f, W, CH, { background: t.bg });
+    const plan = planPrintPdf({ widthCm: 100, heightCm: 100 * CH / W, bleedMm: 0 });
+    const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan, bounds });
+    const l = editorPointToPdf(pl, panel.x, panel.y);
+    const r = editorPointToPdf(pl, panel.x + panel.width, panel.y);
+    assert.ok(l.x <= pl.bleedPxX + pl.trimWidthPx * 0.001, `${t.id} ${W}x${CH}: PDF band left edge ${l.x}`);
+    assert.ok(r.x >= pl.bleedPxX + pl.trimWidthPx * 0.999, `${t.id} ${W}x${CH}: PDF band right edge ${r.x}`);
+    assert.ok(Math.abs(l.y / pl.trimHeightPx - 0.35) < 0.02, `${t.id} ${W}x${CH}: PDF band keeps dragged height ${l.y / pl.trimHeightPx}`);
+  }
+}
+console.log('PASS 0.7.16 transparent band extension full width both edges editor+PDF, stays dragged: all modern templates');
