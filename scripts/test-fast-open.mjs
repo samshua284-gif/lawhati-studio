@@ -4,7 +4,7 @@ import {readFileSync,existsSync,readdirSync,statSync} from 'node:fs';
 const html=readFileSync('index.html','utf8');
 const main=readFileSync('src/main.jsx','utf8');
 const app=readFileSync('src/App.jsx','utf8');
-assert.equal(JSON.parse(readFileSync('package.json','utf8')).version,'0.7.2');
+assert.equal(JSON.parse(readFileSync('package.json','utf8')).version,'0.7.3');
 // Boot screen is inline in HTML: paints before the module bundle parses.
 assert.ok(html.indexOf('id="boot"')>-1 && html.indexOf('id="boot"')<html.indexOf('/src/main.jsx'),'boot before bundle');
 assert.ok(html.includes('background:#171411')&&html.includes('لوحتي'),'app background + name immediately');

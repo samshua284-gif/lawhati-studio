@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { resolveTextEditTarget } from '../src/editor/textTapEdit.js';
 import { FIELD_TEMPLATES, buildFieldTemplateItems } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.2');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.3');
 
 // Every modern field template: pill tap resolves to its offer
 // text with the current word; every text resolves to itself.
@@ -33,9 +33,9 @@ assert.equal(resolveTextEditTarget(null, 'x'), null, 'null items safe');
 // focuses the textarea; textarea edits update the design.
 const canvas = readFileSync(new URL('../src/editor/DesignCanvas.jsx', import.meta.url), 'utf8');
 for (const needle of [
-  "if(done.kind==='pending'){setSelected(shape.id);onTapItem?.(shape.id);}",
-  "if(done.kind==='pending'){setSelected(item.id);onTapItem?.(item.id);}",
-  'setSelected(it.id);onTapItem?.(it.id);',
+  "if(done.kind==='pending'){setSelected(shape.id);if(selected!==shape.id)onTapItem?.(shape.id);}",
+  "if(done.kind==='pending'){setSelected(item.id);if(selected!==item.id)onTapItem?.(item.id);}",
+  'setSelected(it.id);if(selected!==it.id)onTapItem?.(it.id);',
 ]) assert.ok(canvas.includes(needle), `canvas wiring: ${needle}`);
 const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 for (const needle of [

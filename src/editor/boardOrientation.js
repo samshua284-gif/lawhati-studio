@@ -5,7 +5,45 @@
 // positions spread over the new canvas height. Going back restores the
 // exact size and positions.
 export function boardOrientation(print) {
-  return Number(print?.height) > Number(print?.width) ? 'vertical' : 'horizontal';
+  const w = Number(print?.width), h = Number(print?.height);
+  // 0.7.3, Hilal: «عند التبديل الى عمودي المربع الذهبي لايتغير» —
+  // fabric is square (100x100), so height>width could never say
+  // vertical and swapping equal sides changed nothing. A square
+  // board keeps the orientation he chose explicitly.
+  if (w > 0 && w === h && (print?.orientation === 'vertical'
+      || print?.orientation === 'horizontal')) return print.orientation;
+  return h > w ? 'vertical' : 'horizontal';
+}
+
+const round1 = n => Math.round(n * 10) / 10;
+
+// Target print size for an orientation switch. Non-square boards
+// swap sides as before. A square board cannot swap into a new
+// shape, so vertical keeps the height and narrows the width to
+// 2:3 (100x100 -> 66.7x100: the golden frame visibly turns
+// portrait); the saved snapshot of the square side restores
+// 100x100 exactly on the way back, and the saved portrait size
+// is reused on the next entry — fully reversible.
+export function orientationTargetSize(print, target, saved) {
+  const curW = Number(print?.width), curH = Number(print?.height);
+  const savedW = Number(saved?.width), savedH = Number(saved?.height);
+  if (savedW > 0 && savedH > 0) {
+    if (savedW === curH && savedH === curW) return { width: savedW, height: savedH };
+    if (savedW === savedH
+        && ((target === 'horizontal' && curH === savedH && curW === round1(savedW * 2 / 3))
+          || (target === 'vertical' && curW === savedW && curH === round1(savedH * 2 / 3))))
+      return { width: savedW, height: savedH };
+    if (curW === curH
+        && ((target === 'vertical' && savedW === round1(curW * 2 / 3) && savedH === curH)
+          || (target === 'horizontal' && savedH === round1(curH * 2 / 3) && savedW === curW)))
+      return { width: savedW, height: savedH };
+  }
+  if (curW > 0 && curW === curH) {
+    return target === 'vertical'
+      ? { width: round1(curH * 2 / 3), height: curH }
+      : { width: curW, height: round1(curW * 2 / 3) };
+  }
+  return { width: curH, height: curW };
 }
 
 export function canvasHeightFor(width, height) {
@@ -87,7 +125,7 @@ function scaleItem(it, s, yOffset, yBase = 0) {
 
 export function setBoardOrientation(print, items, target) {
   if (boardOrientation(print) === target) return null;
-  const width = print.height, height = print.width;
+  const { width, height } = orientationTargetSize(print, target);
   const oldH = canvasHeightFor(print.width, print.height);
   const newH = canvasHeightFor(width, height);
   const ratio = newH / oldH;
@@ -102,7 +140,7 @@ export function setBoardOrientation(print, items, target) {
   const legacyFits = !textOverlaps(legacy)
     && legacy.every(it => it.y + itemBoxHeight(it) <= newH + 1);
   if (ratio >= 1 || legacyFits) {
-    return { print: { ...print, width, height },
+    return { print: { ...print, width, height, orientation: target },
       items: deoverlapTexts(legacy, newH), canvasHeight: newH };
   }
   // 0.2.95, Hilal: «الاتجاه الافقي اسم الشركه فوق العنوان» — on a
@@ -117,7 +155,7 @@ export function setBoardOrientation(print, items, target) {
   const s = Math.min(1, newH * 0.96 / bboxH);
   const yOffset = (newH - bboxH * s) / 2;
   const fitted = items.map(it => scaleItem(it, s, yOffset, top));
-  return { print: { ...print, width, height },
+  return { print: { ...print, width, height, orientation: target },
     items: deoverlapTexts(fitted, newH), canvasHeight: newH };
 }
 
@@ -154,7 +192,9 @@ export function snapshotOrientation(print, items) {
     geom[it.id] = g;
   }
   return { frameGrow: clampGrow(print?.frameGrow),
-    frameWidth: clampFrameWidth(print?.frameWidth), geom };
+    frameWidth: clampFrameWidth(print?.frameWidth),
+    width: Number(print?.width) || undefined,
+    height: Number(print?.height) || undefined, geom };
 }
 
 function validSnapshot(s) {
@@ -168,9 +208,9 @@ export function switchBoardOrientation(print, items, target) {
   const states = (print.orientationStates && typeof print.orientationStates === 'object')
     ? print.orientationStates : {};
   const nextStates = { ...states, [current]: snapshotOrientation(print, items) };
-  const width = print.height, height = print.width;
-  const baseH = canvasHeightFor(width, height);
   const saved = validSnapshot(states[target]) ? states[target] : null;
+  const { width, height } = orientationTargetSize(print, target, saved);
+  const baseH = canvasHeightFor(width, height);
   let nextItems, frameGrow, frameWidth;
   if (saved) {
     frameGrow = clampGrow(saved.frameGrow);
@@ -193,7 +233,7 @@ export function switchBoardOrientation(print, items, target) {
     frameWidth = 900;
   }
   return {
-    print: { ...print, width, height, frameGrow, frameWidth,
+    print: { ...print, width, height, orientation: target, frameGrow, frameWidth,
       orientationStates: nextStates },
     // A snapshot saved before 0.2.95 may restore the overlapped
     // horizontal layout; de-overlap it, exact otherwise.

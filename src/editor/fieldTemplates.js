@@ -462,6 +462,81 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       textPatches.set(it.id, patch);
     }
   }
+  // 0.7.3, Hilal (fabric vertical): the title became huge
+  // vertical letters — a saved geometry where the font ballooned
+  // and the box narrowed until every word wrapped onto its own
+  // line. A field-template text wrapping to 4+ lines when its
+  // stamped default geometry wraps to far fewer is broken, not a
+  // deliberate size: restore the default box/font, centred,
+  // keeping his words and colour. Deliberate readable sizes
+  // (<=3 lines) are untouched.
+  for (const it of items || []) {
+    if (!it || it.type !== 'text' || typeof it.id !== 'string' || !it.textDefaults) continue;
+    const t = FIELD_TEMPLATES.find((x) => it.id.startsWith(`${x.id}-`));
+    if (!t || t.style !== 'modern') continue;
+    const part = it.id.slice(t.id.length + 1);
+    if (!['title', 'sub', 'offer', 'contact'].includes(part)) continue;
+    const d = it.textDefaults;
+    if (!(Number(d.width) > 0) || !(Number(d.fontSize) > 0)) continue;
+    const lines = estimatedTextLines(it);
+    const defaultLines = estimatedTextLines({ ...it, width: d.width, fontSize: d.fontSize });
+    if (lines < 4 || lines <= defaultLines + 1) continue;
+    const prior = textPatches.get(it.id) || {};
+    textPatches.set(it.id, { ...prior, x: Number(d.x) || (900 - d.width) / 2,
+      width: d.width, fontSize: d.fontSize, rotation: 0, textOrientation: 'horizontal',
+      y: prior.y !== undefined ? prior.y
+        : (Number(it.y) >= 0 && Number(it.y) < CH ? Number(it.y) : Number(d.y) || 0) });
+  }
+  // 0.7.3, Hilal «عمودي في البنزات قياسين»: a wide field
+  // template switched to portrait (banner 300x100 -> 100x300,
+  // canvas 900x2700) spread its stack by the height ratio —
+  // band floating, title mid-board, sub near the bottom, huge
+  // gaps, at every size. Portrait field templates now keep a
+  // compact stack centred on the board, band on the top edge
+  // (layout 0) or bottom edge (layout 1). Applied once per
+  // portrait height (portraitFit marker), so deliberate edits
+  // afterwards stay; grown frames (W>900) never re-centre.
+  const portraitStacks = new Map();
+  if (W <= 900) for (const t of FIELD_TEMPLATES) {
+    const H = fieldTemplateCanvasHeight(t);
+    const ratio = CH / H;
+    if (ratio < 1.4) continue;
+    const mine = (items || []).filter((x) => x && typeof x.id === 'string' && x.id.startsWith(`${t.id}-`));
+    const title = mine.find((x) => x.id === `${t.id}-title`);
+    if (!title) continue;
+    const alreadyFit = title.portraitFit === CH;
+    const parts = ['title', 'sub', 'offer', 'contact', 'detail']
+      .map((part) => mine.find((x) => x.id === `${t.id}-${part}`))
+      .filter((x) => x && x.type === 'text');
+    if (!parts.length) continue;
+    const baseY = (x) => Number(x.textDefaults?.y ?? (Number(x.y) || 0) / ratio);
+    const titleBaseY = baseY(title);
+    const stackBottom = Math.max(...parts.map((x) => baseY(x)
+      + (Number(x.textDefaults?.fontSize ?? x.fontSize) || 24) * 1.2));
+    const stackH = Math.max(1, stackBottom - titleBaseY);
+    let offset = (CH - stackH) / 2 - titleBaseY;
+    const bandH = R(H * 0.16);
+    if (t.style === 'modern' && t.layout === 0)
+      offset = Math.max(offset, bandH + 70 - titleBaseY);
+    if (t.style === 'modern' && t.layout === 1)
+      offset = Math.min(offset, CH - bandH - 30 - stackBottom);
+    portraitStacks.set(t.id, { offset, titleY: titleBaseY + offset,
+      stackBottom: stackBottom + offset, ratio, H });
+    if (alreadyFit) continue;
+    for (const x of parts) {
+      const prior = textPatches.get(x.id) || {};
+      const y = R(baseY(x) + offset);
+      const patch = { ...prior, y, portraitFit: CH };
+      if (t.style === 'classic') {
+        patch.classicBase = { x: Number(x.x) || 0, y: y / ratio,
+          width: Number(x.width) || 0,
+          ...(x.fontSize !== undefined ? { fontSize: Number(x.fontSize) || 0 } : {}),
+          ...(x.height !== undefined ? { height: (Number(x.height) || 0) / ratio } : {}) };
+        patch.classicScale = 1; patch.classicScaleY = ratio;
+      }
+      textPatches.set(x.id, patch);
+    }
+  }
   // 0.6.9: pill/offer pair geometry from the offer word itself.
   const pillPatches = new Map();
   for (const it of items || []) {
@@ -566,9 +641,10 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       // band sized 16% of the grown height grew too tall and its
       // accent bar sank onto the title. Width still spans the
       // whole grown frame; height/position keep base proportion.
+      const ps = portraitStacks.get(t.id);
       patch = t.layout === 0
         ? { x: 0, y: 0, width: W, height: R(H * 0.16) }
-        : { x: 0, y: R(H * 0.84), width: W, height: R(H * 0.16) };
+        : { x: 0, y: ps ? CH - R(H * 0.16) : R(H * 0.84), width: W, height: R(H * 0.16) };
     } else if (part === 'bar' && t.style === 'modern') {
       // 0.6.8, Hilal's PDF: accent bar at the far right edge, not
       // centred under the band. Centring it on the GROWN canvas
@@ -583,8 +659,9 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
         ? { x: 350, y: modernFieldLayout(t, false).barY, width: 200, height: 8 }
         : { x: 60, y: modernFieldLayout(t, false).barY, width: 120, height: 10 };
     } else if (part === 'dot' && t.style === 'modern') {
+      const ps = portraitStacks.get(t.id);
       patch = t.layout === 0
-        ? { x: W - 110, y: H - 92, width: 64, height: 64 }
+        ? { x: W - 110, y: ps ? R(ps.titleY - 96) : H - 92, width: 64, height: 64 }
         : { x: tall ? 46 : 800, y: tall ? R(H * 0.12) + 34 : 24, width: 44, height: 44 };
     } else if ((part === 'frame-outer' || part === 'frame-inner') && t.style === 'classic') {
       // 0.7.0: saved stroked-rectangle ring expands into its four
@@ -608,8 +685,13 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       patch = { x: R(cx - size / 2), y: R(cy - size / 2), width: size, height: size };
     } else if ((part === 'rule-top' || part === 'rule-bottom') && t.style === 'classic') {
       // Same 0.6.8 centre rule as the modern bar: rules centre
-      // on the base design (450), not the grown canvas.
-      patch = { x: 300, width: 300 };
+      // on the base design (450), not the grown canvas. In
+      // portrait they follow the compact centred stack (0.7.3).
+      const ps = portraitStacks.get(t.id);
+      patch = ps
+        ? { x: 300, width: 300, y: R((part === 'rule-top'
+            ? ps.titleY - 34 : ps.stackBottom - 60)) }
+        : { x: 300, width: 300 };
     }
     if (!patch) return [it];
     if (Object.entries(patch).every(([k, v]) => typeof v === 'string' ? it[k] === v : Number(it[k]) === v)) return [it];
