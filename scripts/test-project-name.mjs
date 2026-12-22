@@ -79,7 +79,7 @@ assert.match(app, /اسم المشروع/);
 assert.match(app, /setSaveNameDraft\(projectName\);setSaveNameOpen\(true\)/);
 assert.match(app, /const name=baseProjectName\(saveNameDraft\);const orientation=boardOrientation\(print\);const project=buildProjectPayload\(\{name,orientation,/);
 assert.match(app, /setProjectName\(projectNameFromFile\(p\.name,f\.name\)\)/);
-assert.match(app, /\{tr\(\"المشروع:\"\)\} \{projectName\|\|'lawhati-project'\} - \{orientationLabel\(boardOrientation\(print\)\)\}/);
+assert.match(app, /\{tr\(\"المشروع:\"\)\} \{projectName\|\|'lawhati-project'\} - \{tr\(orientationLabel\(boardOrientation\(print\)\)\)\}/);
 
 // The native Downloads plugin must not strip Arabic (0.2.53): its
 // sanitizer replaces only forbidden file-name characters, so the
@@ -100,3 +100,13 @@ console.log('project name ok');
 assert.equal(projectFileName('تصميم','vertical','banner'),'تصميم - بنرات - عمودي.json');
 assert.equal(projectFileName('تصميم - بنرات - عمودي','horizontal','sign'),'تصميم - لافتات - أفقي.json');
 console.log('PASS field in saved file name');
+
+// 0.7.31, Hilal: «كلمة عمودي وافقي لم يتم ترجمتها» — the heading
+// and save dialog show the orientation through tr() (Landscape /
+// Vertical in English) in every field/template/orientation, while
+// the saved file-name suffix stays Arabic as before.
+assert.ok(app.includes('{tr(orientationLabel(boardOrientation(print)))}'), 'orientation shown translated');
+assert.ok(!app.includes('- {orientationLabel(boardOrientation(print))}'), 'no raw Arabic orientation in heading');
+assert.equal(projectFileName('تصميم','vertical','fabric'),'تصميم - أقمشة - عمودي.json');
+assert.equal(projectFileName('تصميم','horizontal','fabric'),'تصميم - أقمشة - أفقي.json');
+console.log('PASS 0.7.31 orientation word translated in UI, file suffix unchanged');
