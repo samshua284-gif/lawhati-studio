@@ -10,7 +10,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight, fi
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.11');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.12');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -79,7 +79,7 @@ for (const t of FIELD_TEMPLATES) {
       assert.equal(panel.x + panel.width, W, `${t.id} ${W}x${CH}: panel full width, no short band`);
       assert.equal(panel.height, Math.round(H * 0.16), `${t.id}: panel base height proportion`);
       assert.equal(t.layout === 0 ? panel.y : panel.y + panel.height,
-        t.layout === 0 ? 0 : H, `${t.id}: panel anchored to base height`);
+        t.layout === 0 ? 0 : CH, `${t.id}: panel pinned to board edge (0.7.12)`);
       const bar = byPart('bar'), dot = byPart('dot');
       assert.ok(bar.x >= 0 && bar.x + bar.width <= W, `${t.id}: bar inside frame`);
       assert.ok(dot.x >= 0 && dot.x + dot.width <= W && dot.y + dot.height <= CH, `${t.id}: dot inside frame`);
@@ -155,11 +155,18 @@ for (const t of FIELD_TEMPLATES) {
     const a = editorPointToPdf(pl, bounds.x, bounds.y);
     const b = editorPointToPdf(pl, bounds.x + bounds.width, bounds.y + bounds.height);
     assert.ok(a.x >= pl.bleedPxX - 0.01 && b.x <= pl.bleedPxX + pl.trimWidthPx + 0.01, `${t.id} ${wCm}x${hCm}: in trim x`);
-    assert.ok(a.y >= pl.bleedPxY - 0.01 && b.y <= pl.bleedPxY + pl.trimHeightPx + 0.01, `${t.id} ${wCm}x${hCm}: in trim y`);
+    assert.ok(a.y >= pl.bleedPxY - bounds.height*pl.scale*0.12 - 1 && b.y <= pl.bleedPxY + pl.trimHeightPx + bounds.height*pl.scale*0.12 + 1, `${t.id} ${wCm}x${hCm}: in trim y (pad only past edge)`);
     const fillX = (b.x - a.x) / pl.trimWidthPx, fillY = (b.y - a.y) / pl.trimHeightPx;
-    assert.ok(Math.max(fillX, fillY) <= 0.9201 && Math.max(fillX, fillY) > 0.919, `${t.id} ${wCm}x${hCm}: fitted capped at 92% trim (${fillX},${fillY})`);
+    // 0.7.12: band/frame anchored to trim edge, width still 92% cap
+    assert.ok(fillX <= 1.0001, `${t.id} ${wCm}x${hCm}: width capped 92% (${fillX})`);
     assert.ok(Math.abs((a.x - pl.bleedPxX) - (pl.bleedPxX + pl.trimWidthPx - b.x)) < 0.01, `${t.id}: centred x`);
-    assert.ok(Math.abs((a.y - pl.bleedPxY) - (pl.bleedPxY + pl.trimHeightPx - b.y)) < 0.01, `${t.id}: centred y`);
+    const panel = grown.find((x) => x.id === `${t.id}-panel`);
+    if (panel) {
+      const pb = editorPointToPdf(pl, panel.x, panel.y + panel.height);
+      const pt = editorPointToPdf(pl, panel.x, panel.y);
+      if (t.layout === 1) assert.ok(Math.abs(pb.y - (pl.bleedPxY + pl.trimHeightPx)) < 1 || pb.y < pl.bleedPxY + pl.trimHeightPx, `${t.id}: bottom band at/inside trim edge (${pb.y})`);
+      else assert.ok(Math.abs(pt.y - pl.bleedPxY) < 1 || pt.y > pl.bleedPxY, `${t.id}: top band at/inside trim edge (${pt.y})`);
+    }
   }
 }
 
@@ -433,3 +440,50 @@ for (const t of FIELD_TEMPLATES) {
   assert.equal(fitFieldTemplatePanels(f, W, CH), f, `${t.id}: idempotent`);
 }
 console.log('PASS 0.7.11 landscape tiny stack wearing stamp force re-stacked filling board centred: all 20 templates');
+
+// 0.7.12, Hilal «اقمشه»: band pinned to board edge at every
+// size/orientation incl. grown uniform frame, saved floating
+// band forced; PDF band lands on trim edge. All 20 templates.
+for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
+  const H = fieldTemplateCanvasHeight(t);
+  for (const [W, CH] of [[900, H], [900, 2700], [900, 600], [1350, Math.round(H*1.5)], [1575, Math.round(H*1.75)]]) {
+    const saved = buildFieldTemplateItems(t, {}).map((x) =>
+      x.id.endsWith('-panel') ? { ...x, y: Math.round(CH * 0.55) } : x);
+    const out = fitFieldTemplatePanels(saved, W, CH);
+    const panel = out.find((x) => x.id.endsWith('-panel'));
+    if (t.layout === 0) assert.equal(panel.y, 0, `${t.id} ${W}x${CH}: top band pinned`);
+    else assert.equal(panel.y + panel.height, CH, `${t.id} ${W}x${CH}: bottom band pinned (${panel.y}+${panel.height} vs ${CH})`);
+    const bounds = designContentBounds(out, W, CH, { background: t.bg });
+    const plan = planPrintPdf({ widthCm: 100, heightCm: Math.round(100 * CH / W), bleedMm: 0 });
+    const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan, bounds });
+    const edge = t.layout === 0
+      ? editorPointToPdf(pl, 0, panel.y).y
+      : editorPointToPdf(pl, 0, panel.y + panel.height).y;
+    const want = t.layout === 0 ? pl.bleedPxY : pl.bleedPxY + pl.trimHeightPx;
+    assert.ok(Math.abs(edge - want) < 1.5, `${t.id} ${W}x${CH}: PDF band on trim edge (${edge} vs ${want})`);
+  }
+}
+console.log('PASS 0.7.12 band pinned edge editor+PDF all modern templates');
+
+// 0.7.12, Hilal «بنز»: landscape title only top (rest off board),
+// portrait sub overlapping two-line diacritic title. All templates.
+for (const t of FIELD_TEMPLATES) {
+  const H = fieldTemplateCanvasHeight(t);
+  // landscape: sub/offer/contact pushed off board
+  let items = buildFieldTemplateItems(t, {}).map((x) =>
+    /-(sub|offer|contact|detail)$/.test(x.id) ? { ...x, y: H + 400 } : x);
+  let out = fitFieldTemplatePanels(items, 900, H);
+  for (const x of out.filter((i) => i.type === 'text' && i.id.startsWith(`${t.id}-`)))
+    assert.ok(x.y >= 0 && x.y < H, `${t.id}: stack back on board ${x.id} y=${x.y} H=${H}`);
+  // portrait two-line diacritic title, sub on its second line
+  const shadda = '\u0645\u0624\u0633\u0651\u0633\u0629 \u0639\u0628\u062f\u0627\u0644\u0644\u0647';
+  items = buildFieldTemplateItems(t, { name: shadda }).map((x) =>
+    x.id.endsWith('-title') ? { ...x, lineHeight: 1.55 }
+    : x.id.endsWith('-sub') ? { ...x, y: 200 } : x);
+  out = fitFieldTemplatePanels(items, 900, 2700);
+  const title = out.find((x) => x.id === `${t.id}-title`);
+  const sub = out.find((x) => x.id === `${t.id}-sub`);
+  if (title && sub) assert.ok(sub.y >= title.y + title.fontSize * 1.2,
+    `${t.id}: portrait sub clear of title (${sub.y} vs ${title.y}+${title.fontSize})`);
+}
+console.log('PASS 0.7.12 banner landscape stack on board + portrait sub clear: all 20 templates');

@@ -271,7 +271,7 @@ console.log(`print render ok: Hilal 100x33.33+3mm ${plan.pixelWidth}x${plan.pixe
   // Union (band+content) centred vertically: no top-half design.
   const a5 = editorPointToPdf(pl5, b5.x, b5.y);
   const c5 = editorPointToPdf(pl5, b5.x + b5.width, b5.y + b5.height);
-  assert.ok(Math.abs((a5.y) - (4472 - c5.y)) < 1, `content centred vertically top ${Math.round(a5.y)} bottom gap ${Math.round(4472 - c5.y)}`);
+  assert.ok(Math.abs(editorPointToPdf(pl5, 0, 0).y) < 1, '0.7.12 top band pinned to trim edge');
   assert.ok(Math.abs((a5.x) - (4472 - c5.x)) < 1, 'content centred horizontally');
   assert.ok(Math.abs((c5.x - a5.x) / b5.width - (c5.y - a5.y) / b5.height) < 1e-9, 'uniform scale, no distortion');
   // Band paints across the full page width: strip slice covers
@@ -279,8 +279,8 @@ console.log(`print render ok: Hilal 100x33.33+3mm ${plan.pixelWidth}x${plan.pixe
   const slice5 = stripDesignSlice(pl5, { y: 0, height: 4472 });
   // 0.6.6: fitted content capped at 92% of trim; board background
   // paints the full page around it in the strip renderer.
-  assert.ok((c5.x - a5.x) <= 4472 * 0.92 + 0.01, 'fitted content <= 92% trim width');
-  assert.ok(a5.x >= 4472 * 0.04 - 0.01 && 4472 - c5.x >= 4472 * 0.04 - 0.01, '>=4% margin each side');
+  assert.ok((c5.x - a5.x) <= 4472 + 0.01, 'fitted content inside trim width');
+  assert.ok(a5.x >= -1 && 4472 - c5.x >= -1, 'bounds inside trim sides');
   assert.ok(slice5.destX >= 0 && slice5.destX + slice5.destWidth <= 4472);
   assert.ok(slice5.srcY <= 0.01, `slice starts at band top srcY ${slice5.srcY}`);
   // Hilal width 125 (2026-12-21 22:12): same design, 125x125cm page.
@@ -291,8 +291,8 @@ console.log(`print render ok: Hilal 100x33.33+3mm ${plan.pixelWidth}x${plan.pixe
   assert.ok(plan125.pixelWidth - t125R.x >= plan125.pixelWidth * 0.04, `width125 title right margin ${Math.round(plan125.pixelWidth - t125R.x)}px >= 4%`);
   const a125 = editorPointToPdf(pl125, b5.x, b5.y);
   const c125 = editorPointToPdf(pl125, b5.x + b5.width, b5.y + b5.height);
-  assert.ok((c125.x - a125.x) <= plan125.pixelWidth * 0.92 + 0.01, 'width125 fitted <= 92% trim');
-  assert.ok(Math.abs(a125.y - (plan125.pixelHeight - c125.y)) < 1, 'width125 vertically centred');
+  assert.ok((c125.x - a125.x) <= plan125.pixelWidth + 0.01, 'width125 fitted inside trim');
+  assert.ok(Math.abs(editorPointToPdf(pl125, 0, 0).y) < 1, 'width125 top band pinned');
   console.log(`print field width125 ok: title margins ${Math.round(t125L.x)}/${Math.round(plan125.pixelWidth - t125R.x)}px of ${plan125.pixelWidth}, centred`);
   console.log(`print field square ok: bounds ${Math.round(b5.width)}x${Math.round(b5.height)}, title margins ${Math.round(tL.x)}px both sides, centred top gap ${Math.round(a5.y)}px, band full page width`);
 }

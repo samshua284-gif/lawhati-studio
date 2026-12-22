@@ -22,7 +22,11 @@ export function arabicLineHeightFloor(item) {
   const text = String(item?.text || '');
   if (!/[\u0600-\u06FF]/.test(text)) return 0;
   const diacritic = /[\u064B-\u065F\u0670]/.test(text);
-  return diacritic ? 1.55 : (/\r?\n/.test(text) ? 1.45 : 0);
+  // 0.7.12, Hilal «اقمشه» after 0.7.11: shadda+stroke STILL
+  // touched the upper name line at 1.55 on his phone (Alexandria
+  // diacritics rise higher). Floor is now 1.75 diacritic / 1.55
+  // plain multiline, saved designs repaired, all templates.
+  return diacritic ? 1.75 : (/\r?\n/.test(text) ? 1.55 : 0);
 }
 export function repairArabicLineHeight(items) {
   let changed = false;
@@ -709,9 +713,14 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     // legacy y-compression overlaps fonts / pushes stack off
     // board. Re-stack compact centred, scaled to fit CH.
     const compressed = ratio <= 0.85;
+    // 0.7.12, Hilal «بنز» portrait: sub overlapping a two-line
+    // diacritic title — overlap must judge the REAL wrapped
+    // height (lines x font x lineHeight), not one line.
     const overlap = judgeParts.some((x, i) => i > 0
       && (Number(x.y) || 0) < (Number(judgeParts[i - 1].y) || 0)
-        + (Number(judgeParts[i - 1].fontSize) || 24) * 1.05);
+        + estimatedTextLines(judgeParts[i - 1])
+          * (Number(judgeParts[i - 1].fontSize) || 24)
+          * Math.max(1.2, Number(judgeParts[i - 1].lineHeight) || 1.2) - 2);
     const bandH = Math.min(R(H * 0.16), R(CH * 0.16));
     // 0.7.7, Hilal «بنز أفقي وعمودي اتوقع المشكله في القالب او
     // المحرر»: measured on the host matrix, the 0.7.5/0.7.6
@@ -814,7 +823,11 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const landscapeTiny = CH <= W * 0.6 && (occupancy < 0.55
       || (estimatedTextLines(title) <= 1 && (Number(title.width) || 0) >= 600
         && (Number(title.fontSize) || 0) < wantTitleFont * 0.85));
-    const brokenForce = tinyStack || overlap || hugeGap || bandSplit
+    // 0.7.12, Hilal «بنز» landscape: title only at the top, rest
+    // of stack off the board — any part outside the band-free
+    // region forces a re-stack regardless of stamp.
+    const stackOutside = actualTop < regionTop - 4 || actualBottom > regionBottom + 4;
+    const brokenForce = tinyStack || overlap || hugeGap || bandSplit || stackOutside
       || excessiveGap || centreOff > 0.16 || classicCompressedOverlap
       || landscapeTiny
       || parts.some((x) => brokenIds.has(x.id));
@@ -1167,10 +1180,14 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       // whole grown frame; height/position keep base proportion.
       const ps = portraitStacks.get(t.id);
       const bandH = Math.min(R(H * 0.16), R(CH * 0.16));
+      // 0.7.12, Hilal «اقمشه»: band floating below the stack,
+      // not on the board edge (grown/uniform frames skipped the
+      // portrait stack, so layout 1 fell back to base H*0.84).
+      // The band is ALWAYS pinned to its board edge, every
+      // template/orientation/size, saved designs forced.
       patch = t.layout === 0
         ? { x: 0, y: 0, width: W, height: bandH }
-        : { x: 0, y: ps || Math.abs(CH / W - H / 900) / (H / 900) > 0.12
-            ? CH - bandH : R(H * 0.84), width: W, height: bandH };
+        : { x: 0, y: CH - bandH, width: W, height: bandH };
     } else if (part === 'bar' && t.style === 'modern') {
       // 0.6.8, Hilal's PDF: accent bar at the far right edge, not
       // centred under the band. Centring it on the GROWN canvas

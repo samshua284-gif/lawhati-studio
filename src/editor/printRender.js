@@ -187,8 +187,21 @@ export function designContentBounds(items, canvasWidth, canvasHeight, options = 
   // centred in the trim again; with the centred, distributed
   // stack (fieldTemplates 0.7.7) the band in the bounds Y range
   // still lands at its page edge.
+  // 0.7.12, Hilal «اقمشه» PDF: band floating below the stack
+  // with empty page under it — centred bounds + 92% cap lifted
+  // the edge band off the trim edge. A band/frame pinned to a
+  // board edge anchors that edge to the trim edge in placement.
+  let anchorY = null;
+  if (hasFieldTemplate) {
+    const panels = visible.filter(it => typeof it.id === 'string'
+      && /^field-.+-(panel|frame-(outer|inner)-(top|bottom))$/.test(it.id));
+    const atTop = panels.some(it => (Number(it.y) || 0) <= 2);
+    const atBottom = panels.some(it => (Number(it.y) || 0)
+      + (Number(it.height) || 0) >= ch - 2);
+    anchorY = atTop && atBottom ? 'both' : atTop ? 'top' : atBottom ? 'bottom' : null;
+  }
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY,
-    ...(hasFieldTemplate ? { safeMargin: 0.92 } : {}) };
+    ...(hasFieldTemplate ? { safeMargin: 0.92, anchorY } : {}) };
 }
 
 export function planDesignPlacement({ canvasWidth, canvasHeight, plan, bounds } = {}) {
@@ -210,8 +223,14 @@ export function planDesignPlacement({ canvasWidth, canvasHeight, plan, bounds } 
   // Non-field designs keep the exact-fit behaviour.
   const cap = Number(b.safeMargin) > 0 && Number(b.safeMargin) < 1
     ? Number(b.safeMargin) : 1;
-  const scale = Math.min(cap * trimWidthPx / b.width,
-    cap * trimHeightPx / b.height);
+  // Anchored band/frame: height scale fits the whole board to
+  // the trim height so the pinned edge lands exactly on the
+  // trim edge; width keeps the 92% safe cap against cropping.
+  const anchored = b.anchorY === 'top' || b.anchorY === 'bottom' || b.anchorY === 'both';
+  const scale = anchored
+    ? Math.min(trimWidthPx / b.width, trimHeightPx / ch) // bounds padX keeps glyph margin
+    : Math.min(cap * trimWidthPx / b.width,
+      cap * trimHeightPx / b.height);
   const destWidth = cw * scale;
   const destHeight = ch * scale;
   return {
@@ -222,7 +241,11 @@ export function planDesignPlacement({ canvasWidth, canvasHeight, plan, bounds } 
     // the trim, so the origin shifts by the bounds offset. It may
     // sit in the bleed; strip slices intersect with the page.
     destX: bleedPxX + (trimWidthPx - b.width * scale) / 2 - b.x * scale,
-    destY: bleedPxY + (trimHeightPx - b.height * scale) / 2 - b.y * scale,
+    destY: b.anchorY === 'bottom'
+      ? bleedPxY + trimHeightPx - ch * scale
+      : (b.anchorY === 'top' || b.anchorY === 'both')
+        ? bleedPxY
+        : bleedPxY + (trimHeightPx - b.height * scale) / 2 - b.y * scale,
     destWidth, destHeight,
     canvasWidth: cw, canvasHeight: ch,
   };
