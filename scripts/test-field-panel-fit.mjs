@@ -10,7 +10,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight, fi
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.1');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.2');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -197,6 +197,50 @@ for (const t of FIELD_TEMPLATES) {
       assert.equal(bar.x + bar.width / 2, 450, `${t2.id} grow ${grow}: bar centre = design centre`);
     }
   }
+}
+
+
+// 0.7.2, Hilal 2026-12-22 banner 300x100 editor+PDF: title
+// overlapped the top gradient band, accent bar crossed the title.
+// Wide modern stack (H=300) must fit with clear gaps, with and
+// without contact data; saved old geometry repairs on load.
+{
+  const iv = (x) => [x.y, x.y + (x.height ?? x.fontSize * 1.2)];
+  for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
+    for (const company of [{}, { name: 'x', phone: '1' }]) {
+      const items = buildFieldTemplateItems(t, company);
+      const g = (part) => items.find((x) => x.id === `${t.id}-${part}`);
+      const seq = t.layout === 0
+        ? ['panel', 'bar', 'title', 'sub', 'pill', ...(g('contact') ? ['contact'] : [])]
+        : ['bar', 'title', 'sub', 'pill', ...(g('contact') ? ['contact'] : []), 'panel'];
+      for (let i = 1; i < seq.length; i++)
+        assert.ok(iv(g(seq[i - 1]))[1] <= iv(g(seq[i]))[0] + 0.01,
+          `${t.id} contact=${!!company.phone}: ${seq[i - 1]} clear of ${seq[i]} (${iv(g(seq[i - 1]))} vs ${iv(g(seq[i]))})`);
+      assert.ok(g('offer').y >= g('pill').y && iv(g('offer'))[1] <= iv(g('pill'))[1] + 0.01,
+        `${t.id}: offer inside pill`);
+    }
+  }
+  // His exact saved banner: old stack title 42/84 under band 0..48.
+  const t = FIELD_TEMPLATES.find((x) => x.id === 'field-banner-modern-gradient');
+  const old = { title: [42, 84], sub: [155, 31], offer: [192, 27], contact: [260, 20] };
+  const saved = buildFieldTemplateItems(t, { name: 'x', phone: '1' }).map((x) => {
+    const part = x.id.slice(t.id.length + 1);
+    return old[part] ? { ...x, y: old[part][0], fontSize: old[part][1],
+      textDefaults: { ...x.textDefaults, y: old[part][0], fontSize: old[part][1] } } : x;
+  });
+  const repaired = fitFieldTemplatePanels(saved, 900, 300);
+  const g = (part) => repaired.find((x) => x.id === `${t.id}-${part}`);
+  assert.ok(g('panel').y + g('panel').height < g('bar').y, 'saved banner: bar below band');
+  assert.ok(g('bar').y + g('bar').height < g('title').y, 'saved banner: title below bar, no cross');
+  assert.equal(g('title').y, 80, 'saved banner: title repaired to new stack');
+  assert.equal(fitFieldTemplatePanels(repaired, 900, 300), repaired, 'saved banner repair idempotent');
+  // PDF placement keeps the same order (uniform scale, centred).
+  const bounds = designContentBounds(repaired, 900, 300, { background: t.bg });
+  const plan = planPrintPdf({ widthCm: 300, heightCm: 100, bleedMm: 0 });
+  const pl = planDesignPlacement({ canvasWidth: 900, canvasHeight: 300, plan, bounds });
+  const pdfY = (part) => editorPointToPdf(pl, 450, g(part).y).y;
+  assert.ok(pdfY('panel') < pdfY('bar') && pdfY('bar') < pdfY('title') && pdfY('title') < pdfY('sub'),
+    'saved banner PDF: band/bar/title/sub order preserved');
 }
 
 // Wiring: growth/orientation effect, saved-design load, template

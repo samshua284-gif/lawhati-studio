@@ -65,9 +65,9 @@ export function printStripCacheKey({
 } = {}) {
   const state = { h1: 0xdeadbeef, h2: 0x41c6ce57 };
   hashValue({
-    // 0.7.1: key version bumped so strips rendered with the
+    // 0.7.2: key version bumped so strips rendered with the
     // pale classic title are never reused.
-    v: 5,
+    v: 6,
     items: items || [],
     canvasWidth, canvasHeight, background, primaryColor,
     print: print || null, orientation: orientation || null,

@@ -282,6 +282,40 @@ export function offerPillGeometry(offer) {
     fontSize, pillBaseFontSize: fontSize < desired ? desired : undefined };
 }
 
+// 0.7.2, Hilal 2026-12-22 banner 300x100 (editor + PDF): title
+// overlapped the top gradient band and the accent bar crossed it.
+// Cause: wide boards are only H=300 tall, yet the stack used the
+// tall-board title size and, with contact data, titleY=42 — above
+// the band bottom (48). Wide modern templates now use a compact
+// stack that fits H=300 with clear gaps: band, bar, title, sub,
+// pill, contact never overlap. Tall boards keep their geometry.
+export function modernFieldLayout(t, hasContact) {
+  const H = fieldTemplateCanvasHeight(t);
+  const tall = H >= 600;
+  if (tall) {
+    const titleSize = 92, titleY = Math.round(H * 0.30);
+    const subY = Math.round(titleY + titleSize * 1.35);
+    const offerY = Math.min(H - 64, subY + 120);
+    return { tall, titleSize, titleY, subY, subSize: 36, offerY,
+      contactY: offerY + 110, contactSize: 24,
+      barY: t.layout === 0 ? Math.round(H * 0.16) + 14 : Math.round(H * 0.12) };
+  }
+  const titleSize = 62;
+  if (t.layout === 0) {
+    // band 0..48, bar 62..70, title 80.., sub, pill, contact.
+    const titleY = 80, subY = 158;
+    return { tall, titleSize, titleY, subY, subSize: 28,
+      offerY: hasContact ? 202 : 212, contactY: 258, contactSize: 20,
+      barY: Math.round(H * 0.16) + 14 };
+  }
+  // Bottom band starts at H*0.84=252: stack ends above it.
+  // bar 28..38, title 48.., sub, pill, contact ..248.
+  const titleY = 48, subY = 128;
+  return { tall, titleSize, titleY, subY, subSize: 28,
+    offerY: hasContact ? 172 : 184, contactY: 226, contactSize: 20,
+    barY: 28 };
+}
+
 // Fresh editable items every application (deep-built, library never
 // mutated). Company name/contact are inserted when present, like
 // the paper templates; placeholders otherwise. Texts carry their
@@ -311,10 +345,11 @@ export function buildFieldTemplateItems(t, company = {}) {
 
   const tall = H >= 600;
   const hasContact = !!(String(company.phone || '').trim() || String(company.website || '').trim());
-  const titleSize = tall ? 92 : 84;
-  const titleY = tall ? H * 0.30 : hasContact ? 42 : modern && t.layout === 0 ? H * 0.25 : H * 0.18;
-  const subY = titleY + titleSize * 1.35;
-  const offerY = hasContact && !tall ? H - 108 : Math.min(H - 64, subY + (tall ? 120 : 58));
+  const ml = modern ? modernFieldLayout(t, hasContact) : null;
+  const titleSize = modern ? ml.titleSize : tall ? 92 : 84;
+  const titleY = modern ? ml.titleY : tall ? H * 0.30 : hasContact ? 42 : H * 0.18;
+  const subY = modern ? ml.subY : titleY + titleSize * 1.35;
+  const offerY = modern ? ml.offerY : hasContact && !tall ? H - 108 : Math.min(H - 64, subY + (tall ? 120 : 58));
 
   if (modern) {
     // Latest fashion: gradient panel, neon accent bar/circle,
@@ -323,14 +358,14 @@ export function buildFieldTemplateItems(t, company = {}) {
       shape('panel', 'rectangle', 0, 0, 900, H * 0.16, {
         fill: t.accent, stroke: t.accent,
         gradientStops: [0, t.accent, 1, t.gold], gradientPreset: 'custom', gradientDirection: 'horizontal' });
-      shape('bar', 'rectangle', 350, H * 0.16 + 14, 200, 8, { fill: t.accent, stroke: t.accent, radius: 4 });
+      shape('bar', 'rectangle', 350, ml.barY, 200, 8, { fill: t.accent, stroke: t.accent, radius: 4 });
       shape('dot', 'ellipse', 790, H - 92, 64, 64, { fill: t.accent, stroke: t.accent, opacity: 0.85 });
     } else {
       shape('panel', 'rectangle', 0, H * 0.84, 900, H * 0.16, {
         fill: t.accent, stroke: t.accent,
         gradientStops: [0, t.gold, 1, t.accent], gradientPreset: 'custom', gradientDirection: 'horizontal' });
-      shape('bar', 'rectangle', 60, H * 0.12, 120, 10, { fill: t.accent, stroke: t.accent, radius: 5 });
-      shape('dot', 'ellipse', 46, H * 0.12 + 34, 44, 44, { fill: t.gold, stroke: t.gold, opacity: 0.9 });
+      shape('bar', 'rectangle', 60, ml.barY, 120, 10, { fill: t.accent, stroke: t.accent, radius: 5 });
+      shape('dot', 'ellipse', tall ? 46 : 800, tall ? H * 0.12 + 34 : 24, 44, 44, { fill: t.gold, stroke: t.gold, opacity: 0.9 });
     }
   } else {
     // Classic old: ornate double frame, corner stars, rule lines,
@@ -349,7 +384,7 @@ export function buildFieldTemplateItems(t, company = {}) {
   const companyName = String(company.name || '').trim();
   const title = companyName && t.field !== 'paper' ? companyName : t.title;
   text('title', title, 90, titleY, 720, titleSize);
-  text('sub', t.sub, 110, subY, 680, tall ? 36 : 31,
+  text('sub', t.sub, 110, subY, 680, modern ? ml.subSize : tall ? 36 : 31,
     { fontFamily: subFont, fill: body });
   if (modern) {
     const g = offerPillGeometry({ text: t.offer, fontSize: 27 });
@@ -366,7 +401,7 @@ export function buildFieldTemplateItems(t, company = {}) {
     { label: tr('الموقع:'), value: String(company.website || '').trim() },
   ].filter((f) => f.value));
   if (contact) {
-    text('contact', contact, 110, tall ? offerY + 110 : H - 40, 680, tall ? 24 : 20,
+    text('contact', contact, 110, modern ? ml.contactY : tall ? offerY + 110 : H - 40, 680, modern ? ml.contactSize : tall ? 24 : 20,
       { fontFamily: subFont, fill: body, bold: false });
   } else if (tall) {
     text('detail', tr('اكتب التفاصيل هنا'), 160, offerY + 110, 580, 28,
@@ -396,6 +431,37 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
   const items = repairClassicTitleItems(rawItems);
   const W = Math.max(1, Number(canvasWidth) || 900);
   const CH = Math.max(1, Number(canvasHeight) || 300);
+  // 0.7.2: repair saved wide modern designs whose stack overlaps
+  // the band/bar (old titleY=42 with contact, 75/54 without).
+  // Only template texts still at their stamped default geometry
+  // (or actually overlapping the band/bar) move to the new stack;
+  // a user's deliberate readable placement is left alone.
+  const textPatches = new Map();
+  for (const t of FIELD_TEMPLATES) {
+    if (t.style !== 'modern' || fieldTemplateCanvasHeight(t) >= 600) continue;
+    const mine = (items || []).filter((x) => x && typeof x.id === 'string' && x.id.startsWith(`${t.id}-`));
+    const title = mine.find((x) => x.id === `${t.id}-title`);
+    if (!title) continue;
+    const hasContact = mine.some((x) => x.id === `${t.id}-contact`);
+    const ml = modernFieldLayout(t, hasContact);
+    const bandBottom = t.layout === 0 ? Math.round(fieldTemplateCanvasHeight(t) * 0.16) : 0;
+    const overlaps = (Number(title.y) || 0) < Math.max(bandBottom, ml.barY + 8) + 6
+      || (t.layout === 1 && (Number(title.y) || 0) < ml.titleY - 2);
+    const atDefault = title.textDefaults && Number(title.textDefaults.y) === Number(title.y);
+    if (!overlaps && !atDefault) continue;
+    if (!overlaps && Number(title.y) === ml.titleY) continue;
+    const want = { title: [ml.titleY, ml.titleSize], sub: [ml.subY, ml.subSize],
+      offer: [ml.offerY, undefined], contact: [ml.contactY, ml.contactSize] };
+    for (const [part, [y, fontSize]] of Object.entries(want)) {
+      const it = mine.find((x) => x.id === `${t.id}-${part}`);
+      if (!it || it.type !== 'text') continue;
+      const patch = { y };
+      if (fontSize !== undefined && part !== 'offer') patch.fontSize = fontSize;
+      if (it.textDefaults) patch.textDefaults = { ...it.textDefaults, y,
+        ...(patch.fontSize !== undefined ? { fontSize: patch.fontSize } : {}) };
+      textPatches.set(it.id, patch);
+    }
+  }
   // 0.6.9: pill/offer pair geometry from the offer word itself.
   const pillPatches = new Map();
   for (const it of items || []) {
@@ -403,17 +469,23 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const t = FIELD_TEMPLATES.find((x) => it.id === `${x.id}-offer`);
     if (!t || t.style !== 'modern') continue;
     if (!(items || []).some((x) => x && x.id === `${t.id}-pill`)) continue;
-    const g = offerPillGeometry(it);
-    pillPatches.set(`${t.id}-pill`, { x: g.x, y: R((Number(it.y) || 0) - (g.height - g.fontSize * 1.2) / 2),
+    const g = offerPillGeometry(textPatches.has(it.id) ? { ...it, ...textPatches.get(it.id) } : it);
+    pillPatches.set(`${t.id}-pill`, { x: g.x, y: R(((textPatches.get(it.id)?.y ?? Number(it.y)) || 0) - (g.height - g.fontSize * 1.2) / 2),
       width: g.width, height: g.height, radius: g.radius, fill: t.accent, stroke: t.accent });
-    pillPatches.set(it.id, { x: g.x, width: g.width, fontSize: g.fontSize,
+    pillPatches.set(it.id, { ...(textPatches.get(it.id) || {}), x: g.x, width: g.width, fontSize: g.fontSize,
       pillBaseFontSize: g.pillBaseFontSize });
   }
   let changed = false;
   const next = (items || []).flatMap((it) => {
+    if (it && textPatches.has(it.id) && !pillPatches.has(it.id)) {
+      const patch = textPatches.get(it.id);
+      if (Object.entries(patch).every(([k, v]) => JSON.stringify(it[k]) === JSON.stringify(v))) return [it];
+      changed = true;
+      return [{ ...it, ...patch }];
+    }
     if (it && pillPatches.has(it.id)) {
       const patch = pillPatches.get(it.id);
-      const same = Object.entries(patch).every(([k, v]) => v === undefined ? it[k] === undefined : it[k] === v);
+      const same = Object.entries(patch).every(([k, v]) => v === undefined ? it[k] === undefined : JSON.stringify(it[k]) === JSON.stringify(v));
       if (same) return [it];
       changed = true;
       const out = { ...it, ...patch };
@@ -508,12 +580,12 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       // width, in the editor and in PDF; saved designs carrying
       // the misplaced bar are repaired here on load/restore/import.
       patch = t.layout === 0
-        ? { x: 350, y: R(H * 0.16) + 14, width: 200, height: 8 }
-        : { x: 60, y: R(H * 0.12), width: 120, height: 10 };
+        ? { x: 350, y: modernFieldLayout(t, false).barY, width: 200, height: 8 }
+        : { x: 60, y: modernFieldLayout(t, false).barY, width: 120, height: 10 };
     } else if (part === 'dot' && t.style === 'modern') {
       patch = t.layout === 0
         ? { x: W - 110, y: H - 92, width: 64, height: 64 }
-        : { x: 46, y: R(H * 0.12) + 34, width: 44, height: 44 };
+        : { x: tall ? 46 : 800, y: tall ? R(H * 0.12) + 34 : 24, width: 44, height: 44 };
     } else if ((part === 'frame-outer' || part === 'frame-inner') && t.style === 'classic') {
       // 0.7.0: saved stroked-rectangle ring expands into its four
       // filled bars, anchored to the base design.
