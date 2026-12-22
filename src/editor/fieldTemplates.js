@@ -890,7 +890,13 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const needsRepair = brokenForce || (!stampedSame && (shrunkStack
       || centreOff > 0.08 || occupancy < 0.5 || occupancy > 0.92
       || actualTop < regionTop - 4 || actualBottom > regionBottom + 4));
-    const glyphCap = 800 / Math.max(1, estimatedOfferGlyphWidth(title.text, wantTitleFont));
+    // 0.7.27: cap the composition scale by the title's longest
+    // WORD at realistic bold width, so seq heights/gaps are
+    // computed at the font that will actually render uncropped
+    // (shrinking after distribution left a huge gap under it).
+    const glyphScaleCap = (840 * (t.style === 'classic' ? Math.max(1, W / 900) : 1)) / Math.max(1,
+      Math.max(...String(title.text || '').split(/\s+/)
+        .map((w) => estimatedOfferGlyphWidth(w, wantTitleFont) * 1.35), 1));
     if (brokenForce) {
       const canonParts = parts.map((x) => {
         const part = x.id.slice(t.id.length + 1);
@@ -916,7 +922,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const targetH = regionH * (compressed ? 0.82 : 0.62);
     const scaleFit = compressed ? Math.min(1, targetH / stackH)
       : stackH > regionH * 0.92 ? Math.min(1, (regionH * 0.88) / stackH)
-      : Math.max(1, Math.min(2.6, targetH / stackH, Math.max(1, glyphCap * 2.6))); // title may wrap to two lines, never huge vertical letters
+      : Math.max(1, Math.min(2.6, targetH / stackH, Math.max(1, glyphScaleCap))); // title may wrap to two lines, never cropped letters
     // Width caps the font on tall boards: distribute the gaps so
     // the composition still occupies the target height.
     // 0.7.9: gaps stretch at most 1.45x — occupancy comes from
@@ -1167,37 +1173,68 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
   // shrinks until it fits inside the board, centred, editor+PDF,
   // saved designs repaired, all templates/orientations. Cropped
   // is broken geometry, so this wins over userMoved preservation.
+  // 0.7.27, Hilal «حرف م مؤسسه في العمودي»: portrait title box
+  // sat INSIDE the board (x 30, width 840) yet the first letter
+  // cropped at the right edge — the composition-scaled font's
+  // real bold glyphs overflow the box centred, and the old pass
+  // only ran when the BOX itself was cropped, with a 1.15 factor
+  // that underestimates Alexandria bold (~0.78em/Arabic letter).
+  // Now the glyph line itself decides, factor 1.35, classic
+  // included, every field/template/orientation, saved repaired.
   const glyphFitIds = new Set();
   for (const it of items || []) {
     if (!it || it.type !== 'text' || typeof it.id !== 'string') continue;
     const t = FIELD_TEMPLATES.find((x) => it.id.startsWith(`${x.id}-`));
     if (!t) continue;
     const part = it.id.slice(t.id.length + 1);
-    if (!['title', 'sub', 'contact', 'detail'].includes(part) || t.style === 'classic') continue;
-    const eff = textPatches.has(it.id) ? { ...it, ...textPatches.get(it.id) } : it;
-    const safeW = Math.min(840, Math.max(200, W - 60));
+    if (!['title', 'sub', 'contact', 'detail'].includes(part)) continue;
+    // His own geometry is judged as-is: a restack patch must not
+    // manufacture a crop (and then override his measurement)
+    // when the size he set already fits uncropped.
+    const userGeo = !!(it.userMovedElement || it.userMovedShape);
+    const eff = userGeo ? it
+      : textPatches.has(it.id) ? { ...it, ...textPatches.get(it.id) } : it;
+    const safeW = Math.min(840 * (t.style === 'classic' ? Math.max(1, W / 900) : 1), Math.max(200, W - 60));
     const centre = W <= 900 ? 450 : (Number(eff.x) || 0) + (Number(eff.width) || 0) / 2;
     let font = Number(eff.fontSize) || 24;
     // Longest WORD: sentences wrap inside the box, only a word
     // wider than the board actually crops at the edges.
     const glyphW = (f) => Math.max(...String(eff.text || '').split(/\s+/)
-      .map((word) => estimatedOfferGlyphWidth(word, f) * 1.15), 0);
+      .map((word) => estimatedOfferGlyphWidth(word, f) * 1.35), 0);
     const boxCropped = (Number(it.x) || 0) < -2
       || (Number(it.x) || 0) + (Number(it.width) || 0) > Math.max(W, 900) + 2
       || (Number(eff.x) || 0) < -2
       || (Number(eff.x) || 0) + (Number(eff.width) || 0) > Math.max(W, 900) + 2;
-    // Composition-scaled stacks wrap inside their box by design;
-    // only a cropped box or his own resized text is repaired.
-    if (!boxCropped) continue;
+    if (!boxCropped && glyphW(font) <= safeW) continue;
+    // Classic grown geometry scales back from its stored base
+    // in the classic branch; a base that fits uncropped needs
+    // no glyph patch (it would strand the grown font at 100%).
+    if (t.style === 'classic' && eff.classicBase
+        && (Number(eff.classicBase.x) || 0) >= -2
+        && (Number(eff.classicBase.x) || 0) + (Number(eff.classicBase.width) || 0) <= 902
+        && glyphW(Number(eff.classicBase.fontSize) || font) <= 840) continue;
     // Composition patch already fits: keep it (do not let
     // userMoved preservation restore the cropped original).
     if ((Number(eff.x) || 0) >= -2
         && (Number(eff.x) || 0) + (Number(eff.width) || 0) <= Math.max(W, 900) + 2
         && glyphW(font) <= safeW) { glyphFitIds.add(it.id); continue; }
     while (glyphW(font) > safeW && font > 14) font -= 1;
-    const width = Math.min(safeW, Math.max(200, R(glyphW(font)) + 24));
-    textPatches.set(it.id, { ...(textPatches.get(it.id) || {}),
-      x: R(centre - width / 2), width, fontSize: font });
+    const width = Math.min(safeW, Math.max(200, R(glyphW(font)) + 24,
+      Math.min(safeW, Number(eff.width) || 0)));
+    const x = R(centre - width / 2);
+    const patch = { ...(userGeo ? {} : textPatches.get(it.id) || {}), x, width, fontSize: font };
+    if (t.style === 'classic') {
+      // Keep the stored base in step with the shrunk geometry,
+      // or the classic scaling branch would restore the cropped
+      // font on the next fit / width change.
+      const cs = Number(eff.classicScale) || 1;
+      const csy = Number(eff.classicScaleY) || cs;
+      patch.classicBase = { ...(eff.classicBase || {}),
+        x: x / cs, y: (Number(patch.y ?? eff.y) || 0) / csy,
+        width: width / cs, fontSize: font / cs };
+      patch.classicScale = cs; patch.classicScaleY = csy;
+    }
+    textPatches.set(it.id, patch);
     // Mark so userMoved preservation below does not undo the fit.
     glyphFitIds.add(it.id);
   }

@@ -13,7 +13,7 @@ import { shapeResetPlan, elementResetPlan } from '../src/editor/sectionResets.js
 import { applyBackgroundToItems } from '../src/editor/boardBackground.js';
 import { boundShapeBox } from '../src/editor/shapeTransform.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.26');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.27');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -1023,3 +1023,45 @@ console.log('PASS 0.7.24 band extends past old cap (not frozen), both edges, 10 
   assert.ok(app.includes('br.gradientX0'), 'App paints extension gradient on board mapping');
 }
 console.log('PASS 0.7.24 banner+fabric together: one continuous gradient, no inset seam, both edges, texts above, all modern templates');
+
+// 0.7.27, Hilal «حرف م مؤسسه في العمودي»: portrait title box
+// inside the board yet first letter cropped at the right edge —
+// composition font's real bold glyphs overflowed the box. Title
+// (and sub/contact/detail) shrink until the longest word fits
+// the safe width at a realistic bold factor, all 20 templates,
+// both orientations, saved + userMoved designs, editor+PDF.
+{
+  const { estimatedOfferGlyphWidth } = await import('../src/editor/fieldTemplates.js');
+  for (const t of FIELD_TEMPLATES) {
+    for (const [W, CH] of [[900, 300], [900, 900], [900, 1350], [900, 2700], [1575, 2363]]) {
+      const saved = buildFieldTemplateItems(t, {}).map((x) =>
+        x.id === `${t.id}-title`
+          ? { ...x, text: 'المؤسسة الكبيرة', x: 30, width: 840, fontSize: 239, userMovedElement: true }
+          : x);
+      const f = fitFieldTemplatePanels(saved, W, CH);
+      const title = f.find((x) => x.id === `${t.id}-title`);
+      const safeW = Math.min(840 * Math.max(1, W / 900), Math.max(200, W - 60));
+      const gw = Math.max(...title.text.split(/\s+/)
+        .map((w) => estimatedOfferGlyphWidth(w, title.fontSize) * 1.35));
+      assert.ok(gw <= safeW + 1, `${t.id} ${W}x${CH}: portrait title uncropped glyph ${Math.round(gw)} <= ${safeW} font ${title.fontSize}`);
+      assert.ok(title.x >= -2 && title.x + title.width <= Math.max(W, 900) + 2,
+        `${t.id} ${W}x${CH}: title box inside board ${title.x}+${title.width}`);
+      assert.ok(Math.abs(title.x + title.width / 2 - (W <= 900 ? 450 : title.x + title.width / 2)) <= 1,
+        `${t.id} ${W}x${CH}: title centred`);
+      const again = fitFieldTemplatePanels(f, W, CH);
+      const againTitle = again.find((x) => x.id === title.id);
+      if (CH > W) assert.equal(againTitle.fontSize, title.fontSize,
+        `${t.id} ${W}x${CH}: portrait refit stable, no shrink loop`);
+      assert.ok(Math.max(...againTitle.text.split(/\s+/)
+        .map((w) => estimatedOfferGlyphWidth(w, againTitle.fontSize) * 1.35)) <= safeW + 1,
+        `${t.id} ${W}x${CH}: refit still uncropped`);
+      const bounds = designContentBounds(f, W, CH, { background: t.bg });
+      const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH,
+        plan: planPrintPdf({ widthCm: 100, heightCm: 100 * CH / W, bleedMm: 5 }), bounds });
+      const left = pl.destX + title.x * pl.scale, right = pl.destX + (title.x + title.width) * pl.scale;
+      assert.ok(left >= pl.bleedPxX - 1 && right <= pl.bleedPxX + pl.trimWidthPx + 1,
+        `${t.id} ${W}x${CH}: PDF title inside trim`);
+    }
+  }
+}
+console.log('PASS 0.7.27 portrait title uncropped (first letter inside board) editor+PDF saved: all 20 templates');
