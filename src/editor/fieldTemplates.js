@@ -846,10 +846,10 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const croppedX = W <= 900 && !(t.style === 'classic' && parts.some((x) => Number(x.classicScale) > 1)) && parts.some((x) => (Number(x.x) || 0) < -2
       || (Number(x.x) || 0) + (Number(x.width) || 0) > 902
       || Math.abs((Number(x.x) || 0) + (Number(x.width) || 0) / 2 - 450) > 130);
-    const portraitTiny = portrait && occupancy < 0.16;
+    const portraitTiny = portrait && occupancy < 0.16; // 0.7.14 banner portrait lower-half, empty top
     const brokenForce = tinyStack || overlap || hugeGap || bandSplit || stackOutside
       || croppedX || portraitTiny
-      || excessiveGap || centreOff > 0.16 || classicCompressedOverlap
+      || excessiveGap || centreOff > 0.08 || classicCompressedOverlap
       || landscapeTiny
       || parts.some((x) => brokenIds.has(x.id));
     const needsRepair = brokenForce || (!stampedSame && (shrunkStack

@@ -10,7 +10,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight, fi
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.13');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.14');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -529,3 +529,36 @@ for (const t of FIELD_TEMPLATES) {
     t.layout === 0 ? 0 : 2700, `${t.id}: band pinned portrait`);
 }
 console.log('PASS 0.7.13 fabric portrait floating band: stray dropped, own pinned, all templates');
+
+// 0.7.14, Hilal «قماش» portrait PDF: band floating inset both
+// sides. All modern templates, portrait+landscape: PDF band
+// spans >=98% trim width and sits on its trim edge.
+for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
+  for (const [W, CH] of [[900, 1350], [900, 2700], [900, 300], [900, 900]]) {
+    const items = buildFieldTemplateItems(t, { name: 'x'.repeat(28), phone: '1' });
+    const out = fitFieldTemplatePanels(items, W, CH);
+    const panel = out.find((x) => x.id === `${t.id}-panel`);
+    assert.equal(panel.x, 0); assert.equal(panel.width, W, `${t.id}: editor band full width`);
+    const bounds = designContentBounds(out, W, CH, { background: t.bg });
+    const plan = planPrintPdf({ widthCm: 100, heightCm: Math.round(100 * CH / W), bleedMm: 0 });
+    const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan, bounds });
+    const left = editorPointToPdf(pl, panel.x, panel.y).x;
+    const right = editorPointToPdf(pl, panel.x + panel.width, panel.y).x;
+    assert.ok(right - left >= pl.trimWidthPx * 0.98, `${t.id} ${W}x${CH}: PDF band full trim width ${right-left} vs ${pl.trimWidthPx}`);
+    assert.ok(left <= pl.bleedPxX + pl.trimWidthPx * 0.02 && right >= pl.bleedPxX + pl.trimWidthPx * 0.98, `${t.id}: band covers trim edges`);
+  }
+}
+console.log('PASS 0.7.14 fabric portrait band full trim width editor+PDF: all modern templates');
+
+// 0.7.14 banner portrait stack lower half empty top, stamped:
+for (const t of FIELD_TEMPLATES) {
+  const base = buildFieldTemplateItems(t, { name: 'x', phone: '1' });
+  const saved = base.map((x) => x.type === 'text' ? { ...x, y: 1750 + (Number(x.y)||0) * 0.5, portraitFitV: 9, portraitFitDims: '900x2700' } : x);
+  const f = fitFieldTemplatePanels(saved, 900, 2700);
+  const parts = f.filter((x) => x.type === 'text' && x.id.startsWith(`${t.id}-`));
+  const top = Math.min(...parts.map((x) => x.y));
+  const bot = Math.max(...parts.map((x) => x.y + x.fontSize * 1.2));
+  assert.ok(Math.abs((top + bot) / 2 - 1350) / 2700 <= 0.16, `${t.id}: portrait stack centred ${top}-${bot}`);
+  assert.ok((bot - top) / 2700 >= 0.18, `${t.id}: portrait occupancy ${(bot-top)/2700}`);
+}
+console.log('PASS 0.7.14 banner portrait lower-half centred occupancy: all 20 templates');

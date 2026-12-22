@@ -227,8 +227,16 @@ export function planDesignPlacement({ canvasWidth, canvasHeight, plan, bounds } 
   // the trim height so the pinned edge lands exactly on the
   // trim edge; width keeps the 92% safe cap against cropping.
   const anchored = b.anchorY === 'top' || b.anchorY === 'bottom' || b.anchorY === 'both';
-  const scale = anchored
-    ? Math.min(trimWidthPx / b.width, trimHeightPx / ch) // bounds padX keeps glyph margin
+  // 0.7.14, Hilal «قماش» portrait PDF: band floating inset both
+  // sides. Over-estimated glyph bounds wider than the canvas
+  // shrank the whole board, so the full-width band landed inset.
+  // Anchored placement fits the BOARD (band spans it edge to
+  // edge); glyph overhang allowance capped at 2% of board width.
+  const boardFit = anchored && b.width > cw;
+  const scale = boardFit
+    ? Math.min(trimWidthPx / Math.max(cw, Math.min(b.width, cw * 1.02)), trimHeightPx / ch)
+    : anchored
+      ? Math.min(trimWidthPx / b.width, trimHeightPx / ch)
     : Math.min(cap * trimWidthPx / b.width,
       cap * trimHeightPx / b.height);
   const destWidth = cw * scale;
@@ -240,7 +248,9 @@ export function planDesignPlacement({ canvasWidth, canvasHeight, plan, bounds } 
     // Full-canvas destination origin: the bounds land centred in
     // the trim, so the origin shifts by the bounds offset. It may
     // sit in the bleed; strip slices intersect with the page.
-    destX: bleedPxX + (trimWidthPx - b.width * scale) / 2 - b.x * scale,
+    destX: boardFit
+      ? bleedPxX + (trimWidthPx - cw * scale) / 2
+      : bleedPxX + (trimWidthPx - b.width * scale) / 2 - b.x * scale,
     destY: b.anchorY === 'bottom'
       ? bleedPxY + trimHeightPx - ch * scale
       : (b.anchorY === 'top' || b.anchorY === 'both')
