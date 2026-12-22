@@ -10,8 +10,9 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight, fi
 import { designContentBounds, planDesignPlacement, editorPointToPdf, bandStripRect } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 import { shapeResetPlan, elementResetPlan } from '../src/editor/sectionResets.js';
+import { applyBackgroundToItems } from '../src/editor/boardBackground.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.18');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.19');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -731,3 +732,55 @@ for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
   }
 }
 console.log('PASS 0.7.18 band height preserved never covering, texts above band editor+PDF: all modern templates');
+
+// 0.7.19, Hilal «الشريط الشفاف عاد كسابق عهده وايضا اختفاء
+// لونه من الاقمشه»: saved band recoloured to board colour with
+// gradient cleared (whole-board height era) showed outline only.
+// Colour restored, both edges, texts above, editor+PDF, saved
+// forced, all modern templates/orientations/sizes; deliberate
+// visible colour and dragged y preserved; background change
+// never recolours the band again.
+for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
+  for (const [W, CH] of [[900, 300], [900, 900], [900, 1350], [900, 2700], [1575, 2363]]) {
+    const base = fitFieldTemplatePanels(buildFieldTemplateItems(t, { name: 'x'.repeat(20), phone: '1' }), W, CH);
+    const p0 = base.find((x) => x.id === `${t.id}-panel`);
+    const dragY = Math.round(CH * 0.3);
+    const saved = base.map((x) => x.id === p0.id
+      ? { ...x, x: 0, width: W, y: dragY, height: CH, fill: t.bg, stroke: t.bg,
+          gradientStops: undefined, gradientPreset: undefined, gradientDirection: undefined,
+          opacity: 1, userMovedPanel: true, userMovedShape: true,
+          effectDefaults: { fill: t.bg, stroke: t.bg, strokeWidth: 0, gradientStops: null } } : x);
+    const f = fitFieldTemplatePanels(saved, W, CH);
+    const panel = f.find((x) => x.id === p0.id);
+    const bandH = Math.min(Math.round(fieldTemplateCanvasHeight(t) * 0.16), Math.round(CH * 0.16));
+    assert.deepEqual([panel.x, panel.width, panel.y, panel.height], [0, W, dragY, bandH],
+      `${t.id} ${W}x${CH}: band both edges, dragged y, template height`);
+    assert.equal(panel.fill, t.accent, `${t.id}: band colour restored`);
+    assert.deepEqual(panel.gradientStops,
+      t.layout === 0 ? [0, t.accent, 1, t.gold] : [0, t.gold, 1, t.accent],
+      `${t.id}: band gradient restored`);
+    assert.ok(panel.gradientStops.filter((v) => typeof v === 'string')
+      .some((c) => (effectiveTextContrast({ fill: c }, t.bg) || 0) >= 1.15),
+      `${t.id}: band visibly contrasts board`);
+    assert.equal(panel.effectDefaults.fill, t.accent, `${t.id}: reset defaults restored`);
+    // PDF paints the restored gradient full page width.
+    const bounds = designContentBounds(f, W, CH, { background: t.bg });
+    const plan = planPrintPdf({ widthCm: 100, heightCm: 100 * CH / W, bleedMm: 5 });
+    const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan, bounds });
+    const br = bandStripRect(pl, panel, { y: 0, height: pl.pageHeightPx });
+    assert.ok(br && br.x === 0 && br.width === pl.pageWidthPx, `${t.id}: PDF band both edges`);
+    assert.deepEqual(br.gradientStops, panel.gradientStops, `${t.id}: PDF band gradient`);
+    // Background change never recolours the band, even whole-board.
+    const recoloured = applyBackgroundToItems(
+      f.map((x) => x.id === panel.id ? { ...x, height: CH } : x), '#123456', W, CH);
+    assert.deepEqual(recoloured.find((x) => x.id === panel.id).gradientStops,
+      panel.gradientStops, `${t.id}: background keeps band gradient`);
+    // Deliberate visible colour stays.
+    const deliberate = fitFieldTemplatePanels(base.map((x) => x.id === p0.id
+      ? { ...x, fill: '#ff00ff', gradientStops: null, opacity: 0.8 } : x), W, CH)
+      .find((x) => x.id === p0.id);
+    assert.equal(deliberate.fill, '#ff00ff', `${t.id}: deliberate band colour kept`);
+    assert.equal(deliberate.opacity, 0.8, `${t.id}: deliberate band opacity kept`);
+  }
+}
+console.log('PASS 0.7.19 transparent band colour restored visible both edges editor+PDF saved: all modern templates');

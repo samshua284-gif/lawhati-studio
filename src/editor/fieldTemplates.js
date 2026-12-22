@@ -1258,7 +1258,30 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       // the writing, saved designs repaired, all templates.
       const userY = it.userMovedPanel
         ? Math.max(0, Math.min(CH - bandH, R(Number(it.y) || 0))) : null;
-      patch = { x: 0, y: userY ?? (t.layout === 0 ? 0 : CH - bandH), width: W, height: bandH };
+      // 0.7.19, Hilal «الشريط الشفاف عاد كسابق عهده وايضا
+      // اختفاء لونه من الاقمشه»: after 0.7.18 capped the saved
+      // whole-board band height, its colour stayed the board
+      // colour (the grown band had been treated as background
+      // and its gradient cleared), so only its outline showed.
+      // Restore the template gradient whenever the saved band
+      // is effectively invisible on its board; a deliberate
+      // visible colour/gradient and his dragged y stay.
+      const canonStops = t.layout === 0
+        ? [0, t.accent, 1, t.gold] : [0, t.gold, 1, t.accent];
+      const stops = Array.isArray(it.gradientStops)
+        ? it.gradientStops.filter((v) => typeof v === 'string') : [];
+      const colours = stops.length ? stops : [it.fill];
+      const visible = (Number(it.opacity ?? 1) || 0) >= 0.05 && colours.some((c) => {
+        const ratio = effectiveTextContrast({ fill: c, opacity: it.opacity ?? 1 }, t.bg);
+        return ratio !== null && ratio >= 1.15;
+      });
+      patch = { x: 0, y: userY ?? (t.layout === 0 ? 0 : CH - bandH), width: W, height: bandH,
+        effectDefaults: { fill: t.accent, stroke: t.accent, strokeWidth: 0,
+          gradientStops: canonStops, gradientPreset: 'custom',
+          gradientDirection: 'horizontal' },
+        ...(visible ? {} : { fill: t.accent, stroke: t.accent, strokeWidth: 0,
+          gradientStops: canonStops, gradientPreset: 'custom',
+          gradientDirection: 'horizontal', opacity: 1 }) };
     } else if (part === 'bar' && t.style === 'modern') {
       // 0.6.8, Hilal's PDF: accent bar at the far right edge, not
       // centred under the band. Centring it on the GROWN canvas
@@ -1314,7 +1337,9 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
         : { x: 300, width: 300 };
     }
     if (!patch) return [it];
-    if (Object.entries(patch).every(([k, v]) => typeof v === 'string' ? it[k] === v : Number(it[k]) === v)) return [it];
+    if (Object.entries(patch).every(([k, v]) => typeof v === 'string' ? it[k] === v
+      : v && typeof v === 'object' ? JSON.stringify(it[k]) === JSON.stringify(v)
+      : Number(it[k]) === v)) return [it];
     changed = true;
     return [{ ...it, ...patch }];
   });

@@ -26,6 +26,11 @@ export function isBackgroundSwatch(value) {
 // frame Hilal enlarged to fill his business card.
 export function isBoardCoverShape(item, canvasWidth = 900, canvasHeight = 300) {
   if (!item || item.type !== 'shape' || item.hidden) return false;
+  // 0.7.19, Hilal «اختفاء لونه من الاقمشه»: a field-template
+  // transparent band whose saved height once covered the board
+  // was recoloured to the board colour and lost its gradient.
+  // The band is decoration, never the board background.
+  if (typeof item.id === 'string' && /-panel$/.test(item.id)) return false;
   if (item.shapeKind && item.shapeKind !== 'rectangle') return false;
   if ((item.opacity ?? 1) < 0.9) return false;
   const w = Number(canvasWidth) || 900, h = Number(canvasHeight) || 300;
