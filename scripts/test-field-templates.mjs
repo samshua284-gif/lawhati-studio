@@ -14,7 +14,7 @@ import { resolveTemplateDisplay } from '../src/editor/templateName.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.23');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.24');
 // Existing library unchanged: 39 activity + 5 paper = 44.
 assert.equal(TEMPLATES.length, 13);
 assert.equal(TEMPLATE_VARIANTS.length, 39);

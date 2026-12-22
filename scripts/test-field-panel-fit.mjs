@@ -13,7 +13,7 @@ import { shapeResetPlan, elementResetPlan } from '../src/editor/sectionResets.js
 import { applyBackgroundToItems } from '../src/editor/boardBackground.js';
 import { boundShapeBox } from '../src/editor/shapeTransform.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.23');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.24');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -816,7 +816,7 @@ console.log('PASS 0.7.19 transparent band colour restored visible both edges edi
             `${t.id} ${W}x${CH} s${scale}: extension never leaves edges during drag`);
           assert.ok(b.height <= CH * scale + 0.001
             && b.height >= Math.min(Math.abs(attempt.height), CH * scale, Math.abs(attempt.y-oldBox.y)>0.5 ? oldBox.y+oldBox.height : CH*scale) - 0.001,
-            `${t.id} ${W}x${CH} s${scale}: band height extends by his drag, no cap (0.7.23)`);
+            `${t.id} ${W}x${CH} s${scale}: band height extends by his drag, no cap (0.7.24)`);
           assert.ok(b.y >= 0 && b.y + b.height <= CH * scale + 0.001,
             `${t.id}: band y clamped in board`);
         }
@@ -882,7 +882,7 @@ console.log('PASS 0.7.20 band extension stays both edges during handle drag, col
       const f = fitFieldTemplatePanels(saved, W, CH);
       const panel = f.find((x) => x.id === p0.id);
       assert.deepEqual([panel.x, panel.width, panel.y, panel.height], [0, W, Math.min(userY, CH - userH), userH],
-        `${t.id} ${W}x${CH}: saved extended band at his height, both edges (0.7.23)`);
+        `${t.id} ${W}x${CH}: saved extended band at his height, both edges (0.7.24)`);
       assert.ok(panel.gradientStops?.some((c) => typeof c === 'string'
         && (effectiveTextContrast({ fill: c }, t.bg) || 0) >= 1.15), `${t.id}: colour visible`);
       assert.ok(f.some((x) => x.type === 'text' && x.id === `${t.id}-title`), `${t.id}: title kept above`);
@@ -948,7 +948,7 @@ console.log('PASS 0.7.21 band extends by his handles (not frozen), both edges, c
 }
 console.log('PASS 0.7.22 band strip height, both edges, colour, texts above uncropped editor+PDF saved: all modern templates');
 
-// 0.7.23, Hilal «ماهذا عاد الشريط لتجميد» + ten optional
+// 0.7.24, Hilal «ماهذا عاد الشريط لتجميد» + ten optional
 // gradient colours for all fields («عشره»): from the old capped
 // height the handles extend again (bottom/top/shrink, up to the
 // whole board), both edges, colour visible, texts above, saved
@@ -991,4 +991,35 @@ console.log('PASS 0.7.22 band strip height, both edges, colour, texts above uncr
     }
   }
 }
-console.log('PASS 0.7.23 band extends past old cap (not frozen), both edges, 10 optional gradients all fields editor+PDF saved: all modern templates');
+console.log('PASS 0.7.24 band extends past old cap (not frozen), both edges, 10 optional gradients all fields editor+PDF saved: all modern templates');
+
+// 0.7.24, Hilal «إصلاح للمجالين معا»: banner + fabric PDFs showed
+// an inset rectangle seam — extension gradient spanned the page,
+// panel gradient spanned the board. Extension gradient must map
+// onto the board destination exactly, all modern templates,
+// mismatched page ratios (portrait page, square/landscape board).
+{
+  for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
+    for (const [W, CH, pw, ph] of [[900, 2700, 100, 300], [900, 900, 100, 150], [1575, 525, 100, 300], [900, 300, 100, 100]]) {
+      const items = fitFieldTemplatePanels(buildFieldTemplateItems(t, {}), W, CH)
+        .map((x) => /-panel$/.test(x.id) ? { ...x, height: CH, y: 0, userMovedPanel: true, userSizedPanel: true } : x);
+      const panel = items.find((x) => /-panel$/.test(x.id));
+      assert.deepEqual([panel.x, panel.width], [0, W], `${t.id}: panel both board edges`);
+      const bounds = designContentBounds(items, W, CH, { background: t.bg });
+      const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH,
+        plan: planPrintPdf({ widthCm: pw, heightCm: ph, bleedMm: 5 }), bounds });
+      const br = bandStripRect(pl, panel, { y: 0, height: pl.pageHeightPx });
+      assert.ok(br && br.x === 0 && br.width === pl.pageWidthPx, `${t.id} ${W}x${CH} on ${pw}x${ph}: extension both page edges`);
+      assert.ok(Math.abs(br.gradientX0 - pl.destX) < 0.001
+        && Math.abs(br.gradientX1 - (pl.destX + pl.destWidth)) < 0.001,
+        `${t.id} ${W}x${CH} on ${pw}x${ph}: gradient mapped to board, no seam`);
+      assert.ok(Math.abs(br.gradientY1 - br.gradientY0 - panel.height * pl.scale) < 0.001,
+        `${t.id}: gradient height = his band height`);
+      const title = items.find((x) => x.type === 'text' && /-title$/.test(x.id));
+      assert.ok(title && items.indexOf(title) > items.indexOf(panel), `${t.id}: title above band`);
+    }
+  }
+  const app = readSrc('src/App.jsx', 'utf8');
+  assert.ok(app.includes('br.gradientX0'), 'App paints extension gradient on board mapping');
+}
+console.log('PASS 0.7.24 banner+fabric together: one continuous gradient, no inset seam, both edges, texts above, all modern templates');

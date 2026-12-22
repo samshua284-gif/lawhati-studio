@@ -345,7 +345,16 @@ export function bandStripRect(placement, panel, strip) {
     placement.destHeight || Infinity));
   const y0 = Math.max(strip.y, top), y1 = Math.min(strip.y + strip.height, top + height);
   if (y1 <= y0) return null;
+  // 0.7.24, Hilal «إصلاح للمجالين معا» (banner + fabric PDFs):
+  // the extension gradient spanned the PAGE while the panel in
+  // the design slice spanned the BOARD, so where board and page
+  // ratios differ the two gradients met in a visible inset
+  // rectangle seam. Map the extension gradient onto the board
+  // destination exactly (colours clamp outside it), so extension
+  // and panel are one continuous gradient edge to edge.
   return { x: 0, y: y0 - strip.y, width: placement.pageWidthPx, height: y1 - y0,
+    gradientX0: placement.destX, gradientX1: placement.destX + placement.destWidth,
+    gradientY0: top - strip.y, gradientY1: top - strip.y + height,
     gradientStops: panel.gradientStops || null, gradientDirection: panel.gradientDirection || 'horizontal', fill: panel.fill || '#000000',
     opacity: panel.opacity ?? 1 };
 }
