@@ -4,6 +4,7 @@
 // visibly gold while the other dims, and font size must not show
 // 36.798374886337726.
 import { readFileSync } from 'fs';
+import assert from 'node:assert/strict';
 import { boardOrientation, setBoardOrientation } from '../src/editor/boardOrientation.js';
 
 let failed = 0;
@@ -30,11 +31,26 @@ check('positions restored', Math.abs(back.items[0].y - 185) < 1 && Math.abs(back
 
 const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
-check('board buttons wired', (app.match(/اتجاه اللوحة/g) || []).length >= 2 && app.includes('changeBoardOrientation'), 'print modal + active print section');
+check('board buttons wired', (app.match(/اتجاه اللوحة/g) || []).length === 1 && app.includes('changeBoardOrientation'), 'selector above editor only (0.7.6)');
 check('selected button gold', css.includes('.shape-list button[aria-pressed="true"]') && css.includes('linear-gradient'), 'aria-pressed true gold');
 check('other button dim', css.includes('.shape-list button[aria-pressed="false"]{opacity:.45}'), 'aria-pressed false dim');
 check('text buttons use aria-pressed', app.includes("aria-pressed={!isVerticalText(active)}") && app.includes('aria-pressed={isVerticalText(active)}'), 'horizontal/vertical text');
 check('font size graduated integer', app.includes('{tr("حجم الخط:")} {clampTextSize(active.fontSize)}'), 'integer level shown');
+
+
+// 0.7.6, Hilal: portrait/landscape selector directly above the
+// editor, removed from below (print settings + modal).
+{
+  const appSrc = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  const sel = appSrc.indexOf('{boardOrientationSelector}<div className="canvas-stage">');
+  assert.ok(sel > 0, 'selector directly above editor canvas');
+  assert.equal((appSrc.match(/data-lawhati-board-orientation/g) || []).length, 1, 'one selector');
+  assert.ok(!appSrc.includes('boardOrientationButtons'), 'old below-editor buttons gone');
+  assert.equal((appSrc.match(/changeBoardOrientation\('vertical'\)/g) || []).length, 1, 'vertical once');
+  assert.equal((appSrc.match(/changeBoardOrientation\('horizontal'\)/g) || []).length, 1, 'horizontal once');
+  assert.ok(appSrc.includes('resetFieldButtons'), 'field reset stays below');
+  console.log('PASS 0.7.6 selector above editor only');
+}
 
 if (failed) { console.error(`test-board-orientation: ${failed} failing case(s)`); process.exit(1); }
 console.log('test-board-orientation: all cases pass');

@@ -67,13 +67,13 @@ for (const id of ['sign', 'banner', 'fabric', 'sticker', 'paper']) {
   assert.equal(r.printSizeH, f.h, `${id} recommended height restored`);
 }
 
-// Wiring: reset is the last box after أفقي/عمودي in the shared
-// orientation row (active print settings + print modal), the old
-// bottom global reset is gone, explanation + English present.
-const rowStart = app.indexOf('const boardOrientationButtons');
-const row = app.slice(rowStart, rowStart + 1200);
+// Wiring (0.7.6): أفقي/عمودي selector directly above the editor,
+// field reset stays below in print settings, old global reset gone.
+const rowStart = app.indexOf('const boardOrientationSelector');
+const row = app.slice(rowStart, rowStart + 900);
 assert.ok(row.indexOf('أفقي') < row.indexOf('عمودي'), 'horizontal then vertical');
-assert.ok(row.indexOf('عمودي') < row.indexOf('إعادة الضبط الافتراضي لهذا المجال'), 'reset box last, after vertical');
+assert.ok(app.includes('{boardOrientationSelector}<div className="canvas-stage">'), 'selector above editor');
+assert.ok(app.includes('const resetFieldButtons'), 'reset box below in print settings');
 assert.match(app, /resetFieldDefaults\(p,recommendedDpi\(\{widthCm:fitted\.widthCm,heightCm:fitted\.heightCm\}\)\.dpi,fitted\)/, 'reset restores recommended size with automatic DPI');
 assert.ok(!app.includes('resetPrintDefaults'), 'old global reset unified away');
 assert.match(app, /ومقاس طباعته الموصى به إلى ما يناسبه، ولا تغيّر التصميم أو نصوصه أو إعدادات المجالات الأخرى/, 'explanation: size restored, design/texts/other fields untouched');

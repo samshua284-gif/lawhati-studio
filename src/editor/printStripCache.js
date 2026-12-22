@@ -65,9 +65,9 @@ export function printStripCacheKey({
 } = {}) {
   const state = { h1: 0xdeadbeef, h2: 0x41c6ce57 };
   hashValue({
-    // 0.7.5: key version bumped so strips rendered with the
-    // two-line title overlapping the sub line are never reused.
-    v: 9,
+    // 0.7.6: key version bumped so strips rendered with the
+    // band detached from the stack are never reused.
+    v: 10,
     items: items || [],
     canvasWidth, canvasHeight, background, primaryColor,
     print: print || null, orientation: orientation || null,

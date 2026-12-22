@@ -491,7 +491,7 @@ export const STRINGS={
  "أعيد ضبط إعدادات هذا المجال وحده ومقاس طباعته الموصى به؛ التصميم ونصوصه وإعدادات المجالات الأخرى كما هي.": "Only this category's settings and its recommended print size were reset; the design, its texts and other categories' settings are unchanged.",
  "تبديل المجال يطبّق إعدادات هذا المجال المحفوظة (الخامة والتشطيب والدقة وهوامش القص)، ولا يغيّر مقاس تصميمك أو نصوصك. عدّل العرض تدريجيًا بالمنزلق أو زري + و−.": "Switching category applies that category's saved settings (material, finish, DPI and bleed); it does not change your design size or texts. Adjust the width gradually with the slider or the + and - buttons.",
  "لكل مجال إعداداته المناسبة المحفوظة: تبديل المجال يطبّق خامة ذلك المجال وتشطيبه ودقته وهوامش قصه، ولا يغيّر مقاس تصميمك أو نصوصك فجأة.": "Each category keeps its own suitable saved settings: switching applies that category's material, finish, DPI and bleed, and never suddenly changes your design size or texts.",
- "لإعادة إعدادات هذا المجال إلى ما يناسبه افتراضيًا استخدم خانة «إعادة الضبط الافتراضي لهذا المجال» بعد أفقي وعمودي أعلاه.": "To return this category's settings to what suits it, use the Reset This Category to Defaults box after Horizontal and Vertical above.",
+ "لإعادة إعدادات هذا المجال إلى ما يناسبه افتراضيًا استخدم خانة «إعادة الضبط الافتراضي لهذا المجال» أعلاه.": "To return this category's settings to what suits it, use the Reset This Category to Defaults box above.",
  "أعيد ضبط إعدادات الطباعة إلى الافتراضي، والتصميم والمقاس كما هما.": "Print settings were reset to defaults; the design and size are unchanged.",
  "معاينة الصورة المحسّنة": "Enhanced Image Preview",
  "تكبير الصورة": "Enlarge Image",

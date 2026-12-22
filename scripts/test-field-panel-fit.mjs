@@ -6,11 +6,11 @@
 // and height; a saved design with a short band is repaired by id.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight, fitFieldTemplatePanels } from '../src/editor/fieldTemplates.js';
+import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight, fitFieldTemplatePanels, effectiveTextContrast } from '../src/editor/fieldTemplates.js';
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.5');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.6');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -242,6 +242,45 @@ for (const t of FIELD_TEMPLATES) {
   assert.ok(pdfY('panel') < pdfY('bar') && pdfY('bar') < pdfY('title') && pdfY('title') < pdfY('sub'),
     'saved banner PDF: band/bar/title/sub order preserved');
 }
+
+
+// 0.7.6, Hilal «في الاقمشة عمودي»: fabric portrait stack small
+// at top, band floating near bottom, huge gap (saved V3 marker
+// skipped repair). All 20 templates, portrait+landscape: saved
+// detached stack re-composes band+bar+stack, fonts restored,
+// panel on board edge, idempotent, deliberate V4 move stays.
+for (const t of FIELD_TEMPLATES) {
+  for (const [W, CH] of [[900, 1350], [900, 600], [900, 2700]]) {
+    const saved = buildFieldTemplateItems(t, { name: 'x', phone: '1' }).map((x) =>
+      x.type === 'text' ? { ...x, y: Math.round((Number(x.y) || 0) * 0.35),
+          fontSize: Math.round((Number(x.fontSize) || 24) * 0.6), portraitFitV: 3 }
+        : x.id.endsWith('-panel') ? { ...x, y: Math.round(CH * 0.55) } : x);
+    const f = fitFieldTemplatePanels(saved, W, CH);
+    const g = (part) => f.find((x) => x.id === `${t.id}-${part}`);
+    const parts = ['title', 'sub', 'offer', 'contact', 'detail'].map(g).filter(Boolean);
+    const top = Math.min(...parts.map((x) => x.y));
+    const bot = Math.max(...parts.map((x) => x.y + (x.fontSize || 24) * 1.2));
+    if (t.style === 'modern') {
+      const panel = g('panel');
+      assert.equal(t.layout === 0 ? panel.y : panel.y + panel.height,
+        t.layout === 0 ? 0 : CH, `${t.id} ${W}x${CH}: band on board edge`);
+      const gap = t.layout === 0 ? top - (panel.y + panel.height) : panel.y - bot;
+      assert.ok(gap >= -20 && gap <= 95, `${t.id} ${W}x${CH}: band-stack gap ${Math.round(gap)}`);
+      assert.ok(Math.abs(g('bar').y - (g('title').y - (t.layout === 0 ? 18 : 20))) <= 1,
+        `${t.id} ${W}x${CH}: bar rides stack`);
+    } else {
+      assert.ok(top <= 180, `${t.id} ${W}x${CH}: classic stack under frame top ${top}`);
+    }
+    assert.ok(bot - top >= Math.min(CH * 0.5, 340), `${t.id} ${W}x${CH}: stack fills board ${Math.round(bot-top)}/${CH}`);
+    for (const x of f.filter((i) => i.type === 'text')) {
+      const bg = x.id.endsWith('-offer') && t.style === 'modern' ? t.accent : t.bg;
+      assert.ok(effectiveTextContrast(x, bg) >= 4.5, `${t.id} ${x.id} contrast >=4.5`);
+    }
+    assert.ok(g('title').fontSize >= 55, `${t.id} ${W}x${CH}: title font restored ${g('title').fontSize}`);
+    assert.equal(fitFieldTemplatePanels(f, W, CH), f, `${t.id} ${W}x${CH}: idempotent`);
+  }
+}
+console.log('PASS 0.7.6 composition: all 20 templates portrait/landscape band+bar+stack one piece, saved V3 detached repaired');
 
 // Wiring: growth/orientation effect, saved-design load, template
 // restore and project import all fit panels to the frame.

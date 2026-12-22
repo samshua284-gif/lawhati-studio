@@ -390,9 +390,9 @@ export function buildFieldTemplateItems(t, company = {}) {
     const g = offerPillGeometry({ text: t.offer, fontSize: 27 });
     shape('pill', 'rectangle', g.x, offerY - R((g.height - g.fontSize * 1.2) / 2), g.width, g.height,
       { fill: t.accent, stroke: t.accent, radius: g.radius });
-    text('offer', t.offer, g.x, offerY, g.width, g.fontSize, { fill: '#ffffff' });
+    text('offer', t.offer, g.x, offerY, g.width, g.fontSize, { fill: (effectiveTextContrast({ fill: '#111827' }, t.accent) || 0) >= 4.5 ? '#111827' : '#ffffff' });
   } else {
-    text('offer', t.offer, 270, offerY, 360, 30, { fill: t.accent });
+    text('offer', t.offer, 270, offerY, 360, 30, { fill: t.gold });
   }
   // Contact line from saved company data (all fields), else a
   // generic editable line on tall boards only.
@@ -427,8 +427,43 @@ export function buildFieldTemplateItems(t, company = {}) {
 // Texts (except the offer word's pill fit) and user elements are
 // untouched; returns the same
 // array when nothing needs to move.
+
+// 0.7.6, Hilal بنر بسيط كبير landscape: white texts invisible on
+// white board. Rule for all templates: every field-template text
+// keeps >=4.5:1 effective contrast on its background (offer word
+// on its pill accent), editor + PDF, saved designs repaired.
+export function repairFieldTextContrast(items) {
+  const classicCtx = FIELD_TEMPLATES.find((x) => x.style === 'classic'
+    && (items || []).some((it) => it && typeof it.id === 'string'
+      && it.id.startsWith(`${x.id}-frame-`)));
+  let changed = false;
+  const next = (items || []).map((it) => {
+    if (!it || it.type !== 'text' || typeof it.id !== 'string') return it;
+    const t = FIELD_TEMPLATES.find((x) => it.id.startsWith(`${x.id}-`));
+    if (!t) return it;
+    const part = it.id.slice(t.id.length + 1);
+    if (!['title', 'sub', 'offer', 'contact', 'detail'].includes(part)) return it;
+    const bg = part === 'offer' && t.style === 'modern' && !classicCtx ? t.accent : (classicCtx || t).bg;
+    const ratio = effectiveTextContrast(it, bg);
+    if (ratio !== null && ratio >= 4.5) return it;
+    const dark = !['#f2eadb', '#f8fafc', '#fef3c7', '#f5efe0', '#f4ead7', '#fdf8ec', '#f7efe0'].includes((classicCtx || t).bg);
+    const candidates = part === 'offer' && t.style === 'modern'
+      ? ['#111827', '#ffffff']
+      : part === 'title' || part === 'offer'
+        ? [(classicCtx || t).gold, dark ? '#fff7e6' : '#111827']
+        : [dark ? '#fff7e6' : '#333333', (classicCtx || t).gold];
+    const fill = candidates.find((c) => (effectiveTextContrast({ fill: c }, bg) || 0) >= 4.5)
+      || candidates[0];
+    changed = true;
+    return { ...it, fill, opacity: 1, gradientStops: undefined,
+      gradientPreset: undefined, gradientDirection: undefined,
+      ...(it.textDefaults ? { textDefaults: { ...it.textDefaults, fill } } : {}) };
+  });
+  return changed ? next : items;
+}
+
 export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
-  const items = repairClassicTitleItems(rawItems);
+  const items = repairClassicTitleItems(repairFieldTextContrast(rawItems));
   const W = Math.max(1, Number(canvasWidth) || 900);
   const CH = Math.max(1, Number(canvasHeight) || 300);
   // 0.7.2: repair saved wide modern designs whose stack overlaps
@@ -534,7 +569,19 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     // Grown frame (zoom) is not an orientation switch: only a
     // genuinely portrait/landscape board re-stacks.
     if (W > 900 && Math.abs(ratio - W / 900) < 0.01) continue; // uniform frame grow
-    if (!(ratio >= 1.4 || (ratio <= 0.85 && CH <= W * 0.9))) continue;
+    // 0.7.6, Hilal «في الاقمشة عمودي»: fabric portrait stack
+    // small at the top, gradient band floating near the bottom,
+    // huge gap — his saved stack wore the 0.7.5 marker (V3)
+    // stamped without moving, so the band-gap repair skipped
+    // it, and a 66.7x100 board (ratio 1.5) with layout 1 never
+    // re-anchored. Composition now decides by actual geometry
+    // on any board whose aspect differs from the template base
+    // or is portrait, all 20 templates both orientations; the
+    // repair stamps V4 and deliberate moves after it stay.
+    if (W === 900 && CH === H) continue; // fresh base design identity
+    const aspectDiff = Math.abs(CH / W - H / 900) / (H / 900);
+    if (!(ratio >= 1.4 || (ratio <= 0.85 && CH <= W * 0.9)
+        || aspectDiff > 0.12 || CH > W * 1.05 || CH < W * 0.95)) continue;
     const mine = (items || []).filter((x) => x && typeof x.id === 'string' && x.id.startsWith(`${t.id}-`));
     const title = mine.find((x) => x.id === `${t.id}-title`);
     if (!title) continue;
@@ -570,22 +617,31 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     // classic under the frame top), all fields/templates. A
     // pre-0.7.5 centred stack (marker < 3) with a huge band gap
     // is re-anchored once; marker 3 deliberate moves stay.
-    const portrait = ratio >= 1.4;
-    const bandGap = !portrait ? 0
-      : t.style === 'modern' && t.layout === 1 ? CH - bandH - actualBottom
+    const portrait = ratio >= 1.4 || CH > W * 1.05;
+    const bandGap = t.style === 'modern' && t.layout === 1 ? CH - bandH - actualBottom
       : t.style === 'modern' ? actualTop - bandH
       : actualTop - 96;
-    const needsRepair = spread > stackH * 1.6 + 40 || parts.some((x) => brokenIds.has(x.id))
-      || (portrait && bandGap > 90 && title.portraitFitV !== 3)
+    const wantTitleFont = t.style === 'modern' ? modernFieldLayout(t, true).titleSize : H >= 600 ? 92 : 84;
+    const shrunkStack = (Number(title.fontSize) || 0) < wantTitleFont * 0.7;
+    // 0.7.6, Hilal «قالب اخر من بنزات افقي» + rule «الإصلاح
+    // للكل مره واحده»: a stack tiny on a mostly-empty board
+    // scales up to fill it sensibly — every field/template/
+    // orientation at once, matrix-tested.
+    const tinyStack = stackH < CH * 0.5;
+    const needsRepair = (spread > stackH * 1.6 + 40 && title.portraitFitV !== 4) || parts.some((x) => brokenIds.has(x.id))
+      || ((portrait || aspectDiff > 0.12 || CH < W * 0.95) && (shrunkStack || tinyStack) && title.portraitFitV !== 4)
+      || ((portrait || aspectDiff > 0.12 || CH < W * 0.95) && bandGap > 90 && title.portraitFitV !== 4)
       || (compressed && (overlap || actualBottom > CH || actualTop < 0
-        || title.portraitFitV !== 3));
-    const scaleFit = compressed ? Math.min(1, (CH * 0.78) / stackH) : 1;
+        || title.portraitFitV !== 4));
+    const glyphCap = 800 / Math.max(1, estimatedOfferGlyphWidth(title.text, wantTitleFont));
+    const scaleFit = compressed ? Math.min(1, (CH * 0.78) / stackH)
+      : tinyStack ? Math.max(1, Math.min(1.8, (CH * 0.62) / stackH, Math.max(1, glyphCap))) : 1;
     let offset = (CH - stackH * scaleFit) / 2 - titleBaseY * scaleFit;
-    if (portrait && t.style === 'modern' && t.layout === 0)
+    if ((portrait || aspectDiff > 0.12 || CH < W * 0.95) && t.style === 'modern' && t.layout === 0 && !compressed)
       offset = bandH + 56 - titleBaseY * scaleFit;
-    else if (portrait && t.style === 'modern' && t.layout === 1)
+    else if ((portrait || aspectDiff > 0.12 || CH < W * 0.95) && t.style === 'modern' && t.layout === 1 && !compressed)
       offset = CH - bandH - 40 - stackBottom * scaleFit;
-    else if (portrait && t.style === 'classic')
+    else if ((portrait || aspectDiff > 0.12 || CH < W * 0.95) && t.style === 'classic' && !compressed)
       offset = 96 - titleBaseY * scaleFit;
     else if (t.style === 'modern' && t.layout === 0)
       offset = Math.max(offset, bandH + 30 - titleBaseY * scaleFit);
@@ -598,22 +654,37 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     if (!needsRepair) {
       // Compact already: stamp the new marker version without
       // moving anything, so deliberate placement is preserved.
-      if (title.portraitFitV !== 3) for (const x of parts) {
+      if (title.portraitFitV !== 4) for (const x of parts) {
         const prior = textPatches.get(x.id) || {};
-        textPatches.set(x.id, { ...prior, portraitFit: CH, portraitFitV: 3 });
+        textPatches.set(x.id, { ...prior, portraitFit: CH, portraitFitV: 4 });
       }
       continue;
     }
     for (const x of parts) {
       const prior = textPatches.get(x.id) || {};
       const y = R(baseY(x) * scaleFit + offset);
-      const patch = { ...prior, y, portraitFit: CH, portraitFitV: 3,
+      const part = x.id.slice(t.id.length + 1);
+      const wantFont = part === 'title'
+        ? (t.style === 'modern' ? modernFieldLayout(t, true).titleSize : H >= 600 ? 92 : 84)
+        : part === 'sub' ? (t.style === 'modern' ? modernFieldLayout(t, true).subSize : H >= 600 ? 36 : 31)
+        : part === 'offer' ? 27 : 24;
+      const shrunk = !compressed && prior.fontSize === undefined
+        && (Number(x.fontSize) || 0) < wantFont * 0.85;
+      const scaledFont = scaleFit > 1
+        ? R(Math.max(Number(prior.fontSize ?? x.fontSize) || 0, shrunk ? wantFont : 0) * scaleFit) : undefined;
+      const scaledWidth = scaleFit > 1 && (part === 'title' || part === 'sub' || part === 'contact')
+        ? Math.min(840, R(720 * scaleFit)) : undefined;
+      const patch = { ...prior, y, portraitFit: CH, portraitFitV: 4,
+        ...(scaledFont ? { fontSize: scaledFont } : shrunk ? { fontSize: wantFont } : {}),
+        ...(scaledWidth ? { x: R(450 - scaledWidth / 2), width: scaledWidth }
+          : shrunk && (part === 'title' || part === 'sub' || part === 'contact')
+            ? { x: 90, width: 720 } : {}),
         ...(compressed && prior.fontSize === undefined && Number(x.fontSize) > 0
           ? { fontSize: Math.max(14, R(Number(x.fontSize) * scaleFit)) } : {}) };
       if (t.style === 'classic') {
-        patch.classicBase = { x: Number(x.x) || 0, y: y / ratio,
-          width: Number(x.width) || 0,
-          ...(x.fontSize !== undefined ? { fontSize: Number(x.fontSize) || 0 } : {}),
+        patch.classicBase = { x: Number(patch.x ?? x.x) || 0, y: y / ratio,
+          width: Number(patch.width ?? x.width) || 0,
+          ...(x.fontSize !== undefined ? { fontSize: Number(patch.fontSize ?? x.fontSize) || 0 } : {}),
           ...(x.height !== undefined ? { height: (Number(x.height) || 0) / ratio } : {}) };
         patch.classicScale = 1; patch.classicScaleY = ratio;
       }
@@ -823,7 +894,8 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       const bandH = Math.min(R(H * 0.16), R(CH * 0.16));
       patch = t.layout === 0
         ? { x: 0, y: 0, width: W, height: bandH }
-        : { x: 0, y: ps ? CH - bandH : R(H * 0.84), width: W, height: bandH };
+        : { x: 0, y: ps || Math.abs(CH / W - H / 900) / (H / 900) > 0.12
+            ? CH - bandH : R(H * 0.84), width: W, height: bandH };
     } else if (part === 'bar' && t.style === 'modern') {
       // 0.6.8, Hilal's PDF: accent bar at the far right edge, not
       // centred under the band. Centring it on the GROWN canvas
@@ -838,9 +910,11 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       // (just above the title), not stranded under the top band
       // a board-height away from the words it accents.
       const ps = portraitStacks.get(t.id);
+      const finalTitleY = textPatches.get(`${t.id}-title`)?.y
+        ?? (items || []).find((x) => x && x.id === `${t.id}-title`)?.y;
       patch = t.layout === 0
-        ? { x: 350, y: ps ? R(ps.titleY - 18) : modernFieldLayout(t, false).barY, width: 200, height: 8 }
-        : { x: 60, y: ps ? R(ps.titleY - 20) : modernFieldLayout(t, false).barY, width: 120, height: 10 };
+        ? { x: 350, y: ps && finalTitleY !== undefined ? R(finalTitleY - 18) : modernFieldLayout(t, false).barY, width: 200, height: 8 }
+        : { x: 60, y: ps && finalTitleY !== undefined ? R(finalTitleY - 20) : modernFieldLayout(t, false).barY, width: 120, height: 10 };
     } else if (part === 'dot' && t.style === 'modern') {
       const ps = portraitStacks.get(t.id);
       patch = t.layout === 0
