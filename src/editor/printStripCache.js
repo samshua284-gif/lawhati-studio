@@ -65,9 +65,9 @@ export function printStripCacheKey({
 } = {}) {
   const state = { h1: 0xdeadbeef, h2: 0x41c6ce57 };
   hashValue({
-    // 0.7.3: key version bumped so strips rendered with the
-    // broken huge vertical title are never reused.
-    v: 7,
+    // 0.7.4: key version bumped so strips rendered with the
+    // spread portrait banner / floating band are never reused.
+    v: 8,
     items: items || [],
     canvasWidth, canvasHeight, background, primaryColor,
     print: print || null, orientation: orientation || null,

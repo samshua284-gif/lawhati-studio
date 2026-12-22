@@ -462,30 +462,48 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       textPatches.set(it.id, patch);
     }
   }
-  // 0.7.3, Hilal (fabric vertical): the title became huge
-  // vertical letters — a saved geometry where the font ballooned
-  // and the box narrowed until every word wrapped onto its own
-  // line. A field-template text wrapping to 4+ lines when its
-  // stamped default geometry wraps to far fewer is broken, not a
-  // deliberate size: restore the default box/font, centred,
-  // keeping his words and colour. Deliberate readable sizes
-  // (<=3 lines) are untouched.
+  // 0.7.3/0.7.4, Hilal fabric vertical AND landscape: title
+  // huge cropped letters overlapping sub/pill/contact/band.
+  // Decisive repair, all field templates both orientations:
+  // a title font far beyond the template title size, or wrapping
+  // to 3+ lines at an oversized font, is broken geometry (saved
+  // defaults may be ballooned too, so they are not trusted) —
+  // restore template box/font, full width centred, keeping his
+  // words and colour. Deliberate sizes up to 1.8x template stay.
+  const brokenIds = new Set();
   for (const it of items || []) {
-    if (!it || it.type !== 'text' || typeof it.id !== 'string' || !it.textDefaults) continue;
+    if (!it || it.type !== 'text' || typeof it.id !== 'string') continue;
     const t = FIELD_TEMPLATES.find((x) => it.id.startsWith(`${x.id}-`));
-    if (!t || t.style !== 'modern') continue;
+    if (!t) continue;
     const part = it.id.slice(t.id.length + 1);
-    if (!['title', 'sub', 'offer', 'contact'].includes(part)) continue;
-    const d = it.textDefaults;
-    if (!(Number(d.width) > 0) || !(Number(d.fontSize) > 0)) continue;
+    if (!['title', 'sub', 'offer', 'contact', 'detail'].includes(part)) continue;
+    const H = fieldTemplateCanvasHeight(t);
+    const templateSize = part === 'title'
+      ? (t.style === 'modern' ? modernFieldLayout(t, true).titleSize : H >= 600 ? 92 : 84)
+      : part === 'sub' ? (H >= 600 ? 36 : 31) : part === 'offer' ? 30 : 24;
+    const font = Number(it.fontSize) || 0;
     const lines = estimatedTextLines(it);
-    const defaultLines = estimatedTextLines({ ...it, width: d.width, fontSize: d.fontSize });
-    if (lines < 4 || lines <= defaultLines + 1) continue;
+    const d = it.textDefaults;
+    const defaultLines = d && Number(d.width) > 0 && Number(d.fontSize) > 0
+      ? estimatedTextLines({ ...it, width: d.width, fontSize: d.fontSize }) : 1;
+    const broken = (font > templateSize * 1.8 && (Number(it.width) || 0) <= 760)
+      || (lines >= 3 && font > templateSize * 1.3)
+      || (lines >= 4 && lines > defaultLines + 1);
+    if (!broken) continue;
+    let fontSize = templateSize;
+    const width = part === 'title' || part === 'sub' || part === 'contact' ? 720 : 580;
+    let guard = 0;
+    while (estimatedTextLines({ ...it, width, fontSize }) > 1 && fontSize > 14 && guard++ < 80) fontSize -= 1;
+    brokenIds.add(it.id);
+    const ml = t.style === 'modern' ? modernFieldLayout(t, true) : null;
+    const templateY = part === 'title' ? (ml ? ml.titleY : H >= 600 ? R(H * 0.3) : 54)
+      : part === 'sub' ? (ml ? ml.subY : R(H * 0.3) + 124)
+      : part === 'offer' ? (ml ? ml.offerY : H - 108)
+      : (ml ? ml.contactY : H - 40);
     const prior = textPatches.get(it.id) || {};
-    textPatches.set(it.id, { ...prior, x: Number(d.x) || (900 - d.width) / 2,
-      width: d.width, fontSize: d.fontSize, rotation: 0, textOrientation: 'horizontal',
-      y: prior.y !== undefined ? prior.y
-        : (Number(it.y) >= 0 && Number(it.y) < CH ? Number(it.y) : Number(d.y) || 0) });
+    textPatches.set(it.id, { ...prior, x: (900 - width) / 2,
+      width, fontSize, rotation: 0, textOrientation: 'horizontal',
+      y: prior.y !== undefined ? prior.y : templateY });
   }
   // 0.7.3, Hilal «عمودي في البنزات قياسين»: a wide field
   // template switched to portrait (banner 300x100 -> 100x300,
@@ -493,40 +511,85 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
   // band floating, title mid-board, sub near the bottom, huge
   // gaps, at every size. Portrait field templates now keep a
   // compact stack centred on the board, band on the top edge
-  // (layout 0) or bottom edge (layout 1). Applied once per
-  // portrait height (portraitFit marker), so deliberate edits
-  // afterwards stay; grown frames (W>900) never re-centre.
+  // (layout 0) or bottom edge (layout 1).
+  // 0.7.4, Hilal field failure after 0.7.3: banner portrait
+  // STILL spread, band floating below the top in PDF. Two
+  // causes: (1) the old portraitFit marker skipped the repair
+  // outright — his saved title already carried the marker while
+  // its geometry was the spread snapshot (orientation snapshots
+  // restore geometry, not the marker, so a spread stack can
+  // wear a fit marker); (2) grown frames (W>900) were excluded
+  // entirely. Now the ACTUAL spread decides, marker or not, at
+  // every width: a stack spread far beyond its compact height
+  // is force re-stacked centred with the band on the edge. The
+  // repair stamps a new marker version (portraitFitV 2); a
+  // compact stack carrying it is never re-centred, so deliberate
+  // edits after the repair stay — only a renewed huge spread
+  // (snapshot restore) is repaired again.
   const portraitStacks = new Map();
-  if (W <= 900) for (const t of FIELD_TEMPLATES) {
+  for (const t of FIELD_TEMPLATES) {
     const H = fieldTemplateCanvasHeight(t);
     const ratio = CH / H;
-    if (ratio < 1.4) continue;
+    // Grown frame (zoom) is not an orientation switch: only a
+    // genuinely portrait/landscape board re-stacks.
+    if (W > 900 && Math.abs(ratio - W / 900) < 0.01) continue; // uniform frame grow
+    if (!((ratio >= 1.4 && CH >= W * 1.4) || (ratio <= 0.85 && CH <= W * 0.9))) continue;
     const mine = (items || []).filter((x) => x && typeof x.id === 'string' && x.id.startsWith(`${t.id}-`));
     const title = mine.find((x) => x.id === `${t.id}-title`);
     if (!title) continue;
-    const alreadyFit = title.portraitFit === CH;
     const parts = ['title', 'sub', 'offer', 'contact', 'detail']
       .map((part) => mine.find((x) => x.id === `${t.id}-${part}`))
       .filter((x) => x && x.type === 'text');
     if (!parts.length) continue;
-    const baseY = (x) => Number(x.textDefaults?.y ?? (Number(x.y) || 0) / ratio);
+    const baseY = (x) => {
+      const d = Number(x.textDefaults?.y);
+      if (Number.isFinite(d)) return d > H ? d / ratio : d;
+      return (Number(x.y) || 0) / ratio;
+    };
     const titleBaseY = baseY(title);
     const stackBottom = Math.max(...parts.map((x) => baseY(x)
       + (Number(x.textDefaults?.fontSize ?? x.fontSize) || 24) * 1.2));
     const stackH = Math.max(1, stackBottom - titleBaseY);
-    let offset = (CH - stackH) / 2 - titleBaseY;
-    const bandH = R(H * 0.16);
+    const actualTop = Math.min(...parts.map((x) => Number(x.y) || 0));
+    const actualBottom = Math.max(...parts.map((x) => (Number(x.y) || 0)
+      + (Number(x.fontSize) || 24) * 1.2));
+    const spread = actualBottom - actualTop;
+    // Landscape-compressed (fabric 100x100 -> 150x100, CH<H):
+    // legacy y-compression overlaps fonts / pushes stack off
+    // board. Re-stack compact centred, scaled to fit CH.
+    const compressed = ratio <= 0.85;
+    const overlap = parts.some((x, i) => i > 0
+      && (Number(x.y) || 0) < (Number(parts[i - 1].y) || 0)
+        + (Number(parts[i - 1].fontSize) || 24) * 1.05);
+    const needsRepair = spread > stackH * 1.6 + 40 || parts.some((x) => brokenIds.has(x.id))
+      || (compressed && (overlap || actualBottom > CH || actualTop < 0
+        || title.portraitFitV !== 2));
+    const scaleFit = compressed ? Math.min(1, (CH * 0.78) / stackH) : 1;
+    let offset = (CH - stackH * scaleFit) / 2 - titleBaseY * scaleFit;
+    const bandH = Math.min(R(H * 0.16), R(CH * 0.16));
     if (t.style === 'modern' && t.layout === 0)
-      offset = Math.max(offset, bandH + 70 - titleBaseY);
+      offset = Math.max(offset, bandH + 30 - titleBaseY * scaleFit);
     if (t.style === 'modern' && t.layout === 1)
-      offset = Math.min(offset, CH - bandH - 30 - stackBottom);
-    portraitStacks.set(t.id, { offset, titleY: titleBaseY + offset,
-      stackBottom: stackBottom + offset, ratio, H });
-    if (alreadyFit) continue;
+      offset = Math.min(offset, CH - bandH - 16 - stackBottom * scaleFit);
+    portraitStacks.set(t.id, { offset,
+      titleY: needsRepair ? titleBaseY * scaleFit + offset : Number(title.y) || 0,
+      stackBottom: needsRepair ? stackBottom * scaleFit + offset : actualBottom,
+      ratio, H, needsRepair });
+    if (!needsRepair) {
+      // Compact already: stamp the new marker version without
+      // moving anything, so deliberate placement is preserved.
+      if (title.portraitFitV !== 2) for (const x of parts) {
+        const prior = textPatches.get(x.id) || {};
+        textPatches.set(x.id, { ...prior, portraitFit: CH, portraitFitV: 2 });
+      }
+      continue;
+    }
     for (const x of parts) {
       const prior = textPatches.get(x.id) || {};
-      const y = R(baseY(x) + offset);
-      const patch = { ...prior, y, portraitFit: CH };
+      const y = R(baseY(x) * scaleFit + offset);
+      const patch = { ...prior, y, portraitFit: CH, portraitFitV: 2,
+        ...(compressed && prior.fontSize === undefined && Number(x.fontSize) > 0
+          ? { fontSize: Math.max(14, R(Number(x.fontSize) * scaleFit)) } : {}) };
       if (t.style === 'classic') {
         patch.classicBase = { x: Number(x.x) || 0, y: y / ratio,
           width: Number(x.width) || 0,
@@ -642,9 +705,10 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       // accent bar sank onto the title. Width still spans the
       // whole grown frame; height/position keep base proportion.
       const ps = portraitStacks.get(t.id);
+      const bandH = Math.min(R(H * 0.16), R(CH * 0.16));
       patch = t.layout === 0
-        ? { x: 0, y: 0, width: W, height: R(H * 0.16) }
-        : { x: 0, y: ps ? CH - R(H * 0.16) : R(H * 0.84), width: W, height: R(H * 0.16) };
+        ? { x: 0, y: 0, width: W, height: bandH }
+        : { x: 0, y: ps ? CH - bandH : R(H * 0.84), width: W, height: bandH };
     } else if (part === 'bar' && t.style === 'modern') {
       // 0.6.8, Hilal's PDF: accent bar at the far right edge, not
       // centred under the band. Centring it on the GROWN canvas
@@ -655,14 +719,18 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       // edge. The bar centres on the design itself (450) at every
       // width, in the editor and in PDF; saved designs carrying
       // the misplaced bar are repaired here on load/restore/import.
+      // 0.7.4: in portrait the bar rides with the compact stack
+      // (just above the title), not stranded under the top band
+      // a board-height away from the words it accents.
+      const ps = portraitStacks.get(t.id);
       patch = t.layout === 0
-        ? { x: 350, y: modernFieldLayout(t, false).barY, width: 200, height: 8 }
-        : { x: 60, y: modernFieldLayout(t, false).barY, width: 120, height: 10 };
+        ? { x: 350, y: ps ? R(ps.titleY - 18) : modernFieldLayout(t, false).barY, width: 200, height: 8 }
+        : { x: 60, y: ps ? R(ps.titleY - 20) : modernFieldLayout(t, false).barY, width: 120, height: 10 };
     } else if (part === 'dot' && t.style === 'modern') {
       const ps = portraitStacks.get(t.id);
       patch = t.layout === 0
         ? { x: W - 110, y: ps ? R(ps.titleY - 96) : H - 92, width: 64, height: 64 }
-        : { x: tall ? 46 : 800, y: tall ? R(H * 0.12) + 34 : 24, width: 44, height: 44 };
+        : { x: tall ? 46 : 800, y: ps ? R(ps.titleY - 64) : tall ? R(H * 0.12) + 34 : 24, width: 44, height: 44 };
     } else if ((part === 'frame-outer' || part === 'frame-inner') && t.style === 'classic') {
       // 0.7.0: saved stroked-rectangle ring expands into its four
       // filled bars, anchored to the base design.

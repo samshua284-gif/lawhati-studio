@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { boardOrientation, switchBoardOrientation, orientationTargetSize, canvasHeightFor, estimatedTextLines } from '../src/editor/boardOrientation.js';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fitFieldTemplatePanels } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.3');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.4');
 
 // Square fabric 100x100 -> vertical visibly portrait, reversible.
 const t = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-modern-1')
@@ -44,7 +44,7 @@ assert.ok(estimatedTextLines(brokenTitle) >= 4, 'fixture wraps vertical letters'
 const fitted = fitFieldTemplatePanels(broken, 900, 1350);
 const title = fitted.find((it) => it.id === `${t.id}-title`);
 assert.equal(title.width, title.textDefaults.width, 'title width restored');
-assert.equal(title.fontSize, title.textDefaults.fontSize, 'title font normal');
+assert.ok(title.fontSize <= title.textDefaults.fontSize && title.fontSize >= 40, 'title font normal, shrunk to fit width');
 assert.equal(title.x + title.width / 2, 450, 'title centred');
 assert.ok(estimatedTextLines(title) <= 3 && estimatedTextLines(title) < estimatedTextLines(brokenTitle), 'title horizontal lines');
 // Deliberate readable enlargement untouched.
@@ -94,3 +94,82 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
     .find((x) => x.id === title.id).y, title.y + 300, `${bt.id} deliberate move stays`);
 }
 console.log('PASS banner portrait: compact centred stack, band on edge, idempotent, deliberate edits stay');
+
+// 0.7.4, Hilal field failure after 0.7.3: banner portrait still
+// spread, band floating below top (editor + PDF, two sizes).
+// Exact saved geometry: stack spread y*9 wearing the OLD
+// portraitFit marker, at base and grown widths. Spread decides,
+// marker or not.
+import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
+for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
+  for (const [W, CH] of [[900, 2700], [1350, 2700], [900, 1800]]) {
+    const spread = buildFieldTemplateItems(bt, { name: 'x', phone: '1' })
+      .map((it) => ({ ...it, y: Math.round((Number(it.y) || 0) * 9),
+        ...(it.type === 'text' ? { portraitFit: CH } : {}) }));
+    const fit = fitFieldTemplatePanels(spread, W, CH);
+    const by = (part) => fit.find((x) => x.id === `${bt.id}-${part}`);
+    assert.ok(by('sub').y - by('title').y < 160, `${bt.id} ${W}x${CH} old-marker spread re-stacked`);
+    assert.ok(by('offer').y - by('sub').y < 160, `${bt.id} ${W}x${CH} offer compact`);
+    assert.equal(by('title').portraitFitV, 2, `${bt.id} new marker version`);
+    const panel = by('panel');
+    if (panel && bt.layout === 0) {
+      assert.equal(panel.y, 0, `${bt.id} band top edge editor`);
+      assert.ok(Math.abs(by('bar').y - (by('title').y - 18)) <= 1, `${bt.id} bar rides stack`);
+    }
+    if (panel && bt.layout === 1) assert.equal(panel.y + panel.height, CH, `${bt.id} band bottom edge editor`);
+    // PDF: band anchored to trim edge, stack compact on page.
+    const bounds = designContentBounds(fit, W, CH, { background: bt.bg });
+    const plan = { pixelWidth: 1181, pixelHeight: Math.round(1181 * CH / 900),
+      trimWidthCm: 100, trimHeightCm: 100 * CH / 900, pageWidthCm: 100,
+      pageHeightCm: 100 * CH / 900, bleedMm: 0, effectiveDpi: 30, capped: false };
+    const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan, bounds });
+    if (panel && bt.layout === 0)
+      assert.ok(editorPointToPdf(pl, 450, panel.y).y < plan.pixelHeight * 0.05, `${bt.id} ${W}x${CH} PDF band at trim top`);
+    if (panel && bt.layout === 1)
+      assert.ok(plan.pixelHeight - editorPointToPdf(pl, 450, panel.y + panel.height).y < plan.pixelHeight * 0.05,
+        `${bt.id} ${W}x${CH} PDF band at trim bottom`);
+    const titlePx = editorPointToPdf(pl, 450, by('title').y).y;
+    const subPx = editorPointToPdf(pl, 450, by('sub').y).y;
+    assert.ok(subPx - titlePx < plan.pixelHeight * 0.08, `${bt.id} PDF stack compact`);
+    // Deliberate edit after repair preserved (new marker).
+    const moved = fit.map((x) => x.id === by('title').id ? { ...x, y: x.y + 300 } : x);
+    assert.equal(fitFieldTemplatePanels(moved, W, CH).find((x) => x.id === by('title').id).y,
+      by('title').y + 300, `${bt.id} deliberate edit after repair stays`);
+  }
+}
+console.log('PASS banner portrait 0.7.4: old-marker spread force re-stacked both sizes + grown width, band on trim edge in PDF, deliberate edits stay');
+
+// 0.7.4 fabric landscape + portrait: giant cropped title
+// overlapping sub/band repaired, compact stack, band on edge.
+for (const ft of FIELD_TEMPLATES.filter((x) => x.field === 'fabric')) {
+  for (const [W, CH] of [[900, 600], [900, 1350], [900, 900]]) {
+    const brokenF = buildFieldTemplateItems(ft, { name: 'x', phone: '1' })
+      .map((it) => it.id.endsWith('-title')
+        ? { ...it, x: 350, width: 200, fontSize: 320, y: Math.round(CH * 0.45) }
+        : it.id.endsWith('-panel') ? { ...it, y: Math.round(CH * 0.45) } : it);
+    const fitF = fitFieldTemplatePanels(brokenF, W, CH);
+    const byF = (part) => fitF.find((x) => x.id === `${ft.id}-${part}`);
+    assert.equal(byF('title').width, 720, `${ft.id} ${CH} title full width`);
+    assert.equal(byF('title').x + 360, 450, `${ft.id} ${CH} title centred`);
+    assert.ok(byF('title').fontSize <= 92, `${ft.id} ${CH} title normal size`);
+    assert.ok(byF('sub').y >= byF('title').y + byF('title').fontSize,
+      `${ft.id} ${CH} title clear of sub`);
+    assert.ok(byF('offer').y > byF('sub').y, `${ft.id} ${CH} stack ordered`);
+    const panelF = byF('panel');
+    if (panelF && ft.layout === 0) assert.equal(panelF.y, 0, `${ft.id} ${CH} band top`);
+    if (panelF && ft.layout === 1) assert.equal(panelF.y + panelF.height, CH, `${ft.id} ${CH} band bottom`);
+    if (panelF && CH !== 900) {
+      const bF = designContentBounds(fitF, W, CH, { background: ft.bg });
+      const planF = { pixelWidth: 1500, pixelHeight: Math.round(1500 * CH / W),
+        trimWidthCm: 150, trimHeightCm: 150 * CH / W, pageWidthCm: 150,
+        pageHeightCm: 150 * CH / W, bleedMm: 0, effectiveDpi: 30, capped: false };
+      const plF = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan: planF, bounds: bF });
+      if (ft.layout === 0) assert.ok(editorPointToPdf(plF, 450, panelF.y).y < planF.pixelHeight * 0.06,
+        `${ft.id} ${CH} PDF band trim top`);
+      if (ft.layout === 1) assert.ok(planF.pixelHeight
+        - editorPointToPdf(plF, 450, panelF.y + panelF.height).y < planF.pixelHeight * 0.06,
+        `${ft.id} ${CH} PDF band trim bottom`);
+    }
+  }
+}
+console.log('PASS fabric 0.7.4 both orientations: giant title repaired full-width centred, compact stack, band on edge editor+PDF');

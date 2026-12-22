@@ -181,8 +181,23 @@ export function designContentBounds(items, canvasWidth, canvasHeight, options = 
     maxX = Math.min(cw, maxX); maxY = Math.min(ch, maxY);
   }
   if (!(maxX > minX) || !(maxY > minY)) return null;
+  // 0.7.4, Hilal banner portrait PDF: band floating below the
+  // top. The compact stack is centred on the tall board, so the
+  // bounds (band top to stack bottom) cover only the top half;
+  // centring those bounds in the trim floated the band ~23%
+  // down the page. A portrait field template whose band sits on
+  // a board edge anchors that edge to the trim edge instead.
+  let anchorY;
+  if (hasFieldTemplate && ((cw <= 900 && (ch > cw * 1.4 || ch < cw * 0.9)) || ch > cw * 1.8)) {
+    const panel = visible.find(it => typeof it.id === 'string'
+      && /^field-.+-panel$/.test(it.id));
+    if (panel && (Number(panel.y) || 0) <= 1) anchorY = 'top';
+    else if (panel && (Number(panel.y) || 0) + (Number(panel.height) || 0) >= ch - 1)
+      anchorY = 'bottom';
+  }
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY,
-    ...(hasFieldTemplate ? { safeMargin: 0.92 } : {}) };
+    ...(hasFieldTemplate ? { safeMargin: 0.92 } : {}),
+    ...(anchorY ? { anchorY } : {}) };
 }
 
 export function planDesignPlacement({ canvasWidth, canvasHeight, plan, bounds } = {}) {
@@ -216,7 +231,15 @@ export function planDesignPlacement({ canvasWidth, canvasHeight, plan, bounds } 
     // the trim, so the origin shifts by the bounds offset. It may
     // sit in the bleed; strip slices intersect with the page.
     destX: bleedPxX + (trimWidthPx - b.width * scale) / 2 - b.x * scale,
-    destY: bleedPxY + (trimHeightPx - b.height * scale) / 2 - b.y * scale,
+    // 0.7.4: portrait field band anchored to the trim edge
+    // (canvas y=0 top / canvas bottom), never floated by the
+    // bounds centring above.
+    destY: b.anchorY === 'top' && b.height * scale <= trimHeightPx
+        ? bleedPxY - Math.min(0, b.y) * scale
+      : b.anchorY === 'bottom' && b.height * scale <= trimHeightPx
+        ? bleedPxY + trimHeightPx - (b.y + b.height) * scale
+          - Math.max(0, ch - (b.y + b.height)) * scale
+      : bleedPxY + (trimHeightPx - b.height * scale) / 2 - b.y * scale,
     destWidth, destHeight,
     canvasWidth: cw, canvasHeight: ch,
   };
