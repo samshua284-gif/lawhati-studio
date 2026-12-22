@@ -10,7 +10,7 @@ import {pressModeButton} from './handlesToggle.js';
 import {boundShapeBox,SHAPE_ANCHOR_SIZE,SHAPE_ANCHOR_HIT,shapePoints} from './shapeTransform.js';
 import {konvaGradientProps,gradientSignature} from './shapeGradient.js';
 import {konvaShadowProps,shadowSignature} from './shadow.js';
-import {pickShapeDragTarget,dragShapePosition,boardCoverPanTarget} from './shapeDrag.js';
+import {pickShapeDragTarget,dragShapePosition,boardCoverPanTarget,pointInShape} from './shapeDrag.js';
 import {TEXT_BODY_DRAGGABLE,canMoveTextByBody,pickTextAtPoint,dragTextPosition} from './textFixed.js';
 import {resolveStagePress} from './selectionTransfer.js';
 import {handlesBoxForBody,bodyForProxyCentre} from './imageDragSync.js';
@@ -340,12 +340,12 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
   if(panMode)return false;
   const target=e.target;
   if(!target||target===target.getStage())return false;
-  if(target.getParent()?.className==='Transformer')return false;
+  if(target.getParent()?.className==='Transformer'&&(target.name?.()||'')!=='back')return false; // 0.7.33: selected small element drags from inside its handles box too; anchors still resize
   const stage=target.getStage();const rect=stage?.container()?.getBoundingClientRect();
   const p0=evtPoint(e);if(!rect||!(rect.width>0))return false;
   const displayScale=rect.width/effW;
   const point={x:(p0.x-rect.left)/displayScale,y:(p0.y-rect.top)/displayScale};
-  const shape=pickShapeDragTarget(items,point,{selectedId:selected,targetId:target.id(),canvasWidth:effW,canvasHeight:effH,isFrozen:it=>frozenActive(it,thawed)});
+  const shape=pickShapeDragTarget(items,point,{selectedId:selected,targetId:target.id(),canvasWidth:effW,canvasHeight:effH,displayScale,isFrozen:it=>frozenActive(it,thawed)});
   if(!shape)return false;
   e.cancelBubble=true;if(e.evt?.cancelable)e.evt.preventDefault();
   const node=stage.findOne('#'+shape.id);if(!node)return true;
@@ -485,7 +485,7 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
      // the selected element.
      const textHit=pickTextAtPoint(items,point,{panMode,pad:4/displayScale,isFrozen:it=>frozenActive(it,thawed)});
      if(textHit){
-      const shapeTarget=pickShapeDragTarget(items,point,{selectedId:selected,targetId:target?.id?.(),canvasWidth:effW,canvasHeight:effH,isFrozen:it=>frozenActive(it,thawed)});
+      const shapeTarget=pickShapeDragTarget(items,point,{selectedId:selected,targetId:target?.id?.(),canvasWidth:effW,canvasHeight:effH,displayScale,isFrozen:it=>frozenActive(it,thawed)});
       if(!(shapeTarget&&selected!==textHit.id)&&startTextDrag(e,textHit))return;
       if(shapeTarget&&selected!==textHit.id&&startShapeDrag(e))return;
      }
@@ -495,6 +495,13 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
      // switching mode and without moving any element; writing,
      // photos and smaller elements above it were claimed above
      // and keep moving themselves. A tap still selects the cover.
+     // 0.7.33: a press on a small element above the cover — or
+     // just missing it inside its finger-sized hit area, landing
+     // on the cover beneath — moves that element itself, never
+     // pans the project; only a press clear of every small
+     // element pans (0.7.32 preserved).
+     const smallTarget=pickShapeDragTarget(items,point,{selectedId:selected,targetId:target?.id?.(),canvasWidth:effW,canvasHeight:effH,displayScale,isFrozen:it=>frozenActive(it,thawed)});
+     if(smallTarget&&(target?.id?.()===smallTarget.id||!pointInShape(smallTarget,point)||tname==='back')&&startShapeDrag(e))return;
      const cover=boardCoverPanTarget(items,{selectedId:selected,targetId:target?.id?.(),targetKind:tname==='back'?'back':'element',canvasWidth:effW,canvasHeight:effH,isFrozen:it=>frozenActive(it,thawed)});
      if(cover){e.cancelBubble=true;startPan(e,cover.id);return;}
      const r=resolveStagePress({items,point,selectedId:selected,panMode,
