@@ -4,21 +4,36 @@
 // gradient (turquoise band across a sticker) changes colour in
 // discrete steps several pixels wide, and JPEG keeps the step
 // edges. The cure is dithering: a tiny deterministic noise
-// (±~2 levels, same on all channels, faded out near pure black
-// and pure white so text stays clean) added inside gradient
-// areas before encoding breaks the coherent step edges; the eye
-// averages it back into a smooth gradient. Applied to the PDF
-// print strips (gradient rects only) and the PNG preview export
-// (whole canvas, only when the design has a gradient), for all
-// fields/templates/orientations. Editor display is untouched.
+// added inside gradient areas before encoding breaks the
+// coherent step edges; the eye averages it back into a smooth
+// gradient. Applied to the PDF print strips (gradient rects
+// only) and the PNG preview export (whole canvas, only when
+// the design has a gradient), for all fields/templates/
+// orientations. Editor display is untouched.
+//
+// 0.7.36, Hilal «لاتزال»: lines still showed after 0.7.35.
+// Measured through real JPEG q97 encode + phone-viewer
+// downscale on his indigo/turquoise ramps: single-pixel noise
+// at ±1.8, same on all channels, is mostly erased by JPEG
+// chroma subsampling and viewer scaling, leaving column step
+// peaks ~1.5-2 levels. Independent noise per channel in 4x4
+// blocks at ±2.6 survives both and cuts those peaks to
+// ~0.4-0.8 levels, while 4 print pixels is far below visible
+// grain at print size. Faded out near pure black/white so
+// text stays clean.
 
-export const GRADIENT_DITHER_AMP = 1.8;
+export const GRADIENT_DITHER_AMP = 2.6;
+export const GRADIENT_DITHER_BLOCK = 4;
 
-// Deterministic per-pixel noise in [-1, 1): integer hash of the
-// page coordinates, so strips dither consistently and re-saves
-// of the same design produce the same pixels.
-export function ditherNoiseAt(x, y) {
-  let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263);
+// Deterministic noise in [-1, 1): integer hash of the page
+// block coordinates and channel, so strips dither consistently
+// (page coordinates, any strip offset) and re-saves of the
+// same design produce the same pixels.
+export function ditherNoiseAt(x, y, channel = 0) {
+  const bx = Math.floor(x / GRADIENT_DITHER_BLOCK);
+  const by = Math.floor(y / GRADIENT_DITHER_BLOCK);
+  let h = Math.imul(bx | 0, 374761393) ^ Math.imul(by | 0, 668265263)
+    ^ Math.imul((channel | 0) + 1, 2246822519);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 2147483648 - 1;
 }
@@ -49,8 +64,8 @@ export function ditherPixels(data, width, height, { rects = null, offsetY = 0, a
       let i = (y * width + a.x0) * 4;
       for (let x = a.x0; x < a.x1; x++, i += 4) {
         if (data[i + 3] === 0) continue;
-        const n = ditherNoiseAt(x, y + offsetY) * amp;
         for (let c = 0; c < 3; c++) {
+          const n = ditherNoiseAt(x, y + offsetY, c) * amp;
           const v = data[i + c];
           // Fade near 0 and 255: white text on the band and
           // black outlines keep their exact colour.

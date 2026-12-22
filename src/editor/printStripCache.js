@@ -67,7 +67,7 @@ export function printStripCacheKey({
   hashValue({
     // 0.7.10: key version bumped so strips rendered with the
     // tight Arabic line spacing (shadda overlap) are never reused.
-    v: 35, // 0.7.35: gradient dither breaks banding lines; old strips never reused
+    v: 36, // 0.7.36: stronger per-channel block dither; old strips never reused
     items: items || [],
     canvasWidth, canvasHeight, background, primaryColor,
     print: print || null, orientation: orientation || null,

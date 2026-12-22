@@ -12,9 +12,9 @@ import { readFileSync } from 'node:fs';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fitFieldTemplatePanels } from '../src/editor/fieldTemplates.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 import { designContentBounds, planDesignPlacement, gradientDitherRects } from '../src/editor/printRender.js';
-import { ditherPixels, ditherNoiseAt, designHasGradient } from '../src/editor/gradientDither.js';
+import { ditherPixels, ditherNoiseAt, designHasGradient, GRADIENT_DITHER_AMP, GRADIENT_DITHER_BLOCK } from '../src/editor/gradientDither.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.35');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.36');
 let modern = 0, classic = 0, cells = 0;
 
 for (const t of FIELD_TEMPLATES) {
@@ -71,25 +71,30 @@ const ramp = () => {
   }
   return d;
 };
-const flatFraction = (d) => {
-  // Share of adjacent columns whose green column-mean is
-  // identical — the visible flat bands.
-  let flat = 0;
-  let prev = null;
+// Grain actually present at the measured strength: green
+// residual std after removing the ramp trend. Through real
+// JPEG q97 + viewer downscale (measured 2026-12-22 on indigo
+// and turquoise ramps) this per-channel 4x4 noise cut column
+// step peaks to ~0.4-0.8 levels vs ~1.5-2 for 0.7.35.
+const grainStd = (d) => {
+  let mean = 0; const n = W * H;
+  for (let i = 1; i < d.length; i += 4) mean += d[i];
+  mean /= n;
+  let v = 0;
   for (let x = 0; x < W; x++) {
-    let sum = 0;
-    for (let y = 0; y < H; y++) sum += d[(y * W + x) * 4 + 1];
-    const mean = sum / H;
-    if (prev !== null && Math.abs(mean - prev) < 0.01) flat++;
-    prev = mean;
+    let col = 0;
+    for (let y = 0; y < H; y++) col += d[(y * W + x) * 4 + 1];
+    col /= H;
+    for (let y = 0; y < H; y++) { const r = d[(y * W + x) * 4 + 1] - col; v += r * r; }
   }
-  return flat / (W - 1);
+  return Math.sqrt(v / n);
 };
 const before = ramp();
-assert.ok(flatFraction(before) > 0.7, `ramp bands before dither (${flatFraction(before).toFixed(2)})`);
+assert.ok(grainStd(before) < 0.01, 'ramp smooth before dither');
 const after = ramp();
 ditherPixels(after, W, H, { rects: [{ x: 0, y: 0, width: W, height: H }] });
-assert.ok(flatFraction(after) < 0.1, `bands broken after dither (${flatFraction(after).toFixed(3)})`);
+assert.ok(grainStd(after) > 0.8 && grainStd(after) < 1.8,
+  `dither grain at measured strength (std ${grainStd(after).toFixed(2)})`);
 // Mean colour preserved (dither averages out).
 {
   let sb = 0, sa = 0;
@@ -116,5 +121,24 @@ assert.ok(flatFraction(after) < 0.1, `bands broken after dither (${flatFraction(
   assert.deepEqual(bot, whole.slice(W * 100 * 4), 'bottom strip matches whole (no seam)');
 }
 assert.ok(Math.abs(ditherNoiseAt(5, 5)) < 1 && ditherNoiseAt(5, 5) === ditherNoiseAt(5, 5), 'noise deterministic');
+// 0.7.36: per-channel 4x4 block noise survives JPEG + viewer
+// downscale (measured step peaks ~0.4-0.8 vs ~1.5-2 before).
+assert.equal(GRADIENT_DITHER_BLOCK, 4);
+assert.ok(GRADIENT_DITHER_AMP >= 2.4 && GRADIENT_DITHER_AMP <= 3, 'amp strong enough, no visible grain');
+assert.equal(ditherNoiseAt(8, 8, 0), ditherNoiseAt(11, 11, 0), 'noise constant inside 4x4 block');
+assert.notEqual(ditherNoiseAt(8, 8, 0), ditherNoiseAt(12, 8, 0), 'noise changes across blocks');
+{
+  let differ = 0;
+  for (let x = 0; x < 200; x += 4) if (ditherNoiseAt(x, 0, 0) !== ditherNoiseAt(x, 0, 1)) differ++;
+  assert.ok(differ >= 45, `channels independent (${differ}/50)`);
+}
+// Strip continuity at a non-block-multiple offset too.
+{
+  const whole = ramp(); ditherPixels(whole, W, H, {});
+  const cut = 101;
+  const top = ramp().slice(0, W * cut * 4); ditherPixels(top, W, cut, { offsetY: 0 });
+  const bot = ramp().slice(W * cut * 4); ditherPixels(bot, W, H - cut, { offsetY: cut });
+  assert.deepEqual(bot, whole.slice(W * cut * 4), 'odd-offset strip matches whole (no seam)');
+}
 
-console.log(`PASS 0.7.35 gradient dither breaks banding lines, all fields/templates/orientations cells=${cells} modern=${modern} classic=${classic}`);
+console.log(`PASS 0.7.36 gradient dither breaks banding lines, all fields/templates/orientations cells=${cells} modern=${modern} classic=${classic}`);
