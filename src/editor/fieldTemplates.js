@@ -477,7 +477,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const mine = (items || []).filter((x) => x && typeof x.id === 'string' && x.id.startsWith(`${t.id}-`));
     const title = mine.find((x) => x.id === `${t.id}-title`);
     if (!title) continue;
-    if (title.portraitFitV === 5 && title.portraitFitDims === `${W}x${CH}`) continue;
+    if (title.portraitFitV === 6 && title.portraitFitDims === `${W}x${CH}`) continue;
     const hasContact = mine.some((x) => x.id === `${t.id}-contact`);
     const ml = modernFieldLayout(t, hasContact);
     const bandBottom = t.layout === 0 ? Math.round(fieldTemplateCanvasHeight(t) * 0.16) : 0;
@@ -524,7 +524,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       ? estimatedTextLines({ ...it, width: d.width, fontSize: d.fontSize }) : 1;
     // 0.7.7: composition-scaled offer/contact fonts are not
     // broken geometry when stamped for this exact board.
-    if (it.portraitFitV === 5 && it.portraitFitDims === `${W}x${CH}`) continue;
+    if (it.portraitFitV === 6 && it.portraitFitDims === `${W}x${CH}`) continue;
     const broken = (font > templateSize * 1.8
         && (Number(it.width) || 0) <= 760 * (t.style === 'classic' ? Math.max(W / 900, Number(it.classicScale) || 1) : 1))
       || (lines >= 3 && font > templateSize * 1.3)
@@ -599,7 +599,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const titleBaseY = baseY(title);
     const stackBottom = Math.max(...parts.map((x) => baseY(x)
       + (Number(x.classicBase?.fontSize ?? x.textDefaults?.fontSize ?? x.fontSize) || 24) * 1.2));
-    const stackH = Math.max(1, stackBottom - titleBaseY);
+    let stackH = Math.max(1, stackBottom - titleBaseY);
     const actualTop = Math.min(...parts.map((x) => Number(x.y) || 0));
     const actualBottom = Math.max(...parts.map((x) => (Number(x.y) || 0)
       + (Number(x.fontSize) || 24) * 1.2));
@@ -637,12 +637,80 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const wantTitleFont = t.style === 'modern' ? modernFieldLayout(t, true).titleSize : H >= 600 ? 92 : 84;
     const shrunkStack = (Number(title.fontSize) || 0) < wantTitleFont * 0.7;
     const dims = `${W}x${CH}`;
-    const stampedSame = title.portraitFitV === 5 && title.portraitFitDims === dims;
-    const needsRepair = !stampedSame && (spread > stackH * 1.6 + 40
-      || parts.some((x) => brokenIds.has(x.id)) || shrunkStack
+    const stampedSame = title.portraitFitV === 6 && title.portraitFitDims === dims;
+    // 0.7.8, Hilal «قماش أفقي وعمودي» after 0.7.7: stack still
+    // split by the band, sub/pill tiny overlapping (landscape),
+    // spread with band at bottom (portrait). Diagnosis measured
+    // on his exact geometry: the split stack wore the V5 stamp
+    // for the SAME board dims (orientation snapshots restore
+    // geometry only, the stamp rides along), so stampedSame
+    // skipped the repair outright; tiny sub/offer/contact fonts
+    // were never checked (only the title), and the overlap flag
+    // was computed but unused. Objectively broken geometry —
+    // band splitting the stack, texts overlapping, any stack
+    // font tiny vs its template size, or a huge inter-line gap —
+    // now forces a re-stack regardless of marker/version, all
+    // 20 templates, both orientations. A merely off-centre or
+    // deliberate placement still keeps the stamp exemption.
+    const wantFontOf = (x) => {
+      const part = x.id.slice(t.id.length + 1);
+      return part === 'title' ? wantTitleFont
+        : part === 'sub' ? (t.style === 'modern' ? modernFieldLayout(t, true).subSize : H >= 600 ? 36 : 31)
+        : part === 'offer' ? 27 : 24;
+    };
+    // Title excluded: a two-line title legitimately shrinks
+    // below template size to fit its box (spacing pass), and
+    // forcing it back up pushes the stack off a wide board.
+    const tinyStack = parts.some((x) => !x.id.endsWith('-title')
+      && !(x.id.endsWith('-offer') && Number(x.pillBaseFontSize) > 0)
+      && (Number(x.fontSize) || 0) < wantFontOf(x) * 0.65);
+    const sortedParts = [...parts].sort((a, b) => (Number(a.y) || 0) - (Number(b.y) || 0));
+    const hugeGap = sortedParts.some((x, i) => i > 0
+      && (Number(x.y) || 0) - ((Number(sortedParts[i - 1].y) || 0)
+        + (Number(sortedParts[i - 1].fontSize) || 24) * 1.2) > Math.max(220, regionH * 0.30));
+    const panelItem = mine.find((x) => x.id === `${t.id}-panel`);
+    const bandSplit = t.style === 'modern' && !!panelItem && parts.some((x) => {
+      const y = Number(x.y) || 0, b = y + (Number(x.fontSize) || 24) * 1.2;
+      const py = Number(panelItem.y) || 0, pb = py + (Number(panelItem.height) || 0);
+      return Math.min(b, pb) - Math.max(y, py) > (Number(x.fontSize) || 24) * 0.5;
+    }) && !(t.layout === 0 && (Number(panelItem.y) || 0) === 0
+      && parts.every((x) => (Number(x.y) || 0) >= (Number(panelItem.height) || 0) - 2))
+      && !(t.layout === 1 && (Number(panelItem.y) || 0) + (Number(panelItem.height) || 0) >= CH - 2
+      && parts.every((x) => (Number(x.y) || 0) + (Number(x.fontSize) || 24) * 1.2
+        <= (Number(panelItem.y) || 0) + 2));
+    // Note: raw spread vs the default stack height is NOT a
+    // force trigger — a composition-scaled stack legitimately
+    // spreads wider than its defaults, and forcing on it would
+    // re-scale fonts on every commit. Split snapshots show up
+    // as huge gaps / tiny fonts / overlap instead.
+    const brokenForce = tinyStack || overlap || hugeGap || bandSplit
+      || parts.some((x) => brokenIds.has(x.id));
+    const needsRepair = brokenForce || (!stampedSame && (shrunkStack
       || centreOff > 0.08 || occupancy < 0.5 || occupancy > 0.92
-      || actualTop < regionTop - 4 || actualBottom > regionBottom + 4);
+      || actualTop < regionTop - 4 || actualBottom > regionBottom + 4));
     const glyphCap = 800 / Math.max(1, estimatedOfferGlyphWidth(title.text, wantTitleFont));
+    if (brokenForce) {
+      const canonParts = parts.map((x) => {
+        const part = x.id.slice(t.id.length + 1);
+        const ml = t.style === 'modern' ? modernFieldLayout(t, true) : null;
+        const ty = H >= 600 ? R(H * 0.3) : 54;
+        const cy = ml ? (part === 'title' ? ml.titleY : part === 'sub' ? ml.subY
+          : part === 'offer' ? ml.offerY : ml.contactY)
+          : part === 'title' ? ty : part === 'sub' ? ty + (H >= 600 ? 124 : 110)
+          : part === 'offer' ? ty + 244 : ty + 354;
+        return cy + wantFontOf(x) * 1.2;
+      });
+      const canonTop = Math.min(...parts.map((x) => {
+        const part = x.id.slice(t.id.length + 1);
+        const ml = t.style === 'modern' ? modernFieldLayout(t, true) : null;
+        const ty = H >= 600 ? R(H * 0.3) : 54;
+        return ml ? (part === 'title' ? ml.titleY : part === 'sub' ? ml.subY
+          : part === 'offer' ? ml.offerY : ml.contactY)
+          : part === 'title' ? ty : part === 'sub' ? ty + (H >= 600 ? 124 : 110)
+          : part === 'offer' ? ty + 244 : ty + 354;
+      }));
+      stackH = Math.max(1, Math.max(...canonParts) - canonTop);
+    }
     const targetH = regionH * (compressed ? 0.82 : 0.62);
     const scaleFit = compressed ? Math.min(1, targetH / stackH)
       : stackH > regionH * 0.92 ? Math.min(1, (regionH * 0.88) / stackH)
@@ -652,7 +720,18 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const gapStretch = Math.max(1, Math.min(4, targetH / Math.max(1, stackH * scaleFit)));
     const stackSpan = stackH * scaleFit * gapStretch;
     const targetTop = regionTop + (regionH - stackSpan) / 2;
-    const yFor = (x) => targetTop + (baseY(x) - titleBaseY) * scaleFit * gapStretch;
+    const canonY = (x) => {
+      const part = x.id.slice(t.id.length + 1);
+      const ml = t.style === 'modern' ? modernFieldLayout(t, true) : null;
+      if (ml) return part === 'title' ? ml.titleY : part === 'sub' ? ml.subY
+        : part === 'offer' ? ml.offerY : ml.contactY;
+      const ty = H >= 600 ? R(H * 0.3) : 54;
+      return part === 'title' ? ty : part === 'sub' ? ty + (H >= 600 ? 124 : 110)
+        : part === 'offer' ? ty + 244 : ty + 354;
+    };
+    const effBaseY = brokenForce ? canonY : baseY;
+    const effTitleBaseY = brokenForce ? canonY(title) : titleBaseY;
+    const yFor = (x) => targetTop + (effBaseY(x) - effTitleBaseY) * scaleFit * gapStretch;
     portraitStacks.set(t.id, { offset: targetTop - titleBaseY * scaleFit * gapStretch,
       titleY: needsRepair ? yFor(title) : Number(title.y) || 0,
       stackBottom: needsRepair ? targetTop + stackSpan : actualBottom,
@@ -662,7 +741,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       // moving anything, so deliberate placement is preserved.
       if (!stampedSame) for (const x of parts) {
         const prior = textPatches.get(x.id) || {};
-        textPatches.set(x.id, { ...prior, portraitFit: CH, portraitFitV: 5, portraitFitDims: dims });
+        textPatches.set(x.id, { ...prior, portraitFit: CH, portraitFitV: 6, portraitFitDims: dims });
       }
       continue;
     }
@@ -680,18 +759,19 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       // from another board (huge portrait title in landscape)
       // resets to the template size at this scale.
       const curFont = Number(prior.fontSize ?? x.fontSize) || 0;
-      const scaledFont = !compressed && prior.fontSize === undefined
-          && (scaleFit > 1 || curFont < wantFont * 0.85 || curFont > wantFont * scaleFit * 1.05)
-        ? R(wantFont * scaleFit) : undefined;
+      const scaledFont = (brokenForce || prior.fontSize === undefined)
+          && (brokenForce || (!compressed
+            && (scaleFit > 1 || curFont < wantFont * 0.85 || curFont > wantFont * scaleFit * 1.05)))
+        ? Math.max(14, Math.min(R(wantFont * 1.75), R(wantFont * scaleFit))) : undefined;
       const scaledWidth = (part === 'title' || part === 'sub' || part === 'contact')
-          && (scaleFit > 1 || (Number(x.width) || 0) < 600 || (Number(x.width) || 0) > 845)
+          && (brokenForce || scaleFit > 1 || (Number(x.width) || 0) < 600 || (Number(x.width) || 0) > 845)
         ? Math.min(840, R(720 * scaleFit)) : undefined;
-      const patch = { ...prior, y, portraitFit: CH, portraitFitV: 5, portraitFitDims: dims,
+      const patch = { ...prior, y, portraitFit: CH, portraitFitV: 6, portraitFitDims: dims,
         ...(scaledFont ? { fontSize: scaledFont } : shrunk ? { fontSize: wantFont } : {}),
         ...(scaledWidth ? { x: R(450 - scaledWidth / 2), width: scaledWidth }
           : shrunk && (part === 'title' || part === 'sub' || part === 'contact')
             ? { x: 90, width: 720 } : {}),
-        ...(compressed && prior.fontSize === undefined && Number(x.fontSize) > 0
+        ...(compressed && !brokenForce && prior.fontSize === undefined && Number(x.fontSize) > 0
           ? { fontSize: Math.max(14, R(Number(x.fontSize) * scaleFit)) } : {}) };
       if (t.style === 'classic') {
         patch.classicBase = { x: Number(patch.x ?? x.x) || 0, y: y / ratio,

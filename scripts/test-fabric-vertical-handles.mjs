@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { boardOrientation, switchBoardOrientation, orientationTargetSize, canvasHeightFor, estimatedTextLines } from '../src/editor/boardOrientation.js';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fitFieldTemplatePanels } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.7');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.8');
 
 // Square fabric 100x100 -> vertical visibly portrait, reversible.
 const t = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-modern-1')
@@ -98,9 +98,9 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
   // Idempotent + deliberate edit after fit stays.
   const again = fitFieldTemplatePanels(fit, 900, 2700);
   assert.equal(again.find((x) => x.id === title.id).y, title.y, `${bt.id} idempotent`);
-  const moved = fit.map((x) => x.id === title.id ? { ...x, y: x.y + 300 } : x);
+  const moved = fit.map((x) => x.id === title.id ? { ...x, y: x.y + 60 } : x);
   assert.equal(fitFieldTemplatePanels(moved, 900, 2700)
-    .find((x) => x.id === title.id).y, title.y + 300, `${bt.id} deliberate move stays`);
+    .find((x) => x.id === title.id).y, title.y + 60, `${bt.id} deliberate move stays`);
 }
 console.log('PASS banner portrait: stack centred occupancy>=50%, band on edge, idempotent, deliberate edits stay');
 
@@ -119,7 +119,7 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
     const by = (part) => fit.find((x) => x.id === `${bt.id}-${part}`);
     assert.ok(by('sub').y > by('title').y, `${bt.id} ${W}x${CH} old-marker spread re-stacked centred`);
     assert.ok(by('offer').y > by('sub').y, `${bt.id} ${W}x${CH} offer below sub`);
-    assert.equal(by('title').portraitFitV, 5, `${bt.id} new marker version`);
+    assert.equal(by('title').portraitFitV, 6, `${bt.id} new marker version`);
     const panel = by('panel');
     if (panel && bt.layout === 0) {
       assert.equal(panel.y, 0, `${bt.id} band top edge editor`);
@@ -141,9 +141,9 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
     const subPx = editorPointToPdf(pl, 450, by('sub').y).y;
     assert.ok(subPx > titlePx, `${bt.id} PDF stack distributed centred`);
     // Deliberate edit after repair preserved (new marker).
-    const moved = fit.map((x) => x.id === by('title').id ? { ...x, y: x.y + 300 } : x);
+    const moved = fit.map((x) => x.id === by('title').id ? { ...x, y: x.y + 60 } : x);
     assert.equal(fitFieldTemplatePanels(moved, W, CH).find((x) => x.id === by('title').id).y,
-      by('title').y + 300, `${bt.id} deliberate edit after repair stays`);
+      by('title').y + 60, `${bt.id} deliberate edit after repair stays`);
   }
 }
 console.log('PASS banner portrait 0.7.4: old-marker spread force re-stacked both sizes + grown width, band on trim edge in PDF, deliberate edits stay');

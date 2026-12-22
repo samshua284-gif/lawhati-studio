@@ -65,9 +65,9 @@ export function printStripCacheKey({
 } = {}) {
   const state = { h1: 0xdeadbeef, h2: 0x41c6ce57 };
   hashValue({
-    // 0.7.7: key version bumped so strips rendered with the
-    // edge-glued composition / 2 MP strip plan are never reused.
-    v: 11,
+    // 0.7.8: key version bumped so strips rendered with the
+    // split/tiny stack geometry are never reused.
+    v: 12,
     items: items || [],
     canvasWidth, canvasHeight, background, primaryColor,
     print: print || null, orientation: orientation || null,

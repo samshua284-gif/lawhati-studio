@@ -10,7 +10,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight, fi
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.7');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.8');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -298,3 +298,49 @@ for (const needle of [
 ]) assert.ok(app.includes(needle), `wiring: ${needle}`);
 
 console.log('PASS field panel fit + PDF auto-fit (bounds exclude full-frame panels, fills trim portrait/landscape/square): top/bottom gradient band spans grown frame width (fabric 100->150 case exact), classic double frame/stars/rules follow frame edges, all 20 field templates x grown sizes, base identity, texts/user shapes untouched, load/restore/import/growth wiring');
+
+// 0.7.8, Hilal «قماش أفقي وعمودي» after 0.7.7: split stack
+// wearing the SAME-dims fit stamp (orientation snapshot restores
+// geometry only) was skipped; sub/pill tiny overlapping. Broken
+// geometry forces re-stack regardless of marker, all 20
+// templates, landscape + portrait, editor geometry (PDF renders
+// the same items).
+for (const t of FIELD_TEMPLATES) {
+  for (const [W, CH] of [[900, 600], [900, 1350], [900, 900]]) {
+    const dims = `${W}x${CH}`;
+    const split = buildFieldTemplateItems(t, { name: 'x', phone: '1' }).map((x) => {
+      const part = x.id.slice(t.id.length + 1);
+      const geo = { title: [Math.round(CH * 0.08), 92], sub: [Math.round(CH * 0.72), 16],
+        offer: [Math.round(CH * 0.72) + 22, 14], contact: [Math.round(CH * 0.72) + 36, 10],
+        detail: [Math.round(CH * 0.72) + 36, 10] }[part];
+      if (geo && x.type === 'text') return { ...x, y: geo[0], fontSize: geo[1],
+        portraitFitV: 6, portraitFitDims: dims,
+        textDefaults: { ...x.textDefaults, y: geo[0], fontSize: geo[1] } };
+      if (part === 'panel') return { ...x, y: Math.round(CH * 0.45),
+        portraitFitV: 6, portraitFitDims: dims };
+      return { ...x, portraitFitV: 6, portraitFitDims: dims };
+    });
+    const f = fitFieldTemplatePanels(split, W, CH);
+    const g = (part) => f.find((x) => x.id === `${t.id}-${part}`);
+    const parts = ['title', 'sub', 'offer', 'contact', 'detail'].map(g).filter(Boolean);
+    for (let i = 1; i < parts.length; i++)
+      assert.ok(parts[i].y >= parts[i - 1].y + parts[i - 1].fontSize * 1.05,
+        `${t.id} ${dims}: stack ordered no overlap ${parts[i - 1].id}->${parts[i].id}`);
+    assert.ok(g('sub').fontSize >= 24, `${t.id} ${dims}: sub font restored ${g('sub').fontSize}`);
+    assert.ok(g('offer').fontSize >= 20, `${t.id} ${dims}: offer font restored ${g('offer').fontSize}`);
+    if (g('contact')) assert.ok(g('contact').fontSize >= 17,
+      `${t.id} ${dims}: contact font restored ${g('contact').fontSize}`);
+    if (t.style === 'modern') {
+      const panel = g('panel');
+      assert.equal(t.layout === 0 ? panel.y : panel.y + panel.height,
+        t.layout === 0 ? 0 : CH, `${t.id} ${dims}: band on edge, not splitting stack`);
+      for (const x of parts) {
+        const inBand = x.y < panel.y + panel.height - 2
+          && x.y + x.fontSize * 1.2 > panel.y + 2;
+        assert.ok(!inBand, `${t.id} ${dims}: ${x.id} clear of band`);
+      }
+    }
+    assert.equal(fitFieldTemplatePanels(f, W, CH), f, `${t.id} ${dims}: idempotent`);
+  }
+}
+console.log('PASS 0.7.8 split/tiny/overlap stack wearing same-dims stamp force re-stacked: all 20 templates landscape/portrait/square, fonts restored, band clear, idempotent');
