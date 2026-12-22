@@ -13,7 +13,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.38');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.39');
 const classics = FIELD_TEMPLATES.filter((t) => t.style === 'classic');
 assert.equal(classics.length, 10, '10 classic field templates');
 
@@ -204,8 +204,62 @@ for (const t of classics) {
     'modern pale title without classic frame untouched');
 }
 
+// 0.7.39, Hilal «كلاسيكي قديم للبنر المربع الداخلي لايتوسع»:
+// banner classic at 200% (board 1800x600) — inner frame and
+// writing stayed at base 900x300 geometry in the top of the
+// grown board because saved userMoved flags (commit marks any
+// geometry change, including auto-fit) froze frame bars, stars
+// and classic texts. All 10 classic templates, both
+// orientations, grown/portrait/compressed boards: a frozen-flag
+// design now expands exactly like an unflagged one, flags are
+// stripped from structural decoration, and a deliberate title
+// move is preserved proportionally (same board same place,
+// shrink back restores his relative place).
+{
+  let cells = 0;
+  for (const t of classics) {
+    const H = fieldTemplateCanvasHeight(t);
+    const base = buildFieldTemplateItems(t, {});
+    const frozen = base.map((x) => ({ ...x, userMovedElement: true,
+      ...(x.type === 'shape' ? { userMovedShape: true } : {}) }));
+    for (const [W, CH] of [[900, H], [1800, H * 2], [1575, Math.round(H * 1.75)],
+        [900, H * 3], [900, Math.max(150, Math.round(H / 2))], [1350, H], [1800, 600]]) {
+      cells++;
+      const plain = fitFieldTemplatePanels(base, W, CH);
+      const fixed = fitFieldTemplatePanels(frozen, W, CH);
+      for (const bar of classicFrameBars(t, W, CH)) {
+        const got = fixed.find((x) => x.id === `${t.id}-${bar.part}`);
+        assert.deepEqual([got.x, got.y, got.width, got.height],
+          [bar.x, bar.y, bar.width, bar.height],
+          `${t.id} ${W}x${CH}: frozen ${bar.part} expands with board`);
+        assert.equal(got.userMovedShape, undefined,
+          `${t.id} ${W}x${CH}: ${bar.part} flag stripped`);
+      }
+      for (const x of plain) {
+        const y = fixed.find((z) => z.id === x.id);
+        for (const k of ['x', 'y', 'width', 'height', 'fontSize'])
+          if (x[k] !== undefined)
+            assert.ok(Math.abs((x[k] || 0) - (y[k] || 0)) <= 1,
+              `${t.id} ${W}x${CH}: frozen ${x.id} ${k} ${y[k]} == plain ${x[k]}`);
+      }
+    }
+  }
+  assert.equal(cells, 70, '0.7.39 classic frozen-frame matrix cells');
+  const t = FIELD_TEMPLATES.find((x) => x.id === 'field-banner-classic-frame');
+  const grown = fitFieldTemplatePanels(buildFieldTemplateItems(t, {}), 1800, 600);
+  const moved = grown.map((x) => x.id.endsWith('-title')
+    ? { ...x, x: x.x + 40, userMovedElement: true } : x);
+  assert.equal(fitFieldTemplatePanels(moved, 1800, 600)
+    .find((x) => x.id.endsWith('-title')).x,
+    grown.find((x) => x.id.endsWith('-title')).x + 40,
+    'deliberate classic title move kept at same board');
+  assert.ok(Math.abs(fitFieldTemplatePanels(moved, 900, 300)
+    .find((x) => x.id.endsWith('-title')).x - 110) <= 2,
+    'deliberate classic title move preserved proportionally on shrink');
+}
+
 // Strip cache key bumped: broken-frame strips never reused.
 const cache = readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8');
-assert.match(cache, /v: 38,/, 'strip cache key v38');
+assert.match(cache, /v: 39,/, 'strip cache key v39');
 
 console.log('PASS classic frame: 10 classic templates, 8 filled continuous bars, content scales/centres with grown frame, stars on corners, title contrast >=4.5, saved stroked rings + pale title repaired, deliberate readable colour untouched, PDF frame inside trim all sizes/orientations, cache v5');

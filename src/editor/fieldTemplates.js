@@ -1273,8 +1273,66 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     // manufacture a crop (and then override his measurement)
     // when the size he set already fits uncropped.
     const userGeo = !!(it.userMovedElement || it.userMovedShape);
-    const eff = userGeo ? it
+    let eff = userGeo ? it
       : textPatches.has(it.id) ? { ...it, ...textPatches.get(it.id) } : it;
+    // 0.7.39: classic content scales with the board in the
+    // classic branch below, so glyph fit must judge the FINAL
+    // scaled geometry, not the saved base font — a deliberate
+    // huge title that fits at base font crops once scaled to a
+    // grown board. A geometry patch already carries final
+    // geometry; a stamp-only patch does not.
+    const priorPatch = textPatches.get(it.id);
+    // Deliberate classic geometry (deviating from its base)
+    // is judged scaled as his own; auto geometry follows the
+    // composition patch. Same distinction as preservation below.
+    const classicDeliberate = (() => {
+      if (t.style !== 'classic' || !userGeo) return false;
+      const prev = Number(it.classicScale) || 1, prevY = Number(it.classicScaleY) || prev;
+      const base = it.classicBase || (it.textDefaults ? {
+        x: Number(it.textDefaults.x) / prev, y: Number(it.textDefaults.y) / prevY,
+        width: Number(it.textDefaults.width) / prev,
+        fontSize: Number(it.textDefaults.fontSize) / prev } : null);
+      if (!base || ![base.x, base.y, base.width].every(Number.isFinite)) return true;
+      return Math.abs((Number(it.x) || 0) - base.x * prev) > 1.5
+        || Math.abs((Number(it.y) || 0) - base.y * prevY) > 1.5
+        || Math.abs((Number(it.width) || 0) - base.width * prev) > 1.5
+        || (Number.isFinite(base.fontSize)
+          && Math.abs((Number(it.fontSize) || 0) - base.fontSize * prev) > 1.5);
+    })();
+    const patchIsFinal = !classicDeliberate && priorPatch && Object.keys(priorPatch)
+      .some((k) => !['portraitFit', 'portraitFitV', 'portraitFitDims'].includes(k))
+      && (t.style !== 'classic' || priorPatch.portraitFitDims === `${W}x${CH}`
+        || Number(priorPatch.classicScale) === W / 900);
+    if (patchIsFinal && t.style === 'classic') eff = { ...it, ...priorPatch };
+    // Deliberate classic geometry that crops once scaled to
+    // this board is broken geometry: the composition re-stack
+    // patch (already uncropped) wins whole, so refit is stable
+    // instead of glyph-shrinking first and re-stacking second.
+    if (classicDeliberate && priorPatch?.portraitFitDims === `${W}x${CH}`
+        && Number(priorPatch.fontSize) > 0) {
+      const restack = { ...it, ...priorPatch };
+      const safe = Math.min(840 * Math.max(1, W / 900), Math.max(200, W - 60));
+      const gw = Math.max(...String(restack.text || '').split(/\s+/)
+        .map((word) => estimatedOfferGlyphWidth(word, restack.fontSize) * 1.35), 0);
+      const prev = Number(it.classicScale) || 1;
+      const scaledGlyph = Math.max(...String(it.text || '').split(/\s+/)
+        .map((word) => estimatedOfferGlyphWidth(word,
+          (Number(it.fontSize) || 24) * (W / 900) / prev) * 1.35), 0);
+      if (scaledGlyph > safe && gw <= safe
+          && (Number(restack.x) || 0) >= -2
+          && (Number(restack.x) || 0) + (Number(restack.width) || 0) <= Math.max(W, 900) + 2) {
+        glyphFitIds.add(it.id);
+        continue;
+      }
+    }
+    if (t.style === 'classic' && !patchIsFinal) {
+      const prev = Number(it.classicScale) || 1, prevY = Number(it.classicScaleY) || prev;
+      const sx = (W / 900) / prev, sy = (CH / fieldTemplateCanvasHeight(t)) / prevY;
+      if (sx !== 1 || sy !== 1) eff = { ...eff,
+        x: R((Number(eff.x) || 0) * sx), y: R((Number(eff.y) || 0) * sy),
+        width: R((Number(eff.width) || 0) * sx),
+        fontSize: Math.max(8, R((Number(eff.fontSize) || 24) * sx)) };
+    }
     const safeW = Math.min(840 * (t.style === 'classic' ? Math.max(1, W / 900) : 1), Math.max(200, W - 60));
     const centre = W <= 900 ? 450 : (Number(eff.x) || 0) + (Number(eff.width) || 0) / 2;
     let font = Number(eff.fontSize) || 24;
@@ -1293,7 +1351,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     if (t.style === 'classic' && eff.classicBase
         && (Number(eff.classicBase.x) || 0) >= -2
         && (Number(eff.classicBase.x) || 0) + (Number(eff.classicBase.width) || 0) <= 902
-        && glyphW(Number(eff.classicBase.fontSize) || font) <= 840) continue;
+        && glyphW(Number(eff.classicBase.fontSize) || font) * (W / 900) <= safeW) continue;
     // Composition patch already fits: keep it (do not let
     // userMoved preservation restore the cropped original).
     if ((Number(eff.x) || 0) >= -2
@@ -1303,13 +1361,17 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const width = Math.min(safeW, Math.max(200, R(glyphW(font)) + 24,
       Math.min(safeW, Number(eff.width) || 0)));
     const x = R(centre - width / 2);
-    const patch = { ...(userGeo ? {} : textPatches.get(it.id) || {}), x, width, fontSize: font };
+    const patch = { ...(userGeo ? {} : textPatches.get(it.id) || {}), x, width, fontSize: font,
+      // Classic eff is final scaled geometry; carry its y or
+      // the glyph patch would strand the text at its saved y.
+      ...(t.style === 'classic' ? { y: R(Number(eff.y) || 0) } : {}) };
     if (t.style === 'classic') {
       // Keep the stored base in step with the shrunk geometry,
       // or the classic scaling branch would restore the cropped
       // font on the next fit / width change.
-      const cs = Number(eff.classicScale) || 1;
-      const csy = Number(eff.classicScaleY) || cs;
+      const cs = patchIsFinal ? (Number(eff.classicScale) || 1) : W / 900;
+      const csy = patchIsFinal ? (Number(eff.classicScaleY) || cs)
+        : CH / fieldTemplateCanvasHeight(t);
       patch.classicBase = { ...(eff.classicBase || {}),
         x: x / cs, y: (Number(patch.y ?? eff.y) || 0) / csy,
         width: width / cs, fontSize: font / cs };
@@ -1323,7 +1385,32 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
   // band. A user move/resize of ANY element is preserved:
   // template repair never re-geometries it (panel extension
   // x/width alone still applies below).
+  // 0.7.39: a classic text whose geometry still exactly
+  // matches its stored classicBase (or its stamped defaults)
+  // was never deliberately moved — the flag came from an
+  // auto-fit commit — so composition re-stack/expansion may
+  // move it like an unflagged text, in both orientations. A
+  // classic text deviating from its base is his measurement
+  // and keeps the preservation below (scaled proportionally
+  // by the classic branch, never snapped back).
+  const classicAutoGeometry = (it) => {
+    if (!it || it.type !== 'text' || typeof it.id !== 'string') return false;
+    const t = FIELD_TEMPLATES.find((x) => x.style === 'classic' && it.id.startsWith(`${x.id}-`));
+    if (!t) return false;
+    const prev = Number(it.classicScale) || 1, prevY = Number(it.classicScaleY) || prev;
+    const base = it.classicBase || (it.textDefaults ? {
+      x: Number(it.textDefaults.x) / prev, y: Number(it.textDefaults.y) / prevY,
+      width: Number(it.textDefaults.width) / prev,
+      fontSize: Number(it.textDefaults.fontSize) / prev } : null);
+    if (!base || ![base.x, base.y, base.width].every(Number.isFinite)) return false;
+    return Math.abs((Number(it.x) || 0) - base.x * prev) <= 1.5
+      && Math.abs((Number(it.y) || 0) - base.y * prevY) <= 1.5
+      && Math.abs((Number(it.width) || 0) - base.width * prev) <= 1.5
+      && (base.fontSize === undefined || !Number.isFinite(base.fontSize)
+        || Math.abs((Number(it.fontSize) || 0) - base.fontSize * prev) <= 1.5);
+  };
   for (const it of items || []) if ((it?.userMovedElement || it?.userMovedShape) && !glyphFitIds.has(it.id)
+      && !classicAutoGeometry(it)
       && !spacingFixedIds.has(it.id) && !brokenTextIds.has(it.id)
       && !(it.type === 'text' && (it.hidden || (Number(it.opacity ?? 1) || 0) < 0.05))) {
     textPatches.delete(it.id);
@@ -1361,9 +1448,19 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     if (it && typeof it.id === 'string') {
       const t = FIELD_TEMPLATES.find((x) => it.id.startsWith(`${x.id}-`));
       const part = t ? it.id.slice(t.id.length + 1) : '';
-      if ((it.userMovedElement || it.userMovedShape) && t && t.style === 'classic'
-          && !brokenTextIds.has(it.id)
-          && ['title', 'sub', 'offer', 'contact', 'detail', 'rule-top', 'rule-bottom'].includes(part)) return [it];
+      // 0.7.39, Hilal «كلاسيكي قديم للبنر المربع الداخلي
+      // لايتوسع» (banner classic at 200%, board 1800x600): the
+      // inner frame and its writing stayed at the base 900x300
+      // geometry in the top of the grown board. Cause: saved
+      // userMoved flags (commit marks any geometry change, so
+      // auto-fit/orientation/restore changes carry them too)
+      // froze classic texts/rules here and frame bars/stars in
+      // the shape branch below. Classic composition now scales
+      // with the board regardless of those flags, all fields/
+      // templates/orientations; a deliberate move is preserved
+      // proportionally through classicBase (same board = same
+      // place, grown board = same relative place, back to 100%
+      // restores it), so his measurements are not lost.
       if (t && t.style === 'classic'
           && ['title', 'sub', 'offer', 'contact', 'detail', 'rule-top', 'rule-bottom'].includes(part)) {
         if (!it.effectDefaults) {
@@ -1539,7 +1636,8 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       // filled bars, anchored to the base design.
       changed = true;
       return classicFrameBars(t, W, CH).filter((bar) => bar.part.startsWith(`${part}-`))
-        .map((bar) => ({ ...it, id: `${t.id}-${bar.part}`, shapeKind: 'rectangle',
+        .map((bar) => ({ ...it, userMovedElement: undefined, userMovedShape: undefined,
+          id: `${t.id}-${bar.part}`, shapeKind: 'rectangle',
           x: bar.x, y: bar.y, width: bar.width, height: bar.height,
           fill: bar.colour, stroke: bar.colour, strokeWidth: 0,
           gradientStops: undefined, gradientPreset: undefined, gradientDirection: undefined }));
@@ -1578,13 +1676,52 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
             : patch.opacity ?? it.effectDefaults?.geometry?.opacity ?? it.opacity ?? 1 };
     const stampedDefaults = { ...(patch.effectDefaults || it.effectDefaults || {}),
       geometry: canonGeometry };
-    if (it.userMovedShape && part !== 'panel') {
+    // 0.7.39: structural template decoration — classic frame
+    // bars, corner stars and rules — always follows the
+    // board (the modern panel already did), whatever
+    // saved userMoved flag it carries; the flags are stripped
+    // so they cannot freeze it again after save/reopen. A dot
+    // or any other shape he moved keeps his place (0.7.17/33).
+    const structural = /^frame-(outer|inner)-(top|bottom|left|right)$/.test(part)
+      || part.startsWith('star-') || part === 'rule-top' || part === 'rule-bottom';
+    // A structural piece whose geometry is exactly canonical
+    // at some board scale was auto-placed (flag from an
+    // auto-fit commit) and expands; one deviating from every
+    // canonical scale is his deliberate resize and is preserved
+    // (0.7.17 user geometry, all elements/templates).
+    const structuralAuto = (() => {
+      if (!structural || t.style !== 'classic') return false;
+      const near = (a, b) => Math.abs(a - b) <= Math.max(2, Math.abs(b) * 0.02);
+      if (part.startsWith('star-')) {
+        const cx = (Number(it.x) || 0) + (Number(it.width) || 0) / 2;
+        const cy = (Number(it.y) || 0) + (Number(it.height) || 0) / 2;
+        const sx = cx / (part.endsWith('l') ? m : 900 - m);
+        const sy = cy / (part.includes('-t') ? m : H - m);
+        return sx > 0 && sy > 0
+          && near(Number(it.width) || 0, Math.max(34, R(34 * sx)))
+          && near(Number(it.height) || 0, Math.max(34, R(34 * sx)));
+      }
+      const baseBar = classicFrameBars(t).find((b) => b.part === part);
+      if (!baseBar) return false;
+      const sx = (Number(it.width) || 0) / baseBar.width;
+      const horizontal = part.endsWith('-top') || part.endsWith('-bottom');
+      const sy = horizontal
+        ? (baseBar.y > 0 ? (Number(it.y) || 0) / baseBar.y : 1)
+        : (Number(it.height) || 0) / baseBar.height;
+      return sx > 0 && sy > 0
+        && near(Number(it.x) || 0, baseBar.x * sx)
+        && near(Number(it.y) || 0, baseBar.y * sy)
+        && near(Number(it.height) || 0, horizontal ? baseBar.height * sx : baseBar.height * sy);
+    })();
+    if (it.userMovedShape && part !== 'panel' && !(structural && structuralAuto)) {
       if (JSON.stringify(it.effectDefaults) === JSON.stringify(stampedDefaults)) return [it];
       changed = true;
       return [{ ...it, effectDefaults: stampedDefaults }];
     }
-    patch = { ...patch, effectDefaults: stampedDefaults };
-    if (Object.entries(patch).every(([k, v]) => typeof v === 'string' ? it[k] === v
+    patch = { ...patch, effectDefaults: stampedDefaults,
+      ...(structural && structuralAuto ? { userMovedElement: undefined, userMovedShape: undefined } : {}) };
+    if (Object.entries(patch).every(([k, v]) => v === undefined ? it[k] === undefined
+      : typeof v === 'string' ? it[k] === v
       : v && typeof v === 'object' ? JSON.stringify(it[k]) === JSON.stringify(v)
       : Number(it[k]) === v)) return [it];
     changed = true;
