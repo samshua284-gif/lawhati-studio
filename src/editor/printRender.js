@@ -323,7 +323,14 @@ export function editorPointToPdf(placement, x, y) {
 export function bandStripRect(placement, panel, strip) {
   if (!placement || !panel || !strip) return null;
   const top = placement.destY + (Number(panel.y) || 0) * placement.scale;
-  const height = Math.max(1, (Number(panel.height) || 0) * placement.scale);
+  // 0.7.18, Hilal «اين اختفت الكتابه» / «ولكنها كانت ظاهره في
+  // المحرر»: the PDF band covered the whole page and hid texts
+  // that were visible in the editor. Cap its painted height at
+  // the template band proportion (16% of the board) whatever a
+  // saved height says, and App paints it BEFORE the design
+  // slice so texts are always above it.
+  const height = Math.max(1, Math.min((Number(panel.height) || 0) * placement.scale,
+    0.16 * (placement.destHeight || Infinity)));
   const y0 = Math.max(strip.y, top), y1 = Math.min(strip.y + strip.height, top + height);
   if (y1 <= y0) return null;
   return { x: 0, y: y0 - strip.y, width: placement.pageWidthPx, height: y1 - y0,

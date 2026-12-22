@@ -735,9 +735,14 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
     const slice=stripDesignSlice(placement,strip);
     if(slice){
      const sliceCanvas=stage.toCanvas({x:(slice.srcX||0)*stageScale,y:slice.srcY*stageScale,width:Math.max(1,(slice.srcWidth||canvasWidth)*stageScale),height:Math.max(1,slice.srcHeight*stageScale),pixelRatio:placement.scale/stageScale});
-     ctx.drawImage(sliceCanvas,slice.destX,slice.destY,slice.destWidth,slice.destHeight);
-     // 0.7.17: transparent band extends to both page edges.
+     // 0.7.18, Hilal «اين اختفت الكتابه» / «ولكنها كانت ظاهره
+     // في المحرر»: the transparent band extension is painted
+     // BEFORE the design slice, never over it — texts above the
+     // band always in PDF, exactly as in the editor. The slice
+     // (band behind texts inside the board) covers the middle;
+     // the extension remains only outside the board edges.
      for(const panel of items.filter(x=>!x.hidden&&x.type==='shape'&&/-panel$/.test(x.id))){const br=bandStripRect(placement,panel,strip);if(!br)continue;ctx.save();ctx.globalAlpha=br.opacity;const stops=Array.isArray(br.gradientStops)?br.gradientStops:null;if(stops&&stops.length>=4){const g=ctx.createLinearGradient(0,0,br.width,0);for(let i=0;i+1<stops.length;i+=2)g.addColorStop(Math.min(1,Math.max(0,Number(stops[i])||0)),stops[i+1]);ctx.fillStyle=g;}else ctx.fillStyle=br.fill;ctx.fillRect(br.x,br.y,br.width,br.height);ctx.restore();}
+     ctx.drawImage(sliceCanvas,slice.destX,slice.destY,slice.destWidth,slice.destHeight);
      sliceCanvas.width=0;sliceCanvas.height=0;
      signatureItems.forEach(x=>drawSignatureStrokes(ctx,x,placement,strip.y));
     }

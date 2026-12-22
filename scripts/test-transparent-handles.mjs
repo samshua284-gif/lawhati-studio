@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const src=fs.readFileSync(new URL('../src/editor/DesignCanvas.jsx',import.meta.url),'utf8');
 const pkg=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8'));
-assert.equal(pkg.version,'0.7.17');
+assert.equal(pkg.version,'0.7.18');
 assert.match(src,/anchorFill="rgba\(0,0,0,0\)"/,'handles must have transparent fill');
 assert.doesNotMatch(src,/anchorFill=\{[^}]*#(171411|fff8e6)/,'old opaque handle fills must be gone');
 assert.match(src,/anchorStroke="#e9b94f"/,'gold handle border stays visible');

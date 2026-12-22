@@ -1250,9 +1250,15 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       // للاعلى»: a panel he deliberately dragged stays where
       // he put it (full width both edges, clamped in board);
       // only an unmoved saved panel is pinned to its edge.
+      // 0.7.18, Hilal «اين اختفت الكتابه»: a saved band whose
+      // height had grown to cover the whole board hid the texts
+      // (white on the pink gradient) in the PDF/preview. The
+      // band keeps its template height always — extension is
+      // width only, his dragged y stays — so it can never cover
+      // the writing, saved designs repaired, all templates.
       const userY = it.userMovedPanel
-        ? Math.max(0, Math.min(CH - (it.userMovedShape && Number(it.height) > 0 ? R(Number(it.height)) : bandH), R(Number(it.y) || 0))) : null;
-      patch = { x: 0, y: userY ?? (t.layout === 0 ? 0 : CH - bandH), width: W, height: it.userMovedShape && Number(it.height) > 0 ? R(Number(it.height)) : bandH };
+        ? Math.max(0, Math.min(CH - bandH, R(Number(it.y) || 0))) : null;
+      patch = { x: 0, y: userY ?? (t.layout === 0 ? 0 : CH - bandH), width: W, height: bandH };
     } else if (part === 'bar' && t.style === 'modern') {
       // 0.6.8, Hilal's PDF: accent bar at the far right edge, not
       // centred under the band. Centring it on the GROWN canvas

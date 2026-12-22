@@ -11,7 +11,7 @@ import { designContentBounds, planDesignPlacement, editorPointToPdf, bandStripRe
 import { planPrintPdf } from '../src/editor/printPdf.js';
 import { shapeResetPlan, elementResetPlan } from '../src/editor/sectionResets.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.17');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.18');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -688,8 +688,46 @@ for (const t of FIELD_TEMPLATES) {
   for (const want of resized) {
     const got = f.find((x) => x.id === want.id);
     assert.ok(got, `${want.id} kept`);
-    if (/-panel$/.test(want.id)) assert.deepEqual([got.x, got.width, got.y, got.height], [0, 900, Math.min(want.y, 900-want.height), want.height], `${want.id} panel extension + user y/height`);
+    if (/-panel$/.test(want.id)) { const t = FIELD_TEMPLATES.find((x) => want.id.startsWith(`${x.id}-`)); const bandH = Math.min(Math.round(fieldTemplateCanvasHeight(t) * 0.16), Math.round(900 * 0.16)); assert.deepEqual([got.x, got.width, got.y, got.height], [0, 900, Math.min(want.y, 900-bandH), bandH], `${want.id} panel extension + user y, template height (0.7.18)`); }
     else assert.deepEqual([got.x, got.y, got.width, got.height, got.fontSize], [want.x, want.y, want.width, want.height, want.fontSize], `${want.id} user geometry preserved`);
   }
 }
 console.log('PASS 0.7.17 user move/resize preserved all elements/templates');
+
+// 0.7.18, Hilal «اين اختفت الكتابه» / «ولكنها كانت ظاهره في
+// المحرر»: saved band height covering the whole board hid the
+// texts in PDF/preview. Band height = template height always,
+// texts above band in editor (panel layer first) and PDF (band
+// painted before the design slice), all modern templates,
+// portrait/landscape/grown, saved forced.
+{
+  const app = readSrc('src/App.jsx', 'utf8');
+  const bandPaint = app.indexOf('bandStripRect(placement,panel,strip)');
+  const slicePaint = app.indexOf('ctx.drawImage(sliceCanvas');
+  assert.ok(bandPaint > 0 && slicePaint > bandPaint, 'PDF: band painted before design slice, texts above');
+  const canvas = readSrc('src/editor/DesignCanvas.jsx', 'utf8');
+  assert.ok(canvas.indexOf('-panel$/') < canvas.indexOf('clipX={FRAME_INSET}'), 'editor: panel layer behind texts');
+}
+for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
+  for (const [W, CH] of [[900, 1350], [900, 2700], [900, 300], [900, 900], [1575, 2363], [1575, 4725]]) {
+    const base = fitFieldTemplatePanels(buildFieldTemplateItems(t, { name: 'x'.repeat(20), phone: '1' }), W, CH);
+    const p0 = base.find((x) => x.id === `${t.id}-panel`);
+    const saved = base.map((x) => x.id === p0.id
+      ? { ...x, x: 0, width: W, y: 0, height: CH, userMovedPanel: true, userMovedShape: true, userMovedElement: true } : x);
+    const f = fitFieldTemplatePanels(saved, W, CH);
+    const panel = f.find((x) => x.id === p0.id);
+    const bandH = Math.min(Math.round(fieldTemplateCanvasHeight(t) * 0.16), Math.round(CH * 0.16));
+    assert.deepEqual([panel.x, panel.width, panel.height], [0, W, bandH], `${t.id} ${W}x${CH}: band template height, never covering`);
+    assert.ok(panel.height <= CH * 0.16 + 1, `${t.id} ${W}x${CH}: band <=16% of board`);
+    // Texts still present above it.
+    assert.ok(f.some((x) => x.type === 'text' && x.id === `${t.id}-title`), `${t.id}: title kept`);
+    // PDF: even an unfitted huge saved height is capped.
+    const bounds = designContentBounds(f, W, CH, { background: t.bg });
+    const plan = planPrintPdf({ widthCm: 100, heightCm: 100 * CH / W, bleedMm: 5 });
+    const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan, bounds });
+    const br = bandStripRect(pl, { ...panel, height: CH * 3 }, { y: 0, height: pl.pageHeightPx });
+    assert.ok(br && br.height <= 0.16 * pl.destHeight + 1, `${t.id} ${W}x${CH}: PDF band height capped ${br?.height} vs ${pl.destHeight}`);
+    assert.ok(br.x === 0 && br.width === pl.pageWidthPx, `${t.id} ${W}x${CH}: PDF band both page edges`);
+  }
+}
+console.log('PASS 0.7.18 band height preserved never covering, texts above band editor+PDF: all modern templates');
