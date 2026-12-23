@@ -67,7 +67,7 @@ export function printStripCacheKey({
   hashValue({
     // 0.7.10: key version bumped so strips rendered with the
     // tight Arabic line spacing (shadda overlap) are never reused.
-    v: 56, // 0.7.56: one coloured top band in the 39 activity + 5 paper templates too; old strips never reused
+    v: 57, // 0.7.57: one coloured top band in the 39 activity + 5 paper templates too; old strips never reused
     items: items || [],
     canvasWidth, canvasHeight, background, primaryColor,
     print: print || null, orientation: orientation || null,

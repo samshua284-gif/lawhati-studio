@@ -6,7 +6,7 @@ import { pickExactElement, pointOnExactElement, pointOnTextGlyphs } from '../src
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight } from '../src/editor/fieldTemplates.js';
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.56');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.57');
 
 // Long text box, short centred word: beside the word misses,
 // on the word hits — landscape and portrait boards.

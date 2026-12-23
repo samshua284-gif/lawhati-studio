@@ -13,7 +13,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fitFieldTemplatePanels } from
 import { planPrintPdf } from '../src/editor/printPdf.js';
 import { designContentBounds, planDesignPlacement, bandStripRect } from '../src/editor/printRender.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.56');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.57');
 const near = (a, b, tol = 1.5) => Math.abs(a - b) <= tol;
 let modern = 0, classic = 0;
 
@@ -103,7 +103,7 @@ assert.ok(modern >= 50 && classic >= 50, `matrix covered modern=${modern} classi
   const app = readFileSync('src/App.jsx', 'utf8');
   assert.ok(app.indexOf('bandStripRect(placement,panel,strip)')
     < app.indexOf('ctx.drawImage(sliceCanvas'), 'band before slice, texts above');
-  assert.ok(readFileSync('src/editor/printStripCache.js', 'utf8').includes('v: 56'),
-    'strip cache v54, old bleed strips never reused');
+  assert.ok(readFileSync('src/editor/printStripCache.js', 'utf8').includes('v: 57'),
+    'strip cache v57, old bleed strips never reused');
 }
 console.log(`PASS 0.7.34 band gradient extends into bleed (whole/top/bottom), middle band at his size, all fields/templates/orientations modern=${modern} classic=${classic}`);

@@ -411,6 +411,11 @@ export default function App(){
     commit(applyCompanyDataAll(t,copy(itemsRef.current),company));
     setTool('text');setNotice(tr("رجعت آخر بيانات شركة معبّأة إلى قالب ")+t.name+tr("."),3000);return;
    }
+   // 0.7.57: even staying in the same template, a saved
+   // design missing its top band gains it (Hilal: «هذا
+   // القالب ليس به شريط ملون»).
+   const ensured=applyCompanyDataAll(t,copy(itemsRef.current),company);
+   if(JSON.stringify(ensured)!==JSON.stringify(itemsRef.current))commit(ensured);
    setTool('text');setNotice(tr("أنت في قالب ")+t.name+tr(" وآخر تعديل مكتوب فيه محفوظ."),3000);return;
   }
   const snap=await loadTemplateSnapshot(t.id).catch(()=>null);
@@ -420,6 +425,10 @@ export default function App(){
   // template, so it IS its last written edit; do not wipe it fresh.
   if(inferTemplateIdFromItems(itemsRef.current,PAPER_TEMPLATES,TEMPLATE_VARIANTS,FIELD_TEMPLATES)===t.id){
    resetGuardRef.current=new Set();setTool('text');
+   // 0.7.57: the upgrade path too — band/company completed,
+   // his written edit kept whole.
+   const ensured=applyCompanyDataAll(t,copy(itemsRef.current),company);
+   if(JSON.stringify(ensured)!==JSON.stringify(itemsRef.current)){commit(ensured);itemsRef.current=ensured;}
    await saveTemplateMemoryNow(t.id,templateStateNow(),new Set());
    setNotice(tr("رجع آخر تعديل مكتوب لقالب ")+t.name+tr(" كما تركته."),3000);return;
   }

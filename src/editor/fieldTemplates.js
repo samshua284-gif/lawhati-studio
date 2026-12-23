@@ -976,12 +976,34 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
             ? Math.max(0, Math.min(CH - height, Number(x.y) || 0)) : 0;
           const patch = { x: 0, y, width: W, height,
             ...(x.userMovedPanel ? {} : { rotation: 0 }),
+            // 0.7.57: a panel saved hidden/faded before the
+            // 57 stamp is the missing band — visible once.
+            ...(Number(x.topBandV) < 57
+              && (x.hidden || !(Number(x.opacity ?? 1) > 0.05))
+              ? { hidden: false, opacity: 1 } : {}),
             bandMaxHeight: Math.max(8, CH) };
           if (Object.keys(patch).some((k) => x[k] !== patch[k])) {
             changed = true; next.push({ ...x, ...patch }); continue;
           }
         }
         next.push(x);
+      }
+      // 0.7.57: a board-covering background shape saved
+      // above the band hid it whole (band present, board
+      // plain). The band rides above covering shapes and
+      // below the writing/logo, every orientation.
+      const panelAt = next.findIndex(isOwnPanel);
+      if (panelAt >= 0) {
+        const covers = (x) => x && x.type === 'shape' && !isOwnPanel(x)
+          && (Number(x.width) || 0) >= W * 0.55
+          && (Number(x.height) || 0) >= CH * 0.55
+          && (Number(x.y) || 0) <= (Number(next[panelAt].y) || 0);
+        if (next.slice(panelAt + 1).some(covers)) {
+          const [panel] = next.splice(panelAt, 1);
+          const firstText = next.findIndex((x) => x && x.type === 'text');
+          next.splice(firstText >= 0 ? firstText : next.length, 0, panel);
+          changed = true;
+        }
       }
       if (changed) items = next;
     }

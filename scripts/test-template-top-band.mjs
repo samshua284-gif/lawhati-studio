@@ -15,7 +15,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fitFieldTemplatePanels,
 import { bandStripRect } from '../src/editor/printRender.js';
 import { switchBoardOrientation } from '../src/editor/boardOrientation.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.56');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.57');
 assert.equal(TEMPLATE_VARIANTS.length, 39);
 assert.equal(PAPER_TEMPLATES.length, 5);
 assert.equal(FIELD_TEMPLATES.length, 20);
@@ -107,6 +107,38 @@ for (const t of TEMPLATE_VARIANTS) {
     `${t.id} moved/sized band preserved, full width`); checks++;
 }
 
+// 0.7.57, Hilal «هذا القالب ليس به شريط ملون»: saved
+// designs stamped 56 WITHOUT the panel, with a hidden/
+// faded/tiny panel, or with the panel covered by a
+// board-covering background shape regain a visible band
+// in the template's own colour — every activity template.
+for (const t of TEMPLATE_VARIANTS) {
+  const filled = buildActivityTemplateItems(t, company);
+  const stampedNoPanel = filled.filter((x) => !/-panel$/.test(x.id))
+    .map((x) => ({ ...x, topBandV: 56 }));
+  assertOneTopBand(t, ensureTemplateTopBand(t, stampedNoPanel),
+    `${t.id} stamped-56 missing band regained`);
+  const hidden = filled.map((x) => /-panel$/.test(x.id)
+    ? { ...x, topBandV: 56, hidden: true, opacity: 0, height: 2 } : x);
+  const unhidden = ensureTemplateTopBand(t, hidden)
+    .find((x) => /-panel$/.test(x.id));
+  assert.ok(unhidden && !unhidden.hidden && unhidden.opacity === 1
+    && unhidden.height >= 16, `${t.id} hidden band visible again`);
+  checks++;
+  const covered = [filled[0],
+    { id: 'bg-cover', type: 'shape', shapeKind: 'rectangle',
+      x: 0, y: 0, width: 900, height: 900, fill: t.bg },
+    ...filled.slice(1)];
+  const fitted = fitFieldTemplatePanels(covered, 900, 900);
+  const panelAt = fitted.findIndex((x) => /-panel$/.test(x.id));
+  const coverAt = fitted.findIndex((x) => x.id === 'bg-cover');
+  assert.ok(panelAt > coverAt, `${t.id} band above covering background`);
+  checks++;
+  assert.ok(fitted.slice(0, panelAt).every((x) => x.type !== 'text'),
+    `${t.id} band below writing`);
+  checks++;
+}
+
 // 5 paper templates: same matrix on their own board heights.
 for (const t of PAPER_TEMPLATES) {
   cells++;
@@ -119,6 +151,9 @@ for (const t of PAPER_TEMPLATES) {
   const deleted = filled.filter((x) => !/-panel$/.test(x.id));
   assert.equal(panelsOf(ensureTemplateTopBand(t, deleted)).length, 0,
     `${t.id} deleted band stays deleted`); checks++;
+  const stampedNoPanel = deleted.map((x) => ({ ...x, topBandV: 56 }));
+  assertOneTopBand(t, ensureTemplateTopBand(t, stampedNoPanel),
+    `${t.id} stamped-56 missing band regained`);
   for (const [W, CH] of [[900, H], [900, Math.round(H / 3)], [1575, Math.round(H * 1.75)]]) {
     const band = panelsOf(fitFieldTemplatePanels(filled, W, CH))[0];
     assert.deepEqual([band.x, band.y, band.width], [0, 0, W],
@@ -159,6 +194,6 @@ const css = readFileSync('src/style.css', 'utf8');
 assert.ok(css.includes('.template-top-band{position:absolute;top:0'),
   'preview band pinned to card top'); checks++;
 const cache = readFileSync('src/editor/printStripCache.js', 'utf8');
-assert.match(cache, /v: 56,/, 'strip cache key v56'); checks++;
+assert.match(cache, /v: 57,/, 'strip cache key v57'); checks++;
 
 console.log(`test-template-top-band: ${checks} checks, ${cells} template cells OK`);

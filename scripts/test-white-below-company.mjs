@@ -11,7 +11,7 @@ import { bandStripRect } from '../src/editor/printRender.js';
 import { PAPER_TEMPLATES, buildPaperTemplateItems }
   from '../src/editor/templates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.56');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.57');
 let checks = 0; let cells = 0;
 const company = { name: 'شركة الاختبار', address: 'المدينة · الشارع',
   phone: '90000000', email: 'a@example.com', website: 'www.example.com',

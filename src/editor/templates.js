@@ -127,12 +127,21 @@ export function stampElementDefaults(item) {
 // ONE coloured band, at the top only, built into the template
 // itself (fresh, saved and print alike). The band id ends in
 // -panel so the existing band machinery serves it whole:
+// 0.7.57, Hilal «هذا القالب ليس به شريط ملون قد تحققت من
+// كم قالب وبها شريط ملون لم استطع التحقق من جميعها» +
+// «كل قالب بما يناسبه من لون»: some saved templates still
+// reached the board with no band (stamped 56 without the
+// panel, or the panel hidden/tiny/covered). The stamp rises
+// to 57 so every activity/paper template missing its band
+// gains it once more in its own suitable colour, a hidden
+// or tiny panel is made visible once, and only a deletion
+// after the 57 stamp is honoured as his choice.
 // bleed extension and gradient dithering in print, duplicate
 // guard, and the moved/sized stamps. A saved design from
 // before 0.7.56 gains its band once (ensureTemplateTopBand);
 // deleting it after the topBandV stamp is his choice and is
 // honoured, exactly like the field-template band.
-export const TEMPLATE_TOP_BAND_V = 56;
+export const TEMPLATE_TOP_BAND_V = 57;
 const mixWithWhite = (hex, amount) => {
   const m = /^#([0-9a-f]{6})$/i.exec(String(hex || ''));
   if (!m) return hex;
@@ -174,8 +183,27 @@ export function ensureTemplateTopBand(t, items) {
         kept = true;
       }
       return true;
-    }).map((x) => (x && !(Number(x.topBandV) >= TEMPLATE_TOP_BAND_V)
-      ? (changed = true, { ...x, topBandV: TEMPLATE_TOP_BAND_V }) : x));
+    }).map((x) => {
+      if (!x) return x;
+      const oldStamp = !(Number(x.topBandV) >= TEMPLATE_TOP_BAND_V);
+      // A panel saved hidden, faded or shrunk to a sliver
+      // before 0.7.57 is the missing band he photographed:
+      // make it visible once, in the template's own colour.
+      const invisible = x.id === panelId && oldStamp
+        && (x.hidden || !(Number(x.opacity ?? 1) > 0.05)
+          || !(Number(x.height) >= 8)
+          || String(x.fill || '').toLowerCase() === String(t.bg || '').toLowerCase());
+      if (!oldStamp && !invisible) return x;
+      changed = true;
+      return { ...x, topBandV: TEMPLATE_TOP_BAND_V,
+        ...(invisible ? { hidden: false, opacity: 1,
+          height: Math.max(16, Number(x.height) || 16),
+          ...(String(x.fill || '').toLowerCase() === String(t.bg || '').toLowerCase()
+            ? { fill: t.gold, stroke: t.gold,
+              gradientStops: [0, t.gold, 1, mixWithWhite(t.gold, 0.38)],
+              gradientPreset: 'custom', gradientDirection: 'horizontal' }
+            : {}) } : {}) };
+    });
     return changed ? next : items;
   }
   if (items.some((x) => Number(x?.topBandV) >= TEMPLATE_TOP_BAND_V))

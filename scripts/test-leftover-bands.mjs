@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
   fitFieldTemplatePanels, structuralPartOf } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.56');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.57');
 
 let cells = 0;
 for (const t of FIELD_TEMPLATES) {
@@ -97,6 +97,6 @@ for (const t of FIELD_TEMPLATES) {
 assert.equal(cells, 80, '0.7.47 leftover-bands matrix cells');
 
 const cache = readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8');
-assert.match(cache, /v: 56,/, 'strip cache key v56');
+assert.match(cache, /v: 57,/, 'strip cache key v57');
 
 console.log('PASS leftover bands: one top band only, no side stars, tall/wide template-coloured leftovers and inflated frame bars removed in all 20 templates x 4 sizes/orientations, user shapes preserved');
