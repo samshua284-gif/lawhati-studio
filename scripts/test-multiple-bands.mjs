@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
   fitFieldTemplatePanels, structuralPartOf, contrastRatio } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.45');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.46');
 assert.equal(structuralPartOf('field-banner-modern-gradient-panel'), 'panel');
 assert.equal(structuralPartOf('copy123-panel'), 'panel');
 assert.equal(structuralPartOf('field-banner-classic-frame-title'), null);
@@ -78,12 +78,14 @@ for (const t of FIELD_TEMPLATES) {
     } else {
       assert.equal(parts.filter((p) => p.startsWith('frame-')).length, 8,
         `${t.id} ${W}x${CH}: exactly eight frame bars`);
-      assert.equal(parts.filter((p) => p.startsWith('star-')).length, 4,
-        `${t.id} ${W}x${CH}: exactly four stars`);
+      assert.equal(parts.filter((p) => p.startsWith('star-')).length, 0,
+        `${t.id} ${W}x${CH}: no side stars (0.7.46)`);
+      assert.equal(parts.filter((p) => p === 'panel').length, 1,
+        `${t.id} ${W}x${CH}: exactly one top band (0.7.46)`);
       assert.equal(parts.filter((p) => p.startsWith('rule-')).length, 2,
         `${t.id} ${W}x${CH}: exactly two rules`);
-      assert.ok(!parts.some((p) => ['panel', 'bar', 'dot', 'pill'].includes(p)),
-        `${t.id} ${W}x${CH}: no modern band pieces in classic`);
+      assert.ok(!parts.some((p) => ['bar', 'dot', 'pill'].includes(p)),
+        `${t.id} ${W}x${CH}: no modern bar/dot/pill in classic`);
       const title = fixed.find((x) => x.id === `${t.id}-title`);
       assert.ok(contrastRatio(title.fill, t.bg) >= 4.5,
         `${t.id} ${W}x${CH}: title visible`);
@@ -98,6 +100,6 @@ const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 assert.match(app, /structuralPartOf\(active\.id\)/, 'duplicate guard for template pieces');
 assert.match(app, /userShape:true/, 'user shape stamp');
 const cache = readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8');
-assert.match(cache, /v: 42,/, 'strip cache key v42');
+assert.match(cache, /v: 46,/, 'strip cache key v46');
 
 console.log('PASS multiple bands: one canonical structural set in all 20 templates x 4 sizes/orientations, variant/copy/foreign/fingerprinted bands removed, user shapes preserved');

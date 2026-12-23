@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { boardOrientation, switchBoardOrientation, orientationTargetSize, canvasHeightFor, estimatedTextLines } from '../src/editor/boardOrientation.js';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fitFieldTemplatePanels } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.45');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.46');
 
 // Square fabric 100x100 -> vertical visibly portrait, reversible.
 const t = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-modern-1')
@@ -91,14 +91,13 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
     const top = Math.min(...parts.map((x) => x.y));
     const bot = Math.max(...parts.map((x) => x.y + x.fontSize * 1.2));
     const panel = by('panel');
-    const rT = bt.style === 'modern' && bt.layout === 0 ? panel.y + panel.height : 0;
-    const rB = bt.style === 'modern' && bt.layout === 1 ? panel.y : 2700;
+    const rT = bt.style === 'modern' ? panel.y + panel.height : 0;
+    const rB = 2700;
     assert.ok(Math.abs((top + bot) / 2 - (rT + rB) / 2) / (rB - rT) <= 0.12, `${bt.id} stack centred`);
     assert.ok((bot - top) / (rB - rT) >= 0.2, `${bt.id} compact occupancy ${(bot-top)/(rB-rT)}`); // 0.7.9 compact centred, never spread
   }
   const panel = by('panel');
-  if (panel && bt.layout === 0) assert.equal(panel.y, 0, `${bt.id} band top edge`);
-  if (panel && bt.layout === 1) assert.equal(panel.y + panel.height, 2700, `${bt.id} band bottom edge`);
+  if (panel) assert.equal(panel.y, 0, `${bt.id} band top edge (0.7.46)`);
   // Idempotent + deliberate edit after fit stays.
   const again = fitFieldTemplatePanels(fit, 900, 2700);
   assert.equal(again.find((x) => x.id === title.id).y, title.y, `${bt.id} idempotent`);
@@ -125,22 +124,19 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
     assert.ok(by('offer').y > by('sub').y, `${bt.id} ${W}x${CH} offer below sub`);
     assert.equal(by('title').portraitFitV, 9, `${bt.id} new marker version`);
     const panel = by('panel');
-    if (panel && bt.layout === 0) {
+    if (panel && bt.style === 'modern') {
       assert.equal(panel.y, 0, `${bt.id} band top edge editor`);
       assert.ok(Math.abs(by('bar').y - (by('title').y - 18)) <= 1, `${bt.id} bar rides stack`);
     }
-    if (panel && bt.layout === 1) assert.equal(panel.y + panel.height, CH, `${bt.id} band bottom edge editor`);
+    if (panel) assert.equal(panel.y, 0, `${bt.id} band top edge editor (0.7.46)`);
     // PDF: band anchored to trim edge, stack compact on page.
     const bounds = designContentBounds(fit, W, CH, { background: bt.bg });
     const plan = { pixelWidth: 1181, pixelHeight: Math.round(1181 * CH / 900),
       trimWidthCm: 100, trimHeightCm: 100 * CH / 900, pageWidthCm: 100,
       pageHeightCm: 100 * CH / 900, bleedMm: 0, effectiveDpi: 30, capped: false };
     const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan, bounds });
-    if (panel && bt.layout === 0)
-      assert.ok(editorPointToPdf(pl, 450, panel.y).y < editorPointToPdf(pl, 450, by('title').y).y, `${bt.id} ${W}x${CH} PDF band above centred stack (0.7.7)`);
-    if (panel && bt.layout === 1)
-      assert.ok(editorPointToPdf(pl, 450, panel.y).y > editorPointToPdf(pl, 450, by('offer').y).y,
-        `${bt.id} ${W}x${CH} PDF band at trim bottom`);
+    if (panel)
+      assert.ok(editorPointToPdf(pl, 450, panel.y).y < editorPointToPdf(pl, 450, by('title').y).y, `${bt.id} ${W}x${CH} PDF top band above centred stack (0.7.46)`);
     const titlePx = editorPointToPdf(pl, 450, by('title').y).y;
     const subPx = editorPointToPdf(pl, 450, by('sub').y).y;
     assert.ok(subPx > titlePx, `${bt.id} PDF stack distributed centred`);
@@ -169,19 +165,15 @@ for (const ft of FIELD_TEMPLATES.filter((x) => x.field === 'fabric')) {
       `${ft.id} ${CH} title clear of sub`);
     assert.ok(byF('offer').y > byF('sub').y, `${ft.id} ${CH} stack ordered`);
     const panelF = byF('panel');
-    if (panelF && ft.layout === 0) assert.equal(panelF.y, 0, `${ft.id} ${CH} band top`);
-    if (panelF && ft.layout === 1) assert.equal(panelF.y + panelF.height, CH, `${ft.id} ${CH} band bottom`);
+    if (panelF) assert.equal(panelF.y, 0, `${ft.id} ${CH} band top (0.7.46)`);
     if (panelF && CH !== 900) {
       const bF = designContentBounds(fitF, W, CH, { background: ft.bg });
       const planF = { pixelWidth: 1500, pixelHeight: Math.round(1500 * CH / W),
         trimWidthCm: 150, trimHeightCm: 150 * CH / W, pageWidthCm: 150,
         pageHeightCm: 150 * CH / W, bleedMm: 0, effectiveDpi: 30, capped: false };
       const plF = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan: planF, bounds: bF });
-      if (ft.layout === 0) assert.ok(editorPointToPdf(plF, 450, panelF.y).y < editorPointToPdf(plF, 450, byF('title').y).y,
-        `${ft.id} ${CH} PDF band trim top`);
-      if (ft.layout === 1) assert.ok(editorPointToPdf(plF, 450, panelF.y).y
-        > editorPointToPdf(plF, 450, byF('offer').y).y,
-        `${ft.id} ${CH} PDF band trim bottom`);
+      assert.ok(editorPointToPdf(plF, 450, panelF.y).y < editorPointToPdf(plF, 450, byF('title').y).y,
+        `${ft.id} ${CH} PDF band trim top (0.7.46)`);
     }
   }
 }

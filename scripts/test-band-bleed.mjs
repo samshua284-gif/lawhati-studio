@@ -13,7 +13,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fitFieldTemplatePanels } from
 import { planPrintPdf } from '../src/editor/printPdf.js';
 import { designContentBounds, planDesignPlacement, bandStripRect } from '../src/editor/printRender.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.45');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.46');
 const near = (a, b, tol = 1.5) => Math.abs(a - b) <= tol;
 let modern = 0, classic = 0;
 
@@ -21,13 +21,8 @@ for (const t of FIELD_TEMPLATES) {
   for (const [W, CH] of [[900, 300], [900, 900], [900, 1350], [900, 2700], [1575, 525], [1575, 2363]]) {
     const base = fitFieldTemplatePanels(buildFieldTemplateItems(t, {}), W, CH);
     const p0 = base.find((x) => x.id === `${t.id}-panel`);
-    if (t.style !== 'modern') {
-      classic++;
-      assert.ok(!p0, `${t.id}: classic has no gradient panel (bg fills bleed)`);
-      continue;
-    }
-    modern++;
-    assert.ok(p0, `${t.id}: modern panel present`);
+    if (t.style === 'modern') modern++; else classic++;
+    assert.ok(p0 && p0.y === 0, `${t.id}: one top band present (0.7.46)`);
     const cases = [
       ['whole', 0, CH],
       ['top', 0, Math.round(CH * 0.4)],
@@ -108,7 +103,7 @@ assert.ok(modern >= 50 && classic >= 50, `matrix covered modern=${modern} classi
   const app = readFileSync('src/App.jsx', 'utf8');
   assert.ok(app.indexOf('bandStripRect(placement,panel,strip)')
     < app.indexOf('ctx.drawImage(sliceCanvas'), 'band before slice, texts above');
-  assert.ok(readFileSync('src/editor/printStripCache.js', 'utf8').includes('v: 42'),
+  assert.ok(readFileSync('src/editor/printStripCache.js', 'utf8').includes('v: 46'),
     'strip cache v36, old bleed strips never reused');
 }
 console.log(`PASS 0.7.34 band gradient extends into bleed (whole/top/bottom), middle band at his size, all fields/templates/orientations modern=${modern} classic=${classic}`);

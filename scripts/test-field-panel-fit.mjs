@@ -13,7 +13,7 @@ import { shapeResetPlan, elementResetPlan } from '../src/editor/sectionResets.js
 import { applyBackgroundToItems } from '../src/editor/boardBackground.js';
 import { boundShapeBox } from '../src/editor/shapeTransform.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.45');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.46');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -89,8 +89,7 @@ for (const t of FIELD_TEMPLATES) {
       assert.equal(panel.x, 0, `${t.id} ${W}x${CH}: panel left edge`);
       assert.equal(panel.x + panel.width, W, `${t.id} ${W}x${CH}: panel full width, no short band`);
       assert.equal(panel.height, Math.round(H * 0.16), `${t.id}: panel base height proportion`);
-      assert.equal(t.layout === 0 ? panel.y : panel.y + panel.height,
-        t.layout === 0 ? 0 : CH, `${t.id}: panel pinned to board edge (0.7.12)`);
+      assert.equal(panel.y, 0, `${t.id}: panel pinned to board edge (0.7.12)`);
       const bar = byPart('bar'), dot = byPart('dot');
       assert.ok(bar.x >= 0 && bar.x + bar.width <= W, `${t.id}: bar inside frame`);
       assert.ok(dot.x >= 0 && dot.x + dot.width <= W && dot.y + dot.height <= CH, `${t.id}: dot inside frame`);
@@ -108,11 +107,7 @@ for (const t of FIELD_TEMPLATES) {
       assert.equal(iRight.x + iRight.width, Math.round(900 * sx) - Math.round((m + 16) * sx), `${t.id}: inner right continuous`);
       const cTitle = byPart('title');
       assert.ok(Math.abs(cTitle.x + cTitle.width / 2 - W / 2) <= 1, `${t.id} ${W}x${CH}: title centred in grown frame`);
-      for (const [part, cx, cy] of [['star-tl', m * sx, m * sy], ['star-tr', (900 - m) * sx, m * sy],
-          ['star-bl', m * sx, (H - m) * sy], ['star-br', (900 - m) * sx, (H - m) * sy]]) {
-        const star = byPart(part);
-        assert.ok(Math.abs(star.x + star.width / 2 - cx) <= 1 && Math.abs(star.y + star.height / 2 - cy) <= 1, `${t.id}: ${part} on frame corner`);
-      }
+      assert.ok(!fitted.some((x) => x.shapeKind === 'star'), `${t.id}: no side stars (0.7.46)`);
       for (const part of ['rule-top', 'rule-bottom']) {
         const rule = byPart(part);
         assert.ok(Math.abs(rule.x + rule.width / 2 - W / 2) <= 1, `${t.id}: ${part} centred in grown frame (0.7.0)`);
@@ -184,8 +179,7 @@ for (const t of FIELD_TEMPLATES) {
     if (panel) {
       const pb = editorPointToPdf(pl, panel.x, panel.y + panel.height);
       const pt = editorPointToPdf(pl, panel.x, panel.y);
-      if (t.layout === 1) assert.ok(Math.abs(pb.y - (pl.bleedPxY + pl.trimHeightPx)) < 1 || pb.y < pl.bleedPxY + pl.trimHeightPx, `${t.id}: bottom band at/inside trim edge (${pb.y})`);
-      else assert.ok(Math.abs(pt.y - pl.bleedPxY) < 1 || pt.y > pl.bleedPxY, `${t.id}: top band at/inside trim edge (${pt.y})`);
+      assert.ok(Math.abs(pt.y - pl.bleedPxY) < 1 || pt.y > pl.bleedPxY, `${t.id}: top band at/inside trim edge (${pt.y})`);
     }
   }
 }
@@ -238,9 +232,7 @@ for (const t of FIELD_TEMPLATES) {
     for (const company of [{}, { name: 'x', phone: '1' }]) {
       const items = buildFieldTemplateItems(t, company);
       const g = (part) => items.find((x) => x.id === `${t.id}-${part}`);
-      const seq = t.layout === 0
-        ? ['panel', 'bar', 'title', 'sub', 'pill', ...(g('contact') ? ['contact'] : [])]
-        : ['bar', 'title', 'sub', 'pill', ...(g('contact') ? ['contact'] : []), 'panel'];
+      const seq = ['panel', 'bar', 'title', 'sub', 'pill', ...(g('contact') ? ['contact'] : [])];
       for (let i = 1; i < seq.length; i++)
         assert.ok(iv(g(seq[i - 1]))[1] <= iv(g(seq[i]))[0] + 0.01,
           `${t.id} contact=${!!company.phone}: ${seq[i - 1]} clear of ${seq[i]} (${iv(g(seq[i - 1]))} vs ${iv(g(seq[i]))})`);
@@ -290,13 +282,12 @@ for (const t of FIELD_TEMPLATES) {
     const bot = Math.max(...parts.map((x) => x.y + (x.fontSize || 24) * 1.2));
     if (t.style === 'modern') {
       const panel = g('panel');
-      assert.equal(t.layout === 0 ? panel.y : panel.y + panel.height,
-        t.layout === 0 ? 0 : CH, `${t.id} ${W}x${CH}: band on board edge`);
-      const rT = t.layout === 0 ? panel.y + panel.height : 0;
-      const rB = t.layout === 0 ? CH : panel.y;
+      assert.equal(panel.y, 0, `${t.id} ${W}x${CH}: band on board edge`);
+      const rT = panel.y + panel.height;
+      const rB = CH;
       assert.ok(Math.abs((top + bot) / 2 - (rT + rB) / 2) / (rB - rT) <= 0.12, `${t.id} ${W}x${CH}: stack centred in band-free region`);
       assert.ok((bot - top) / (rB - rT) >= (CH >= 2700 ? 0.2 : 0.4), `${t.id} ${W}x${CH}: occupancy ${(bot-top)/(rB-rT)}`); // 0.7.9: very tall boards centre a compact stack, never spread lines to fake occupancy
-      assert.ok(Math.abs(g('bar').y - (g('title').y - (t.layout === 0 ? 18 : 20))) <= 1,
+      assert.ok(Math.abs(g('bar').y - (g('title').y - 18)) <= 1,
         `${t.id} ${W}x${CH}: bar rides stack`);
     } else {
       assert.ok(Math.abs((top + bot) / 2 - CH / 2) / CH <= 0.12, `${t.id} ${W}x${CH}: classic stack centred ${top}`);
@@ -359,8 +350,7 @@ for (const t of FIELD_TEMPLATES) {
       `${t.id} ${dims}: contact font restored ${g('contact').fontSize}`);
     if (t.style === 'modern') {
       const panel = g('panel');
-      assert.equal(t.layout === 0 ? panel.y : panel.y + panel.height,
-        t.layout === 0 ? 0 : CH, `${t.id} ${dims}: band on edge, not splitting stack`);
+      assert.equal(panel.y, 0, `${t.id} ${dims}: band on edge, not splitting stack`);
       for (const x of parts) {
         const inBand = x.y < panel.y + panel.height - 2
           && x.y + x.fontSize * 1.2 > panel.y + 2;
@@ -403,8 +393,8 @@ for (const t of FIELD_TEMPLATES) {
     }
     if (t.style === 'modern') {
       const panel = g('panel');
-      const rT = t.layout === 0 ? panel.y + panel.height : 0;
-      const rB = t.layout === 0 ? CH : panel.y;
+      const rT = panel.y + panel.height;
+      const rB = CH;
       assert.ok(Math.abs((top + bot) / 2 - (rT + rB) / 2) / (rB - rT) <= 0.16,
         `${t.id} ${dims}: stack centred ${Math.round(top)}-${Math.round(bot)} in ${rT}-${rB}`);
     } else {
@@ -471,15 +461,12 @@ for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
       x.id.endsWith('-panel') ? { ...x, y: Math.round(CH * 0.55) } : x);
     const out = fitFieldTemplatePanels(saved, W, CH);
     const panel = out.find((x) => x.id.endsWith('-panel'));
-    if (t.layout === 0) assert.equal(panel.y, 0, `${t.id} ${W}x${CH}: top band pinned`);
-    else assert.equal(panel.y + panel.height, CH, `${t.id} ${W}x${CH}: bottom band pinned (${panel.y}+${panel.height} vs ${CH})`);
+    assert.equal(panel.y, 0, `${t.id} ${W}x${CH}: top band pinned`);
     const bounds = designContentBounds(out, W, CH, { background: t.bg });
     const plan = planPrintPdf({ widthCm: 100, heightCm: Math.round(100 * CH / W), bleedMm: 0 });
     const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan, bounds });
-    const edge = t.layout === 0
-      ? editorPointToPdf(pl, 0, panel.y).y
-      : editorPointToPdf(pl, 0, panel.y + panel.height).y;
-    const want = t.layout === 0 ? pl.bleedPxY : pl.bleedPxY + pl.trimHeightPx;
+    const edge = editorPointToPdf(pl, 0, panel.y).y;
+    const want = pl.bleedPxY;
     assert.ok(Math.abs(edge - want) < 1.5, `${t.id} ${W}x${CH}: PDF band on trim edge (${edge} vs ${want})`);
   }
 }
@@ -545,8 +532,7 @@ for (const t of FIELD_TEMPLATES) {
   const f = fitFieldTemplatePanels([...base, ...stray], 900, 2700);
   assert.ok(!f.some((x) => x.id.startsWith(`${other.id}-`)), `${t.id}: stray band dropped`);
   const panel = f.find((x) => x.id === `${t.id}-panel`);
-  if (panel) assert.equal(t.layout === 0 ? panel.y : panel.y + panel.height,
-    t.layout === 0 ? 0 : 2700, `${t.id}: band pinned portrait`);
+  if (panel) assert.equal(panel.y, 0, `${t.id}: band pinned portrait`);
 }
 console.log('PASS 0.7.13 fabric portrait floating band: stray dropped, own pinned, all templates');
 
@@ -736,7 +722,7 @@ for (const t of FIELD_TEMPLATES) {
   for (const want of resized) {
     const got = f.find((x) => x.id === want.id);
     assert.ok(got, `${want.id} kept`);
-    if (/-panel$/.test(want.id)) { const t = FIELD_TEMPLATES.find((x) => want.id.startsWith(`${x.id}-`)); const bandH = Math.min(Math.round(fieldTemplateCanvasHeight(t) * 0.16), Math.round(900 * 0.16)); assert.deepEqual([got.x, got.width, got.y, got.height], [0, 900, Math.min(want.y, 900-bandH), bandH], `${want.id} panel extension + user y, template height (0.7.18)`); }
+    if (/-panel$/.test(want.id)) { const t = FIELD_TEMPLATES.find((x) => want.id.startsWith(`${x.id}-`)); const bandH = t.style === 'modern' ? Math.min(Math.round(fieldTemplateCanvasHeight(t) * 0.16), Math.round(900 * 0.16)) : Math.min(fieldTemplateCanvasHeight(t) >= 600 ? 48 : 18, Math.max(8, Math.round(900 * 0.16))); assert.deepEqual([got.x, got.width, got.y, got.height], [0, 900, Math.min(want.y, 900-bandH), bandH], `${want.id} panel extension + user y, template height (0.7.18)`); }
     // 0.7.41: a classic rule is a thin band — user x/y/width
     // preserved, height stays the scaled band height, never
     // an inflated diagonal stick.

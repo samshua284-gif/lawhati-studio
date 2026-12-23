@@ -13,7 +13,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
   fitFieldTemplatePanels } from '../src/editor/fieldTemplates.js';
 import { estimatedTextLines } from '../src/editor/boardOrientation.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.45');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.46');
 
 // Every modern field template: pill tap resolves to its offer
 // text with the current word; every text resolves to itself.
@@ -94,8 +94,8 @@ for (const t of FIELD_TEMPLATES) {
       const panel = f.find((x) => x.id === `${t.id}-panel`);
       const top = Math.min(...parts.map((x) => x.y));
       const bot = Math.max(...parts.map((x) => x.y + x.fontSize * 1.2));
-      const rT = t.style === 'modern' ? (t.layout === 0 ? panel.y + panel.height + 26 : 26) : 0;
-      const rB = t.style === 'modern' && t.layout === 1 ? panel.y : CH;
+      const rT = t.style === 'modern' ? panel.y + panel.height + 26 : 0;
+      const rB = CH;
       assert.ok(Math.abs((top + bot) / 2 - (rT + rB) / 2) / (rB - rT) <= 0.12,
         `${t.id} portrait stack centred`);
       assert.ok((bot - top) / (rB - rT) >= 0.3, `${t.id} portrait occupancy`);

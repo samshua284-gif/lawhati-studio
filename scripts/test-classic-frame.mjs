@@ -13,7 +13,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.45');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.46');
 const classics = FIELD_TEMPLATES.filter((t) => t.style === 'classic');
 assert.equal(classics.length, 10, '10 classic field templates');
 
@@ -40,11 +40,8 @@ for (const t of classics) {
     }
   }
   // Stars exactly on the outer bar corners.
-  for (const [part, cx, cy] of [['star-tl', m, m], ['star-tr', 900 - m, m],
-      ['star-bl', m, H - m], ['star-br', 900 - m, H - m]]) {
-    const star = items.find((x) => x.id === `${t.id}-${part}`);
-    assert.deepEqual([star.x + 17, star.y + 17], [cx, cy], `${t.id}: ${part} on frame corner`);
-  }
+  assert.ok(!items.some((x) => x.shapeKind === 'star'), `${t.id}: no side stars (0.7.46)`);
+  assert.equal(items.filter((x) => x.id === `${t.id}-panel` && x.y === 0).length, 1, `${t.id}: one top band (0.7.46)`);
   // Title contrast strong on the classic background.
   const title = items.find((x) => x.id === `${t.id}-title`);
   assert.ok(contrastRatio(title.fill, t.bg) >= 4.5,
@@ -70,8 +67,7 @@ for (const t of classics) {
       const c = f.find((x) => x.id === `${t.id}-${part}`);
       assert.ok(Math.abs(c.x + c.width / 2 - W / 2) <= 1, `${t.id} grow ${grow}: ${part} centred`);
     }
-    const star = f.find((x) => x.id === `${t.id}-star-tr`);
-    assert.ok(Math.abs(star.x + star.width / 2 - (900 - m) * grow) <= 1, `${t.id} grow ${grow}: star on grown corner`);
+    assert.ok(!f.some((x) => x.shapeKind === 'star'), `${t.id} grow ${grow}: no side stars (0.7.46)`);
     // Reversible: back to 100% restores base geometry/font.
     const back = fitFieldTemplatePanels(f, 900, H);
     const bTitle = back.find((x) => x.id === `${t.id}-title`);
@@ -290,7 +286,7 @@ for (const t of classics) {
       cells++;
       const fixed = fitFieldTemplatePanels([...base, ...junk, userShape], W, CH);
       if (t.style === 'classic') {
-        assert.ok(!fixed.some((x) => x.type === 'shape' && /-(panel|bar|dot|pill)$/.test(x.id)),
+        assert.ok(!fixed.some((x) => x.type === 'shape' && /-(bar|dot|pill)$/.test(x.id)),
           `${t.id} ${W}x${CH}: no transparent band/bar/dot/pill inside classic`);
         assert.equal(fixed.filter((x) => /-frame-(outer|inner)-(top|bottom|left|right)$/.test(x.id)).length, 8,
           `${t.id} ${W}x${CH}: classic frame intact`);
@@ -312,6 +308,6 @@ for (const t of classics) {
 
 // Strip cache key bumped: broken-frame strips never reused.
 const cache = readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8');
-assert.match(cache, /v: 42,/, 'strip cache key v42');
+assert.match(cache, /v: 46,/, 'strip cache key v46');
 
 console.log('PASS classic frame: 10 classic templates, 8 filled continuous bars, content scales/centres with grown frame, stars on corners, title contrast >=4.5, saved stroked rings + pale title repaired, deliberate readable colour untouched, PDF frame inside trim all sizes/orientations, cache v5');

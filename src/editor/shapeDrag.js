@@ -78,7 +78,12 @@ export function pickShapeDragTarget(items, point, opts = {}) {
   let best = null;
   items.forEach((it, index) => {
     if (!it || it.type !== 'shape' || it.hidden || it.locked || isFrozen(it)) return;
-    const exact = pointInShape(it, point);
+    // 0.7.46: a thin line's finger band is a padded hit, never an
+    // exact body hit — pressing the top band itself must drag the
+    // band, not a rule line whose invisible pad overlaps it.
+    const exact = pointInShape(it, point)
+      && !((it.shapeKind === 'line' || it.shapeKind === 'arrow')
+        && Math.abs(point.y - (shapeBox(it).y + shapeBox(it).height / 2)) > 3);
     const pad = smallShapeHitPad(it, displayScale);
     if (!exact && !pointInShape(it, point, pad)) return;
     const onShapeItself = targetId === it.id;

@@ -419,22 +419,16 @@ export function modernFieldLayout(t, hasContact) {
     const offerY = Math.min(H - 64, subY + 120);
     return { tall, titleSize, titleY, subY, subSize: 36, offerY,
       contactY: offerY + 110, contactSize: 24,
-      barY: t.layout === 0 ? Math.round(H * 0.16) + 14 : Math.round(H * 0.12) };
-  }
-  const titleSize = 62;
-  if (t.layout === 0) {
-    // band 0..48, bar 62..70, title 80.., sub, pill, contact.
-    const titleY = 80, subY = 158;
-    return { tall, titleSize, titleY, subY, subSize: 28,
-      offerY: hasContact ? 202 : 212, contactY: 258, contactSize: 20,
       barY: Math.round(H * 0.16) + 14 };
   }
-  // Bottom band starts at H*0.84=252: stack ends above it.
-  // bar 28..38, title 48.., sub, pill, contact ..248.
-  const titleY = 48, subY = 128;
+  const titleSize = 62;
+  // 0.7.46, Hilal «اجعلي شريط واحد فقط في الأعلى»: the one
+  // band sits at the top in BOTH modern layouts, all fields.
+  // band 0..48, bar 62..70, title 80.., sub, pill, contact.
+  const titleY = 80, subY = 158;
   return { tall, titleSize, titleY, subY, subSize: 28,
-    offerY: hasContact ? 172 : 184, contactY: 226, contactSize: 20,
-    barY: 28 };
+    offerY: hasContact ? 202 : 212, contactY: 258, contactSize: 20,
+    barY: Math.round(H * 0.16) + 14 };
 }
 
 // Fresh editable items every application (deep-built, library never
@@ -485,23 +479,24 @@ export function buildFieldTemplateItems(t, company = {}) {
       shape('bar', 'rectangle', 350, ml.barY, 200, 8, { fill: t.accent, stroke: t.accent, radius: 4 });
       shape('dot', 'ellipse', 790, H - 92, 64, 64, { fill: t.accent, stroke: t.accent, opacity: 0.85 });
     } else {
-      shape('panel', 'rectangle', 0, H * 0.84, 900, H * 0.16, {
+      shape('panel', 'rectangle', 0, 0, 900, H * 0.16, {
         fill: t.accent, stroke: t.accent,
         gradientStops: [0, t.gold, 1, t.accent], gradientPreset: 'custom', gradientDirection: 'horizontal', bandMaxHeight: R(H) });
       shape('bar', 'rectangle', 60, ml.barY, 120, 10, { fill: t.accent, stroke: t.accent, radius: 5 });
-      shape('dot', 'ellipse', tall ? 46 : 800, tall ? H * 0.12 + 34 : 24, 44, 44, { fill: t.gold, stroke: t.gold, opacity: 0.9 });
+      shape('dot', 'ellipse', 46, H - 68, 44, 44, { fill: t.gold, stroke: t.gold, opacity: 0.9 });
     }
   } else {
-    // Classic old: ornate double frame, corner stars, rule lines,
-    // heritage colours and Naskh typography.
-    const m = tall ? 42 : 22;
+    // Classic old: ONE band at the top (0.7.46, Hilal
+    // «شريط واحد فقط في الأعلى ... احذفي النجوم الجانبيه»),
+    // ornate double frame and rule lines, NO side/corner
+    // stars, heritage colours and Naskh typography.
+    shape('panel', 'rectangle', 0, 0, 900, tall ? 48 : 18, {
+      fill: t.accent, stroke: t.accent,
+      gradientStops: [0, t.accent, 1, t.gold], gradientPreset: 'custom', gradientDirection: 'horizontal', bandMaxHeight: R(H) });
     for (const bar of classicFrameBars(t))
       shape(bar.part, 'rectangle', bar.x, bar.y, bar.width, bar.height,
         { fill: bar.colour, stroke: bar.colour, strokeWidth: 0 });
-    for (const [part, cx, cy] of [['star-tl', m, m], ['star-tr', 900 - m, m],
-        ['star-bl', m, H - m], ['star-br', 900 - m, H - m]])
-      shape(part, 'star', cx - 17, cy - 17, 34, 34, { fill: t.accent, stroke: t.accent });
-    shape('rule-top', 'line', 300, titleY - 34, 300, 1, { fill: t.accent, stroke: t.accent, strokeWidth: 3 });
+    shape('rule-top', 'line', 300, Math.max(tall ? 56 : 26, titleY - 34), 300, 1, { fill: t.accent, stroke: t.accent, strokeWidth: 3 });
     shape('rule-bottom', 'line', 300, offerY - 26, 300, 1, { fill: t.accent, stroke: t.accent, strokeWidth: 3 });
   }
 
@@ -531,7 +526,7 @@ export function buildFieldTemplateItems(t, company = {}) {
     text('detail', tr('اكتب التفاصيل هنا'), 160, offerY + 110, 580, 28,
       { fontFamily: subFont, fill: body, bold: false });
   }
-  return items.map(stampTextDefaults).map((it) => ({ ...it,
+  return items.map(stampTextDefaults).map((it) => ({ ...it, topBandV: 46,
     effectDefaults: { fill: it.fill, stroke: it.stroke || '',
       strokeWidth: Number(it.strokeWidth) || 0,
       gradientStops: it.gradientStops ?? null,
@@ -684,7 +679,8 @@ export function dedupeFieldTemplateTexts(rawItems, canvasWidth = 900, canvasHeig
       const canonical = spart && it.id === `${primaryId}-${spart}`;
       if (spart && !canonical) { changed = true; return false; }
       if (spart && canonical
-          && ((primary.style === 'classic' && MODERN_PARTS.includes(spart))
+          && (spart.startsWith('star-')
+            || (primary.style === 'classic' && ['bar', 'dot', 'pill'].includes(spart))
             || (primary.style === 'modern' && isClassicPart(spart)))) {
         changed = true; return false;
       }
@@ -729,7 +725,42 @@ export function dedupeFieldTemplateTexts(rawItems, canvasWidth = 900, canvasHeig
 export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
   const W = Math.max(1, Number(canvasWidth) || 900);
   const CH = Math.max(1, Number(canvasHeight) || 300);
-  const items = repairArabicLineHeight(dedupeFieldTemplateTexts(repairClassicTitleItems(repairFieldTextContrast(rawItems)), W, CH), CH);
+  let items = repairArabicLineHeight(dedupeFieldTemplateTexts(repairClassicTitleItems(repairFieldTextContrast(rawItems)), W, CH), CH);
+  // 0.7.46, Hilal «اجعلي شريط واحد فقط في الأعلى الإصلاح في
+  // القالب لكل المجالات وايضا احذفي النجوم الجانبيه»: every
+  // field template (all five fields, modern and classic, both
+  // orientations) carries exactly ONE band, at the top, and no
+  // side stars (dedupe above drops saved template stars; a star
+  // the user added himself stays). A saved design from before
+  // 0.7.46 gains its one top band here once and is stamped
+  // topBandV; deleting the band after that is his choice and
+  // is honoured (the stamp rides on the remaining pieces).
+  {
+    const counts = new Map();
+    for (const it of items || []) {
+      if (!it || typeof it.id !== 'string') continue;
+      const t = FIELD_TEMPLATES.find((x) => it.id.startsWith(`${x.id}-`));
+      if (t) counts.set(t.id, (counts.get(t.id) || 0) + (it.type === 'text' ? 3 : 1));
+    }
+    const primaryId = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+    const primary = FIELD_TEMPLATES.find((x) => x.id === primaryId);
+    if (primary) {
+      const mine = (items || []).filter((x) => x && typeof x.id === 'string'
+        && x.id.startsWith(`${primaryId}-`));
+      const stamped = mine.some((x) => Number(x.topBandV) >= 46);
+      const hasPanel = mine.some((x) => x.id === `${primaryId}-panel`);
+      if (!stamped || !hasPanel) {
+        items = (items || []).map((x) => (x && typeof x.id === 'string'
+          && x.id.startsWith(`${primaryId}-`) && !(Number(x.topBandV) >= 46))
+          ? { ...x, topBandV: 46 } : x);
+        if (!hasPanel && !stamped) {
+          const canon = buildFieldTemplateItems(primary, {})
+            .find((x) => x.id === `${primaryId}-panel`);
+          if (canon) items = [canon, ...items];
+        }
+      }
+    }
+  }
   // 0.7.2: repair saved wide modern designs whose stack overlaps
   // the band/bar (old titleY=42 with contact, 75/54 without).
   // Only template texts still at their stamped default geometry
@@ -744,9 +775,9 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     if (title.portraitFitV === 9 && title.portraitFitDims === `${W}x${CH}`) continue;
     const hasContact = mine.some((x) => x.id === `${t.id}-contact`);
     const ml = modernFieldLayout(t, hasContact);
-    const bandBottom = t.layout === 0 ? Math.round(fieldTemplateCanvasHeight(t) * 0.16) : 0;
+    const bandBottom = Math.round(fieldTemplateCanvasHeight(t) * 0.16);
     const overlaps = (Number(title.y) || 0) < Math.max(bandBottom, ml.barY + 8) + 6
-      || (t.layout === 1 && (Number(title.y) || 0) < ml.titleY - 2);
+      || (Number(title.y) || 0) < ml.titleY - 2;
     const atDefault = title.textDefaults && Number(title.textDefaults.y) === Number(title.y);
     if (!overlaps && !atDefault) continue;
     if (!overlaps && Number(title.y) === ml.titleY) continue;
@@ -908,8 +939,8 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     // deliberate move at the same dims stays, switching board
     // dims re-centres once.
     const portrait = ratio >= 1.4 || CH > W * 1.05;
-    const regionTop = t.style === 'modern' && t.layout === 0 ? bandH + 26 : t.style === 'modern' ? 26 : 0;
-    const regionBottom = t.style === 'modern' && t.layout === 1 ? CH - bandH : CH;
+    const regionTop = t.style === 'modern' ? bandH + 26 : 0;
+    const regionBottom = CH;
     const regionH = Math.max(1, regionBottom - regionTop);
     const centreOff = Math.abs((actualTop + actualBottom) / 2
       - (regionTop + regionBottom) / 2) / regionH;
@@ -954,7 +985,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     // saved y: a saved panel from another board height moves to
     // the edge in this same fit, and texts under that edge are
     // split by it even if the old panel y cleared them.
-    const bandY = t.layout === 0 ? 0 : CH - bandH;
+    const bandY = 0;
     const bandSplit = t.style === 'modern' && !!panelItem && parts.some((x) => {
       const y = Number(x.y) || 0, b = y + (Number(x.fontSize) || 24) * 1.2;
       return Math.min(b, bandY + bandH) - Math.max(y, bandY) > (Number(x.fontSize) || 24) * 0.5;
@@ -1237,8 +1268,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
         ...(base.fontSize !== undefined ? { fontSize: Math.max(8, R(base.fontSize * csx)) } : {}) };
     }) : parts;
     const bandH = Math.min(R(H * 0.16), R(CH * 0.16));
-    const limit = t.style === 'modern' && t.layout === 1
-      ? CH - bandH - 8 : CH - 8;
+const limit = CH - 8;
     const simulate = (titleFont) => {
       let cursor = null, shift = 0, bottom = 0;
       const ys = effParts.map((it, i) => {
@@ -1623,6 +1653,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
         if (isRule) {
           const canon = buildFieldTemplateItems(t, {}).find((x) => x.id === it.id);
           const sane = base && (Number(base.height) || 0) <= 16
+            && !(part === 'rule-top' && base.y < (H >= 600 ? 56 : 26))
             && (Number(base.height) || 0) <= base.width * 0.25
             && base.width >= 100 && base.width <= 700
             && base.x >= -2 && base.x + base.width <= 952
@@ -1707,7 +1738,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const tall = H >= 600;
     const m = tall ? 42 : 22;
     let patch = null;
-    if (part === 'panel' && t.style === 'modern') {
+    if (part === 'panel') {
       // 0.6.7, Hilal at 175%: vertical geometry is anchored to the
       // template's base height H, never the grown canvas height.
       // Texts stay at base coordinates when the frame grows, so a
@@ -1715,7 +1746,9 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       // accent bar sank onto the title. Width still spans the
       // whole grown frame; height/position keep base proportion.
       const ps = portraitStacks.get(t.id);
-      const bandH = Math.min(R(H * 0.16), R(CH * 0.16));
+      const bandH = t.style === 'modern'
+        ? Math.min(R(H * 0.16), R(CH * 0.16))
+        : Math.min(tall ? 48 : 18, Math.max(8, R(CH * 0.16)));
       // 0.7.12, Hilal «اقمشه»: band floating below the stack,
       // not on the board edge (grown/uniform frames skipped the
       // portrait stack, so layout 1 fell back to base H*0.84).
@@ -1757,8 +1790,8 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       // Restore the template gradient whenever the saved band
       // is effectively invisible on its board; a deliberate
       // visible colour/gradient and his dragged y stay.
-      const canonStops = t.layout === 0
-        ? [0, t.accent, 1, t.gold] : [0, t.gold, 1, t.accent];
+      const canonStops = t.style === 'modern' && t.layout === 1
+        ? [0, t.gold, 1, t.accent] : [0, t.accent, 1, t.gold];
       const stops = Array.isArray(it.gradientStops)
         ? it.gradientStops.filter((v) => typeof v === 'string') : [];
       const colours = stops.length ? stops : [it.fill];
@@ -1767,7 +1800,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
         const ratio = effectiveTextContrast({ fill: c, opacity: it.opacity ?? 1 }, t.bg);
         return ratio !== null && ratio >= 1.15;
       }));
-      patch = { x: 0, y: userY ?? (t.layout === 0 ? 0 : CH - userH), width: W, height: userH, ...(Number(it.rotation) ? { rotation: 0 } : {}),
+      patch = { x: 0, y: userY ?? 0, width: W, height: userH, ...(Number(it.rotation) ? { rotation: 0 } : {}),
         bandMaxHeight: bandMaxH,
         effectDefaults: { fill: t.accent, stroke: t.accent, strokeWidth: 0,
           gradientStops: canonStops, gradientPreset: 'custom',
@@ -1793,12 +1826,12 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
         ?? (items || []).find((x) => x && x.id === `${t.id}-title`)?.y;
       patch = t.layout === 0
         ? { x: 350, y: ps && finalTitleY !== undefined ? R(finalTitleY - 18) : modernFieldLayout(t, false).barY, width: 200, height: 8 }
-        : { x: 390, y: ps && finalTitleY !== undefined ? R(finalTitleY - 20) : modernFieldLayout(t, false).barY, width: 120, height: 10 };
+        : { x: 390, y: ps && finalTitleY !== undefined ? R(finalTitleY - 18) : modernFieldLayout(t, false).barY, width: 120, height: 10 };
     } else if (part === 'dot' && t.style === 'modern') {
       const ps = portraitStacks.get(t.id);
       patch = t.layout === 0
         ? { x: W - 110, y: ps ? Math.max(Math.min(R(H * 0.16), R(CH * 0.16)) + 10, R(ps.titleY - 96)) : H - 92, width: 64, height: 64 }
-        : { x: tall ? 46 : 800, y: ps ? Math.max(8, R(ps.titleY - 64)) : tall ? R(H * 0.12) + 34 : 24, width: 44, height: 44 };
+        : { x: 46, y: H - 68, width: 44, height: 44 };
     } else if ((part === 'frame-outer' || part === 'frame-inner') && t.style === 'classic') {
       // 0.7.0: saved stroked-rectangle ring expands into its four
       // filled bars, anchored to the base design.
@@ -1813,13 +1846,6 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       const bar = classicFrameBars(t, W, CH).find((b) => b.part === part);
       patch = { x: bar.x, y: bar.y, width: bar.width, height: bar.height,
         fill: bar.colour, stroke: bar.colour, strokeWidth: 0 };
-    } else if (part.startsWith('star-') && t.style === 'classic') {
-      // Stars sit on the grown frame corners (0.7.0), the same
-      // corners the filled bars meet at, scaled with the frame.
-      const sx = W / 900, sy = CH / H, size = Math.max(34, R(34 * sx));
-      const cx = (part.endsWith('l') ? m : 900 - m) * sx;
-      const cy = (part.includes('-t') ? m : H - m) * sy;
-      patch = { x: R(cx - size / 2), y: R(cy - size / 2), width: size, height: size };
     } else if ((part === 'rule-top' || part === 'rule-bottom') && t.style === 'classic') {
       // Same 0.6.8 centre rule as the modern bar: rules centre
       // on the base design (450), not the grown canvas. In
@@ -1835,9 +1861,12 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     // shape reset can restore the dot (and every field shape) to
     // its natural size/place. A shape he moved/resized keeps his
     // geometry on screen; only the stamp is refreshed.
-    const canonGeometry = part === 'panel' && t.style === 'modern'
-      ? { x: 0, y: t.layout === 0 ? 0 : CH - Math.min(R(H * 0.16), R(CH * 0.16)),
-          width: W, height: Math.min(R(H * 0.16), R(CH * 0.16)), opacity: 1 }
+    const canonGeometry = part === 'panel'
+      ? { x: 0, y: 0, width: W,
+          height: t.style === 'modern'
+            ? Math.min(R(H * 0.16), R(CH * 0.16))
+            : Math.min(tall ? 48 : 18, Math.max(8, R(CH * 0.16))),
+          opacity: 1 }
       : { x: patch.x ?? it.x, y: patch.y ?? it.y,
           width: patch.width ?? it.width, height: patch.height ?? it.height,
           opacity: part === 'dot' ? (t.layout === 0 ? 0.85 : 0.9)
@@ -1851,7 +1880,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     // so they cannot freeze it again after save/reopen. A dot
     // or any other shape he moved keeps his place (0.7.17/33).
     const structural = /^frame-(outer|inner)-(top|bottom|left|right)$/.test(part)
-      || part.startsWith('star-') || part === 'rule-top' || part === 'rule-bottom';
+      || part === 'rule-top' || part === 'rule-bottom';
     // A structural piece whose geometry is exactly canonical
     // at some board scale was auto-placed (flag from an
     // auto-fit commit) and expands; one deviating from every
@@ -1860,15 +1889,6 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const structuralAuto = (() => {
       if (!structural || t.style !== 'classic') return false;
       const near = (a, b) => Math.abs(a - b) <= Math.max(2, Math.abs(b) * 0.02);
-      if (part.startsWith('star-')) {
-        const cx = (Number(it.x) || 0) + (Number(it.width) || 0) / 2;
-        const cy = (Number(it.y) || 0) + (Number(it.height) || 0) / 2;
-        const sx = cx / (part.endsWith('l') ? m : 900 - m);
-        const sy = cy / (part.includes('-t') ? m : H - m);
-        return sx > 0 && sy > 0
-          && near(Number(it.width) || 0, Math.max(34, R(34 * sx)))
-          && near(Number(it.height) || 0, Math.max(34, R(34 * sx)));
-      }
       const baseBar = classicFrameBars(t).find((b) => b.part === part);
       if (!baseBar) return false;
       const sx = (Number(it.width) || 0) / baseBar.width;

@@ -14,7 +14,7 @@ import { resolveTemplateDisplay } from '../src/editor/templateName.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.45');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.46');
 // Existing library unchanged: 39 activity + 5 paper = 44.
 assert.equal(TEMPLATES.length, 13);
 assert.equal(TEMPLATE_VARIANTS.length, 39);
@@ -64,7 +64,8 @@ for (const t of FIELD_TEMPLATES) {
     } else {
       assert.equal(items.filter((x) => /-frame-outer-(top|bottom|left|right)$/.test(x.id)).length, 4, `${t.id}: classic outer frame bars`);
       assert.equal(items.filter((x) => /-frame-inner-(top|bottom|left|right)$/.test(x.id)).length, 4, `${t.id}: classic inner frame bars`);
-      assert.ok(items.filter((x) => x.shapeKind === 'star').length >= 4, `${t.id}: classic corner stars`);
+      assert.equal(items.filter((x) => x.shapeKind === 'star').length, 0, `${t.id}: no side stars (0.7.46)`);
+      assert.equal(items.filter((x) => x.id.endsWith('-panel') && x.y === 0).length, 1, `${t.id}: one top band (0.7.46)`);
       assert.ok(items.some((x) => x.fontFamily === 'Noto Naskh Arabic'), `${t.id}: classic Naskh`);
     }
   }

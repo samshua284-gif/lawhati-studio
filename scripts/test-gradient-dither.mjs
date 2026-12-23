@@ -17,7 +17,7 @@ import { buildPrintPdfParts, PRINT_LOSSLESS_MAX_PIXELS } from '../src/editor/pri
 import { createPrintStripCache } from '../src/editor/printStripCache.js';
 import { deflateSync, inflateSync } from 'node:zlib';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.45');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.46');
 let modern = 0, classic = 0, cells = 0;
 
 for (const t of FIELD_TEMPLATES) {
@@ -29,24 +29,16 @@ for (const t of FIELD_TEMPLATES) {
     const rects = gradientDitherRects(items, pl, { y: 0, height: pl.pageHeightPx });
     const specs = gradientDitherSpecs(items, pl, { y: 0, height: pl.pageHeightPx });
     cells++;
-    if (t.style === 'modern') {
-      assert.ok(specs.length >= 1, `${t.id} ${W}x${CH}: analytic spec for the band`);
-      assert.ok(parseGradientStops(specs[0].stops), `${t.id}: spec stops parse`);
-      assert.ok(specs[0].rect.width >= pl.pageWidthPx - 1, `${t.id}: spec spans page width`);
-    } else {
-      assert.equal(specs.length, 0, `${t.id} ${W}x${CH}: classic has no specs`);
-    }
-    if (t.style === 'modern') {
-      modern++;
-      assert.ok(designHasGradient(items), `${t.id}: gradient design`);
-      assert.ok(rects.length >= 1, `${t.id} ${W}x${CH}: dither rect for the band`);
-      const r = rects[0];
-      assert.ok(r.x <= 0 && r.x + r.width >= pl.pageWidthPx - 1,
-        `${t.id} ${W}x${CH}: dither spans full page width incl bleed`);
-    } else {
-      classic++;
-      assert.equal(rects.length, 0, `${t.id} ${W}x${CH}: classic has no gradient rects`);
-    }
+    // 0.7.46: classic carries the one top gradient band too.
+    if (t.style === 'modern') modern++; else classic++;
+    assert.ok(specs.length >= 1, `${t.id} ${W}x${CH}: analytic spec for the top band`);
+    assert.ok(parseGradientStops(specs[0].stops), `${t.id}: spec stops parse`);
+    assert.ok(specs[0].rect.width >= pl.pageWidthPx - 1, `${t.id}: spec spans page width`);
+    assert.ok(designHasGradient(items), `${t.id}: gradient design`);
+    assert.ok(rects.length >= 1, `${t.id} ${W}x${CH}: dither rect for the top band`);
+    const r = rects[0];
+    assert.ok(r.x <= 0 && r.x + r.width >= pl.pageWidthPx - 1,
+      `${t.id} ${W}x${CH}: dither spans full page width incl bleed`);
   }
 }
 // A user gradient shape (not a panel) in any field dithers too,
