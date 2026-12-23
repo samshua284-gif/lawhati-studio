@@ -120,11 +120,47 @@ export function stampElementDefaults(item) {
     gradientDirection: item.gradientDirection ?? null,
     geometry } };
 }
-export function buildActivityTemplateItems(t) {
+// 0.7.55, Hilal: choosing one of the 39 activity templates did
+// not show the filled company information at all — only paper
+// templates carried it. Every activity template now carries the
+// full filled company block + logo (name/address/phone/email/
+// website), built into the template itself. Fresh open builds
+// with no company and stays unfilled, as before; normal return
+// and the refill button complete a saved design, a block/logo
+// deleted by hand is honoured (stamps), manual writing is kept.
+const ACTIVITY_COMPANY_V = 55;
+const hasCompanyData = (company = {}) =>
+  ['name','address','phone','email','website']
+    .some(k => String(company[k] || '').trim()) || !!company.logo;
+function activityCompanyText(company = {}, omitName = false) {
+  const name = omitName ? '' : String(company.name || '').trim();
+  const contact = companyLine([
+    {label:tr("العنوان:"),value:String(company.address || '').trim()},
+    {label:tr("الهاتف:"),value:String(company.phone || '').trim()},
+    {label:tr("البريد:"),value:String(company.email || '').trim()},
+    {label:tr("الموقع:"),value:String(company.website || '').trim()},
+  ]);
+  return [name ? isolateValue(name) : '', contact].filter(Boolean).join('\n');
+}
+const isLightBg = (hex) => {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!m) return false;
+  const n = parseInt(m[1], 16);
+  return (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255)
+    + 0.0722 * (n & 255)) > 150;
+};
+export function buildActivityTemplateItems(t, company = {}) {
+  const filled = hasCompanyData(company);
+  const text = filled ? activityCompanyText(company) : '';
+  const logo = filled && company.logo;
+  // With company data the stack rises and shrinks a little so the
+  // company block fits the 900x300 landscape board whole; the
+  // same items sit at the top of the taller vertical board.
+  const stackX = logo ? 95 : 110, stackW = logo ? 620 : 680;
   const items = [
-    {id:'brand',type:'text',text:t.title,x:110,y:65,width:680,fontSize:92,fontFamily:'Tahoma',align:'center',lineHeight:1.2,letterSpacing:0,fill:t.gold,bold:true},
-    {id:'sub',type:'text',text:t.sub,x:100,y:175,width:700,fontSize:32,fontFamily:'Tahoma',align:'center',lineHeight:1.25,letterSpacing:0,fill:'#fff1d1',bold:true},
-    {id:'offer',type:'text',text:t.offer,x:270,y:238,width:360,fontSize:23,fontFamily:'Tahoma',align:'center',lineHeight:1.2,letterSpacing:0,fill:t.gold,bold:true},
+    {id:'brand',type:'text',text:t.title,x:stackX,y:filled?26:65,width:stackW,fontSize:filled?76:92,fontFamily:'Tahoma',align:'center',lineHeight:1.2,letterSpacing:0,fill:t.gold,bold:true},
+    {id:'sub',type:'text',text:t.sub,x:logo?95:100,y:filled?118:175,width:logo?620:700,fontSize:filled?30:32,fontFamily:'Tahoma',align:'center',lineHeight:1.25,letterSpacing:0,fill:isLightBg(t.bg)?'#4a3b28':'#fff1d1',bold:true},
+    {id:'offer',type:'text',text:t.offer,x:logo?225:270,y:filled?162:238,width:360,fontSize:filled?22:23,fontFamily:'Tahoma',align:'center',lineHeight:1.2,letterSpacing:0,fill:t.gold,bold:true},
   ];
   // Long titles/subs shrink to one line instead of wrapping onto
   // the line below (0.2.95 overlap audit, both orientations).
@@ -132,7 +168,127 @@ export function buildActivityTemplateItems(t) {
     let guard = 0;
     while (estimatedTextLines(item) > 1 && item.fontSize > 14 && guard++ < 80) item.fontSize -= 1;
   }
-  return items.map(x => stampElementDefaults(stampTextDefaults(x)));
+  if (logo) items.unshift({id:'company-logo',type:'image',src:company.logo,
+    x:798,y:22,width:80,height:80,
+    sourceWidth:company.logoWidth||1,sourceHeight:company.logoHeight||1});
+  if (text) {
+    const contact = {id:'company-contact',type:'text',text,x:70,y:198,width:760,
+      fontSize:20,fontFamily:'Tahoma',align:'center',lineHeight:1.35,
+      letterSpacing:0,fill:isLightBg(t.bg)?'#333333':'#fff1d1',bold:true};
+    let guard = 0;
+    while (estimatedTextLines(contact) > 3 && contact.fontSize > 14 && guard++ < 40)
+      contact.fontSize -= 1;
+    items.push(contact);
+  }
+  const stamped = items.map(x => stampElementDefaults(stampTextDefaults(x)));
+  if (!filled) return stamped;
+  // Stamps ride on the template pieces so a later hand deletion
+  // of the block/logo is honoured instead of revived.
+  return stamped.map(x => ({...x,
+    ...(text ? {companyContactV:ACTIVITY_COMPANY_V} : {}),
+    ...(logo ? {companyLogoV:ACTIVITY_COMPANY_V} : {})}));
+}
+export function applyCompanyDataToActivityItems(t, items, company = {}, opts = {}) {
+  const force = !!opts.force;
+  if (!t || !TEMPLATE_VARIANTS.some(x => x.id === t.id)
+      || !Array.isArray(items) || !hasCompanyData(company)) return items;
+  const reference = buildActivityTemplateItems(t, company);
+  const refContact = reference.find(x => x.id === 'company-contact');
+  const refLogo = reference.find(x => x.id === 'company-logo');
+  const name = String(company.name || '').trim();
+  const nameElsewhere = !!name && items.some(x => x && x.type === 'text'
+    && x.id !== 'company-contact' && String(x.text || '').includes(name));
+  const refText = refContact
+    ? activityCompanyText(company, nameElsewhere) : '';
+  const contactStamped = items.some(x => Number(x?.companyContactV) >= ACTIVITY_COMPANY_V);
+  const logoStamped = items.some(x => Number(x?.companyLogoV) >= ACTIVITY_COMPANY_V);
+  let changed = false;
+  let next = items.map(item => {
+    if (item.id === 'company-logo' && company.logo && item.src !== company.logo) {
+      changed = true;
+      return {...item,src:company.logo,
+        sourceWidth:company.logoWidth||item.sourceWidth||1,
+        sourceHeight:company.logoHeight||item.sourceHeight||1};
+    }
+    if (item.id === 'company-contact' && refContact && refText) {
+      const cur = String(item.text || '').trim();
+      const missing = ['name','address','phone','email','website']
+        .some(k => String(company[k] || '').trim()
+          && !(k === 'name' && nameElsewhere)
+          && !cur.includes(String(company[k]).trim()));
+      const partial = /العنوان:|الهاتف:|البريد:|الموقع:/.test(cur);
+      if (force || !cur || (missing && (partial
+          || cur === String(item.textDefaults?.text || '').trim()))) {
+        if (cur !== refText.trim()) {
+          changed = true;
+          return {...item,text:refText,
+            fontSize:Math.min(item.fontSize || refContact.fontSize, refContact.fontSize),
+            textDefaults:{...(item.textDefaults || {}),text:refText}};
+        }
+      }
+    }
+    return item;
+  });
+  // An untouched pre-0.7.55 stack makes room for the block; a
+  // stack he moved himself keeps his geometry whole.
+  const plain = buildActivityTemplateItems(t, {});
+  const untouched = ['brand','sub','offer'].every(id => {
+    const cur = next.find(x => x.id === id), ref = plain.find(x => x.id === id);
+    return cur && ref && !cur.userMovedElement
+      && cur.x === ref.x && cur.y === ref.y && cur.width === ref.width;
+  });
+  const addContact = refContact && refText
+    && !next.some(x => x.id === 'company-contact')
+    && (force || !contactStamped);
+  const addLogo = refLogo && !next.some(x => x.id === 'company-logo')
+    && (force || !logoStamped);
+  if ((addContact || addLogo) && untouched) {
+    next = next.map(item => {
+      const ref = reference.find(x => x.id === item.id);
+      if (!ref || !['brand','sub','offer'].includes(item.id)) return item;
+      if (item.x === ref.x && item.y === ref.y && item.width === ref.width
+          && item.fontSize === ref.fontSize) return item;
+      changed = true;
+      return {...item,x:ref.x,y:ref.y,width:ref.width,fontSize:ref.fontSize,
+        textDefaults:ref.textDefaults,effectDefaults:ref.effectDefaults};
+    });
+  }
+  if (addContact) {
+    const contact = {...refContact,text:refText,
+      textDefaults:{...(refContact.textDefaults || {}),text:refText}};
+    if (!untouched) {
+      const bottom = Math.max(0, ...next
+        .filter(x => ['brand','sub','offer'].includes(x.id))
+        .map(x => (x.y || 0) + (x.fontSize || 20) * (x.lineHeight || 1.2)
+          * Math.max(1, estimatedTextLines(x))));
+      contact.y = Math.max(contact.y, Math.round(bottom + 8));
+    }
+    next = [...next, contact];
+    changed = true;
+  }
+  if (addLogo) {
+    const firstText = next.findIndex(x => x.type === 'text');
+    next = [...next];
+    if (firstText >= 0) next.splice(firstText, 0, {...refLogo});
+    else next.push({...refLogo});
+    changed = true;
+  }
+  const stampContact = next.some(x => x.id === 'company-contact');
+  const stampLogo = next.some(x => x.id === 'company-logo');
+  if (stampContact || stampLogo) {
+    next = next.map(x => {
+      if (!x || !['brand','sub','offer','company-contact','company-logo'].includes(x.id))
+        return x;
+      const add = {...(stampContact && !(Number(x.companyContactV) >= ACTIVITY_COMPANY_V)
+          ? {companyContactV:ACTIVITY_COMPANY_V} : {}),
+        ...(stampLogo && !(Number(x.companyLogoV) >= ACTIVITY_COMPANY_V)
+          ? {companyLogoV:ACTIVITY_COMPANY_V} : {})};
+      if (!Object.keys(add).length) return x;
+      changed = true;
+      return {...x,...add};
+    });
+  }
+  return changed ? next : items;
 }
 export function buildPaperTemplateItems(t, company = {}) {
   const next = JSON.parse(JSON.stringify(t.items));

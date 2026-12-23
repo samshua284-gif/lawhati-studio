@@ -68,11 +68,11 @@ const encodeFlateStrip=async(canvas)=>{
   return new Uint8Array(await new Response(stream).arrayBuffer());
  }catch{return null;}
 };
-import {TEMPLATE_VARIANTS,PAPER_TEMPLATES,buildActivityTemplateItems,buildPaperTemplateItems,applyCompanyDataToPaperItems} from './editor/templates.js';
+import {TEMPLATE_VARIANTS,PAPER_TEMPLATES,buildActivityTemplateItems,buildPaperTemplateItems,applyCompanyDataToPaperItems,applyCompanyDataToActivityItems} from './editor/templates.js';
 import {FIELD_TEMPLATES,fieldTemplatesFor,buildFieldTemplateItems,fitFieldTemplatePanels,structuralPartOf,applyCompanyDataToFieldPaperItems} from './editor/fieldTemplates.js';
-// 0.7.54: full company data + logo in every paper template,
-// old paper templates and field paper templates alike.
-const applyCompanyDataAll=(t,items,company,opts)=>applyCompanyDataToFieldPaperItems(t,applyCompanyDataToPaperItems(t,items,company,opts),company,opts);
+// 0.7.55: full company data + logo in every template — paper,
+// field paper, and the 39 activity templates alike.
+const applyCompanyDataAll=(t,items,company,opts)=>applyCompanyDataToActivityItems(t,applyCompanyDataToFieldPaperItems(t,applyCompanyDataToPaperItems(t,items,company,opts),company,opts),company,opts);
 import {resolveTemplateDisplay} from './editor/templateName.js';
 import {resetSelectedText,removeStrayPlaceholderTexts,stampTextBaseline} from './editor/textReset.js';
 import {resolveTextEditTarget} from './editor/textTapEdit.js';
@@ -423,7 +423,7 @@ export default function App(){
   resetGuardRef.current=new Set();
   applyFresh();
  };
- const applyTemplate=t=>openTemplate(t,()=>{commit(buildActivityTemplateItems(t));setBg(t.bg);setGold(t.gold);setColorBaseline({background:t.bg,primary:t.gold});setSelected('brand');setTool('text');setNotice(tr("تم تطبيق قالب ")+t.name+tr("؛ يمكنك تعديل النصوص والألوان والعناصر بحرية. آخر تعديل تكتبه سيُحفظ لهذا القالب."));});
+ const applyTemplate=t=>openTemplate(t,()=>{commit(buildActivityTemplateItems(t,company));setBg(t.bg);setGold(t.gold);setColorBaseline({background:t.bg,primary:t.gold});setSelected('brand');setTool('text');setNotice(tr("تم تطبيق قالب ")+t.name+tr("؛ يمكنك تعديل النصوص والألوان والعناصر بحرية. آخر تعديل تكتبه سيُحفظ لهذا القالب."));});
  const applyPaperTemplate=t=>openTemplate(t,()=>{const next=buildPaperTemplateItems(t,company);commit(next);setDpiManual(false);setPrint(p=>normalizePrintFieldSettings({...p,kind:'paper',material:'Paper',width:t.w,height:t.h,printSizeW:t.w,printSizeH:t.h,finish:'Matte',dpi:300,dpiManual:false,frameGrow:1,frameWidth:900,orientationStates:undefined,orientation:undefined}));setBg(t.bg);setGold(t.gold);setColorBaseline({background:t.bg,primary:t.gold});setSelected(next[0]?.id||null);setTool('text');setNotice(tr("تم تطبيق قالب ")+t.name+tr(" بمقاسه الفعلي؛ جميع النصوص والأشكال قابلة للتعديل. آخر تعديل تكتبه سيُحفظ لهذا القالب."));});
  const applyFieldTemplate=t=>openTemplate(t,()=>{const next=buildFieldTemplateItems(t,company);commit(next);const switched=switchPrintField(print,printFieldById(t.field));if(!switched.dpiManual)switched.dpi=recommendedDpi({widthCm:t.w,heightCm:t.h}).dpi;setDpiManual(!!switched.dpiManual);setPrint(normalizePrintFieldSettings({...switched,width:t.w,height:t.h,printSizeW:t.w,printSizeH:t.h,frameGrow:1,frameWidth:900,orientationStates:undefined,orientation:undefined}));setBg(t.bg);setGold(t.gold);setColorBaseline({background:t.bg,primary:t.gold});setSelected(next.find(x=>x.type==='text')?.id||next[0]?.id||null);setTool('text');setNotice(tr("تم تطبيق قالب ")+t.name+tr(" بمجاله ومقاسه؛ جميع النصوص والأشكال قابلة للتعديل. آخر تعديل تكتبه سيُحفظ لهذا القالب."));});
  const restartTemplate=async(t)=>{
@@ -874,8 +874,8 @@ setNotice(r.action==='already'?tr("هذا النص بكلمات القالب ا�
   const hasData=['name','address','phone','email','website'].some(k=>String(company[k]||'').trim())||!!company.logo;
   if(!hasData){setNotice(tr("بيانات الشركة فارغة؛ املأها أولاً ثم اضغط إعادة تعبئة بيانات القوالب."),4000);return;}
   const tid=activeTemplateRef.current||inferTemplateIdFromItems(itemsRef.current,PAPER_TEMPLATES,TEMPLATE_VARIANTS,FIELD_TEMPLATES);
-  const t=[...PAPER_TEMPLATES,...FIELD_TEMPLATES.filter(x=>x.field==='paper')].find(x=>x.id===tid);
-  if(!t){setNotice(tr("افتح قالبًا ورقيًا أولاً، ثم اضغط إعادة تعبئة بيانات القوالب."),4000);return;}
+  const t=[...PAPER_TEMPLATES,...FIELD_TEMPLATES.filter(x=>x.field==='paper'),...TEMPLATE_VARIANTS].find(x=>x.id===tid);
+  if(!t){setNotice(tr("افتح قالبًا أولاً، ثم اضغط إعادة تعبئة بيانات القوالب."),4000);return;}
   freshBaselineRef.current=null;
   commit(applyCompanyDataAll(t,copy(itemsRef.current),company,{force:true}));
   setNotice(tr("أُعيدت تعبئة بيانات الشركة والشعار في قالب ")+t.name+tr("."),4000);

@@ -494,7 +494,7 @@ export const STRINGS={
  "أعيد ضبط بيانات الشركة وحدها إلى فارغة؛ التصميم كما هو.": "Only the company data was reset to empty; the design is unchanged.",
  "إعادة تعبئة بيانات القوالب": "Refill Template Company Data",
  "بيانات الشركة فارغة؛ املأها أولاً ثم اضغط إعادة تعبئة بيانات القوالب.": "Company data is empty; fill it first, then press Refill Template Company Data.",
- "افتح قالبًا ورقيًا أولاً، ثم اضغط إعادة تعبئة بيانات القوالب.": "Open a paper template first, then press Refill Template Company Data.",
+ "افتح قالبًا أولاً، ثم اضغط إعادة تعبئة بيانات القوالب.": "Open a template first, then press Refill Template Company Data.",
  "أُعيدت تعبئة بيانات الشركة والشعار في قالب ": "Company data and logo were refilled into the ",
  ".": ".",
  "إعادة الضبط الافتراضي للموقع": "Reset Location to Defaults",

@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
   fitFieldTemplatePanels, structuralPartOf } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.54');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.55');
 const banned = (x) => {
   const part = structuralPartOf(x.id);
   return part && !['panel', 'pill', 'frame-square', 'title-rule'].includes(part);
@@ -60,5 +60,5 @@ for (const t of FIELD_TEMPLATES) {
 }
 assert.equal(cells, 80, '0.7.48 side-bands matrix cells');
 const cache = readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8');
-assert.match(cache, /v: 54,/, 'strip cache key v53');
+assert.match(cache, /v: 55,/, 'strip cache key v55');
 console.log('PASS side bands: one top band only, no frame bars/rules/bar/dot/stars in fresh or saved designs, all 20 templates x 4 sizes/orientations, user shapes preserved');

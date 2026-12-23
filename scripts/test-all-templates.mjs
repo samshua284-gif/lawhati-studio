@@ -139,7 +139,7 @@ assert.equal(checked, 44, 'all 44 templates checked');
 // Wiring: App applies templates through the builders and records
 // the colour baseline; no template data left duplicated in App.jsx.
 const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
-assert.ok(app.includes('buildActivityTemplateItems(t)'), 'activity apply wired');
+assert.ok(app.includes('buildActivityTemplateItems(t,company)'), 'activity apply wired');
 assert.ok(app.includes('buildPaperTemplateItems(t,company)'), 'paper apply wired');
 assert.ok(app.includes('setColorBaseline({background:t.bg,primary:t.gold})'), 'colour baseline recorded on apply');
 assert.ok(!app.includes('const PAPER_TEMPLATES='), 'templates not duplicated in App.jsx');

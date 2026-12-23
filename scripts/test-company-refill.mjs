@@ -42,7 +42,7 @@ ok(app.includes('company-data-actions'), 'refill beside company reset');
 const actions=app.slice(app.indexOf('company-data-actions')); ok(actions.indexOf('إعادة الضبط الافتراضي لبيانات الشركة') < actions.indexOf('إعادة تعبئة بيانات القوالب'), 'refill next to reset');
 ok(app.includes("{force:true}"), 'refill forces company data');
 ok(app.includes('بيانات الشركة فارغة؛ املأها أولاً'), 'empty fields honest notice');
-ok(app.includes('افتح قالبًا ورقيًا أولاً'), 'non-paper honest notice');
+ok(app.includes('افتح قالبًا أولاً'), 'non-paper honest notice');
 ok(css.includes('.company-data-actions{display:grid;grid-template-columns:1fr 1fr'), 'side-by-side smaller buttons');
 ok(css.includes('@media (max-width:380px){.company-data-actions{grid-template-columns:1fr}}'), 'responsive stack narrow');
 ok(i18n.includes('"إعادة تعبئة بيانات القوالب": "Refill Template Company Data"'), 'english label');
