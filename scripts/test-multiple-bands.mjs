@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
   fitFieldTemplatePanels, structuralPartOf, contrastRatio } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.44');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.45');
 assert.equal(structuralPartOf('field-banner-modern-gradient-panel'), 'panel');
 assert.equal(structuralPartOf('copy123-panel'), 'panel');
 assert.equal(structuralPartOf('field-banner-classic-frame-title'), null);

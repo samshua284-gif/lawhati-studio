@@ -18,7 +18,7 @@ import { dragCanvasScroll } from '../src/editor/canvasPan.js';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight } from '../src/editor/fieldTemplates.js';
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.44');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.45');
 
 // Every field template, both orientations (board height as built
 // and the swapped portrait/landscape height): the template's own
@@ -87,6 +87,6 @@ const dc = readFileSync(new URL('../src/editor/DesignCanvas.jsx', import.meta.ur
 ok(dc.includes('boardCoverPanTarget(items,{selectedId:selected'), 'cover pan wired in stage press');
 ok(dc.includes('if(cover){e.cancelBubble=true;startPan(e,cover.id);return;}'), 'cover drag starts shared pan');
 ok(dc.includes('pan.tapSelectId') && dc.includes('setSelected(pan.tapSelectId)'), 'cover tap still selects');
-ok(dc.includes("if(isAnchor){suppressPickRef.current=performance.now()+600;return;}"), 'handles still resize, never pan');
+ok(dc.includes("anchorPressAction(tname,")&&dc.includes("startShapeDrag(e,true)"), 'handles still resize, never pan');
 ok(!dc.includes("setMode('pan')"), 'no forced mode switch');
 console.log(`test-move-element-board-pan: ${n} PASS`);

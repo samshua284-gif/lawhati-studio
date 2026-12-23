@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { boardOrientation, switchBoardOrientation, orientationTargetSize, canvasHeightFor, estimatedTextLines } from '../src/editor/boardOrientation.js';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fitFieldTemplatePanels } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.44');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.45');
 
 // Square fabric 100x100 -> vertical visibly portrait, reversible.
 const t = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-modern-1')
@@ -57,7 +57,11 @@ assert.ok(kept.fontSize >= 100, `deliberate size kept approx ${kept.fontSize} (0
 // handles-box tap never opens editor; unselected direct tap does.
 const canvas = readFileSync(new URL('../src/editor/DesignCanvas.jsx', import.meta.url), 'utf8');
 for (const needle of [
-  "if(isAnchor){suppressPickRef.current=performance.now()+600;return;}",
+  // 0.7.45: anchor band on the body moves, visible square resizes;
+  // anchors still never fall through to editor/pan routing.
+  "anchorPressAction(tname,",
+  "trRef.current?.stopTransform?.()",
+  "startShapeDrag(e,true)",
   "if(done.kind==='pending'){setSelected(item.id);if(selected!==item.id)onTapItem?.(item.id);}",
   "if(done.kind==='pending'){setSelected(shape.id);if(selected!==shape.id)onTapItem?.(shape.id);}",
   "if(selected!==it.id)onTapItem?.(it.id);",

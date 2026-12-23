@@ -10,9 +10,9 @@ import {pressModeButton} from './handlesToggle.js';
 import {boundShapeBox,commitShapeTransform,SHAPE_ANCHOR_SIZE,SHAPE_ANCHOR_HIT,shapePoints} from './shapeTransform.js';
 import {konvaGradientProps,gradientSignature} from './shapeGradient.js';
 import {konvaShadowProps,shadowSignature} from './shadow.js';
-import {pickShapeDragTarget,dragShapePosition,boardCoverPanTarget,pointInShape} from './shapeDrag.js';
+import {pickShapeDragTarget,dragShapePosition,boardCoverPanTarget,pointInShape,isBoardCoverShape} from './shapeDrag.js';
 import {TEXT_BODY_DRAGGABLE,canMoveTextByBody,pickTextAtPoint,dragTextPosition} from './textFixed.js';
-import {pickExactElement,pointOnExactElement} from './exactHit.js';
+import {pickExactElement,pointOnExactElement,anchorPressAction} from './exactHit.js';
 import {handlesBoxForBody,bodyForProxyCentre} from './imageDragSync.js';
 import {createPressGate,scrollMomentumTravel} from './scrollGesture.js';
 import {arabicLineHeightFloor} from './fieldTemplates.js';
@@ -339,11 +339,11 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
  // custom touch path, for every shape kind/orientation/gradient; the
  // text behind stays put and handles still resize/rotate. Frozen or
  // locked shapes are tap-through (pickShapeDragTarget skips them).
- const startShapeDrag=e=>{
+ const startShapeDrag=(e,fromAnchorMove=false)=>{
   if(panMode)return false;
   const target=e.target;
   if(!target||target===target.getStage())return false;
-  if(target.getParent()?.className==='Transformer'&&(target.name?.()||'')!=='back')return false; // 0.7.33: selected small element drags from inside its handles box too; anchors still resize
+  if(!fromAnchorMove&&target.getParent()?.className==='Transformer'&&(target.name?.()||'')!=='back')return false; // 0.7.33: selected small element drags from inside its handles box too; anchors still resize. 0.7.45: a body press in the anchor band moves, never stretches
   const stage=target.getStage();const rect=stage?.container()?.getBoundingClientRect();
   const p0=evtPoint(e);if(!rect||!(rect.width>0))return false;
   const displayScale=rect.width/effW;
@@ -404,12 +404,12 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
  // path clamped inside the board; handles still resize/rotate
  // via Konva (anchors excluded here), Transformer back proxy
  // drag stays off for text so only this path moves it.
- const startTextDrag=(e,forcedItem)=>{
+ const startTextDrag=(e,forcedItem,fromAnchorMove=false)=>{
   if(panMode)return false;
   const target=e.target;
   if(!target||target===target.getStage())return false;
   const tname=target.name?.()||'';
-  if(target.getParent()?.className==='Transformer'&&tname!=='back')return false;
+  if(!fromAnchorMove&&target.getParent()?.className==='Transformer'&&tname!=='back')return false; // 0.7.45: body press in the anchor band moves the word, never stretches it
   const stage=target.getStage();const rect=stage?.container()?.getBoundingClientRect();
   const p0=evtPoint(e);if(!rect||!(rect.width>0))return false;
   const displayScale=rect.width/effW;
@@ -421,6 +421,8 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
   const height=node.height();
   if(!canMoveTextByBody(item,point,{panMode,pad:4/displayScale,height,isFrozen:it=>frozenActive(it,thawed)}))return false;
   e.cancelBubble=true;if(e.evt?.cancelable)e.evt.preventDefault();
+  const victim=target!==node&&target.draggable?.()?target:null; // 0.7.45: anchor band press moves; anchor must not transform meanwhile
+  if(victim)victim.draggable(false);
   const orig={x:node.x(),y:node.y()};let moved=false,last=orig;
   const pt=ev=>{const t=ev.touches?.[0]||ev.changedTouches?.[0];return t?{x:t.clientX,y:t.clientY}:{x:ev.clientX,y:ev.clientY};};
   // 0.6.0: vertical swipe on unselected words scrolls the page
@@ -442,6 +444,7 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
    window.removeEventListener('touchmove',move);window.removeEventListener('touchend',end);
    window.removeEventListener('touchcancel',end);window.removeEventListener('mousemove',move);
    window.removeEventListener('mouseup',end);
+   if(victim)victim.draggable(true);
    const done=gate.end(performance.now());
    suppressPickRef.current=performance.now()+600;
    if(done.kind==='pending'){setSelected(item.id);if(selected!==item.id)onTapItem?.(item.id);}
@@ -483,7 +486,34 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
   if(!panMode){
    const target=e.target;const tname=target?.name?.()||'';
    const isAnchor=target?.getParent?.()?.className==='Transformer'&&tname!=='back';
-   if(isAnchor){suppressPickRef.current=performance.now()+600;return;}
+   if(isAnchor){
+    suppressPickRef.current=performance.now()+600;
+    // 0.7.45, Hilal: «هذا العنصر عند تحريكه لتبديل موضعه يتمدد» —
+    // the anchors' invisible hit band lies on the element body
+    // (on a thin rule every anchor row sits on the line), so a
+    // press meant to move grabbed an anchor and stretched the
+    // element. The visible square resizes; the body moves; the
+    // band off the body still resizes. Stop any transform Konva
+    // already started from this press, then run the element's
+    // own body-drag path (x/y only, size never changes).
+    const stageA=target?.getStage?.();const rectA=typeof stageA?.container==='function'?stageA.container()?.getBoundingClientRect():null;
+    if(rectA?.width>0){
+     const p0=evtPoint(e);const dsA=rectA.width/effW;
+     const exactA=exactPick({x:(p0.x-rectA.left)/dsA,y:(p0.y-rectA.top)/dsA},dsA);
+     if(exactA&&exactA.id===selected&&!exactA.locked){
+      if(anchorPressAction(tname,{x:p0.x-rectA.left,y:p0.y-rectA.top},target.getAbsolutePosition?.(),exactA.type==='text'?TEXT_ANCHOR_SIZE:SHAPE_ANCHOR_SIZE,exactA,dsA)){
+       trRef.current?.stopTransform?.();
+       if(isBoardCoverShape(exactA,effW,effH)){e.cancelBubble=true;startPan(e,exactA.id);return;}
+       if(exactA.type!=='image'&&(exactA.type==='text'?startTextDrag(e,exactA,true):startShapeDrag(e,true)))return;
+       if(exactA.type==='image'){
+        const nodeA=stageA.findOne('#'+exactA.id);
+        if(nodeA){nodeA.fire(e.evt?.touches?.[0]?'touchstart':'mousedown',{evt:e.evt});return;}
+       }
+      }
+     }
+    }
+    return;
+   }
    const stage=target?.getStage?.();const rect=typeof stage?.container==='function'?stage.container()?.getBoundingClientRect():null;
    if(rect&&rect.width>0){
     const p0=evtPoint(e);const displayScale=rect.width/effW;

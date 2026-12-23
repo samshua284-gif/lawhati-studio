@@ -15,7 +15,7 @@ import { pickShapeDragTarget, dragShapePosition, pointInShape, shapeBox, smallSh
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight } from '../src/editor/fieldTemplates.js';
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.44');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.45');
 ok(SMALL_SHAPE_TOUCH_PX === 48, 'finger-sized 48px touch target');
 
 const DS = 0.9; // phone display scale near his 125% screenshot
@@ -108,6 +108,6 @@ ok(dc.indexOf('const exact=exactPick(point,displayScale);') > -1
   'small element claimed before project pan');
 ok(dc.includes('displayScale,isFrozen:it=>frozenActive(it,thawed)});'), 'real display scale passed to hit pad');
 ok(dc.includes("if(cover){e.cancelBubble=true;startPan(e,cover.id);return;}"), '0.7.32 cover pan preserved');
-ok(dc.includes("if(isAnchor){suppressPickRef.current=performance.now()+600;return;}"), 'handles still resize');
+ok(dc.includes("anchorPressAction(tname,")&&dc.includes("startShapeDrag(e,true)"), 'handles still resize');
 ok(dc.includes("(target.name?.()||'')!=='back'"), 'handles-box drag allowed, anchors excluded');
 console.log(`test-small-element-drag: ${n} PASS`);

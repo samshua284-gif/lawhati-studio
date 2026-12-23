@@ -204,4 +204,33 @@ export function pickExactElement(items, point, opts = {}) {
   return best ? best.item : null;
 }
 
+// 0.7.45, Hilal: «هذا العنصر عند تحريكه لتبديل موضعه يتمدد»
+// (classic banner, the thin rule selected at 100%): the anchors'
+// invisible 30px hit band lies ON the element body — for a thin
+// rule the top/middle/bottom anchor rows all sit on the line
+// itself — so a press meant to move the element grabbed an
+// anchor and stretched it instead. The visible square is the
+// handle; the body is for moving. A press on the selected
+// element's exact body therefore moves it unless it lands on
+// the visible anchor square itself (deliberate resize), and a
+// press in the invisible band OFF the body still resizes (the
+// grab help his finger needs). The centre anchors on a thin
+// line's thin axis (top/bottom-centre of a horizontal rule,
+// middle-left/right of a vertical one) sit on the body and
+// resize nothing meaningful, so they always move. The rotater
+// always rotates. Every field, template and orientation.
+export function anchorPressAction(a = '', p, c, s = 11, item = null,
+  ds = 1, onBody = true) {
+  // True = move the body; false = anchor resizes/rotates.
+  if (a === 'rotater' || !onBody) return false;
+  if (item && (item.shapeKind === 'line' || item.shapeKind === 'arrow')) {
+    if ((a.endsWith('center') && Math.abs(item.height || 0) * ds <= s + 6)
+        || (a.startsWith('middle') && Math.abs(item.width || 0) * ds <= s + 6))
+      return true;
+  }
+  if (!p || !c) return false;
+  const h = s / 2 + 2;
+  return Math.abs(p.x - c.x) > h || Math.abs(p.y - c.y) > h;
+}
+
 export { textBoxHeight };
