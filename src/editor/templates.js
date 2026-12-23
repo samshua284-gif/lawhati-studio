@@ -120,6 +120,76 @@ export function stampElementDefaults(item) {
     gradientDirection: item.gradientDirection ?? null,
     geometry } };
 }
+// 0.7.56, Hilal «لكن لايوجد شريط ملون في القوالب»: the 20
+// field templates carried the one coloured band at the top,
+// but the 39 activity templates and the 5 paper templates
+// carried none at all. Every template now carries exactly
+// ONE coloured band, at the top only, built into the template
+// itself (fresh, saved and print alike). The band id ends in
+// -panel so the existing band machinery serves it whole:
+// bleed extension and gradient dithering in print, duplicate
+// guard, and the moved/sized stamps. A saved design from
+// before 0.7.56 gains its band once (ensureTemplateTopBand);
+// deleting it after the topBandV stamp is his choice and is
+// honoured, exactly like the field-template band.
+export const TEMPLATE_TOP_BAND_V = 56;
+const mixWithWhite = (hex, amount) => {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  const ch = (v) => Math.round(v + (255 - v) * amount)
+    .toString(16).padStart(2, '0');
+  return `#${ch(n >> 16)}${ch((n >> 8) & 255)}${ch(n & 255)}`;
+};
+export function templateTopBandItem(t, height, boardHeight) {
+  return stampElementDefaults({
+    id: `${t.id}-panel`, type: 'shape', shapeKind: 'rectangle',
+    x: 0, y: 0, width: 900, height,
+    fill: t.gold, stroke: t.gold, strokeWidth: 0,
+    gradientStops: [0, t.gold, 1, mixWithWhite(t.gold, 0.38)],
+    gradientPreset: 'custom', gradientDirection: 'horizontal',
+    bandMaxHeight: boardHeight, topBandV: TEMPLATE_TOP_BAND_V });
+}
+const isTemplatePanelCopy = (x, panelId) => !!x && x.type === 'shape'
+  && x.id !== panelId && /^copy\d/.test(String(x.id || ''))
+  && Number(x.topBandV) >= TEMPLATE_TOP_BAND_V
+  && x.bandMaxHeight !== undefined && !x.userShape;
+// Saved activity/paper design: gain the one top band once,
+// drop duplicate copies of it, honour a hand deletion after
+// the stamp, keep every other element and measurement whole.
+export function ensureTemplateTopBand(t, items) {
+  if (!t || !Array.isArray(items)) return items;
+  const isActivity = TEMPLATE_VARIANTS.some((x) => x.id === t.id);
+  const isPaper = PAPER_TEMPLATES.some((x) => x.id === t.id);
+  if (!isActivity && !isPaper) return items;
+  const panelId = `${t.id}-panel`;
+  const panels = items.filter((x) => x && x.id === panelId);
+  const copies = items.filter((x) => isTemplatePanelCopy(x, panelId));
+  if (panels.length) {
+    let kept = false; let changed = copies.length > 0;
+    const next = items.filter((x) => {
+      if (isTemplatePanelCopy(x, panelId)) return false;
+      if (x && x.id === panelId) {
+        if (kept) { changed = true; return false; }
+        kept = true;
+      }
+      return true;
+    }).map((x) => (x && !(Number(x.topBandV) >= TEMPLATE_TOP_BAND_V)
+      ? (changed = true, { ...x, topBandV: TEMPLATE_TOP_BAND_V }) : x));
+    return changed ? next : items;
+  }
+  if (items.some((x) => Number(x?.topBandV) >= TEMPLATE_TOP_BAND_V))
+    return copies.length
+      ? items.filter((x) => !isTemplatePanelCopy(x, panelId)) : items;
+  const reference = isActivity
+    ? buildActivityTemplateItems(t, {})
+    : buildPaperTemplateItems(t, {});
+  const band = reference.find((x) => x.id === panelId);
+  if (!band) return items;
+  return [band, ...items
+    .filter((x) => !isTemplatePanelCopy(x, panelId))
+    .map((x) => ({ ...x, topBandV: TEMPLATE_TOP_BAND_V }))];
+}
 // 0.7.55, Hilal: choosing one of the 39 activity templates did
 // not show the filled company information at all — only paper
 // templates carried it. Every activity template now carries the
@@ -180,7 +250,12 @@ export function buildActivityTemplateItems(t, company = {}) {
       contact.fontSize -= 1;
     items.push(contact);
   }
-  const stamped = items.map(x => stampElementDefaults(stampTextDefaults(x)));
+  // 0.7.56: the one coloured band at the top, behind the
+  // logo and writing, clear of both (band 0..18, logo from
+  // 22, filled title from 26, fresh title from 65).
+  items.unshift(templateTopBandItem(t, 18, 300));
+  const stamped = items.map(x => stampElementDefaults(stampTextDefaults(x)))
+    .map(x => ({...x, topBandV: TEMPLATE_TOP_BAND_V}));
   if (!filled) return stamped;
   // Stamps ride on the template pieces so a later hand deletion
   // of the block/logo is honoured instead of revived.
@@ -333,7 +408,12 @@ export function buildPaperTemplateItems(t, company = {}) {
     if(['pc-brand','lh-brand','lb-brand'].includes(item.id))fitFont(item,1);
     if(['lh-sub','inv-company','pc-contact','pc-web','lb-footer','mn-footer'].includes(item.id))fitFont(item,1);
   });
-  return next.map(x => stampElementDefaults(stampTextDefaults(x)));
+  // 0.7.56: the one coloured band at the top of every paper
+  // template too, behind logo and writing and clear of both
+  // (band 0..24, logo from 55, writing from 65).
+  next.unshift(templateTopBandItem(t, 24, paperTemplateCanvasHeight(t)));
+  return next.map(x => stampElementDefaults(stampTextDefaults(x)))
+    .map(x => ({...x, topBandV: TEMPLATE_TOP_BAND_V}));
 }
 // 0.4.2 (Hilal: only product label restored last filled company
 // data): a paper design saved before company data was filled (or

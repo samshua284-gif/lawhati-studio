@@ -948,6 +948,44 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
   const W = Math.max(1, Number(canvasWidth) || 900);
   const CH = Math.max(1, Number(canvasHeight) || 300);
   let items = repairArabicLineHeight(dedupeFieldTemplateTexts(repairClassicTitleItems(repairFieldTextContrast(rawItems)), W, CH), CH, W);
+  // 0.7.56, Hilal «لكن لايوجد شريط ملون في القوالب»: the
+  // activity (39) and paper (5) templates now carry the same
+  // one coloured band at the top (topBandV 56, id *-panel).
+  // It follows the grown frame edge to edge in editor and
+  // print like the field band; a height/place he set himself
+  // (userMovedPanel/userSizedPanel) stays his measurement,
+  // and duplicate copies of the band drop whole. A shape he
+  // added himself is never touched.
+  {
+    const isOwnPanel = (x) => !!x && x.type === 'shape'
+      && typeof x.id === 'string' && /-panel$/.test(x.id)
+      && Number(x.topBandV) >= 56
+      && !FIELD_TEMPLATES.some((t) => x.id === `${t.id}-panel`);
+    if ((items || []).some(isOwnPanel)) {
+      let kept = false; let changed = false;
+      const next = [];
+      for (const x of items || []) {
+        if (x && x.type === 'shape' && /^copy\d/.test(String(x.id || ''))
+            && Number(x.topBandV) >= 56 && x.bandMaxHeight !== undefined
+            && !x.userShape) { changed = true; continue; }
+        if (isOwnPanel(x)) {
+          if (kept) { changed = true; continue; }
+          kept = true;
+          const height = Math.max(8, Math.min(CH, Number(x.height) || 18));
+          const y = x.userMovedPanel
+            ? Math.max(0, Math.min(CH - height, Number(x.y) || 0)) : 0;
+          const patch = { x: 0, y, width: W, height,
+            ...(x.userMovedPanel ? {} : { rotation: 0 }),
+            bandMaxHeight: Math.max(8, CH) };
+          if (Object.keys(patch).some((k) => x[k] !== patch[k])) {
+            changed = true; next.push({ ...x, ...patch }); continue;
+          }
+        }
+        next.push(x);
+      }
+      if (changed) items = next;
+    }
+  }
   // 0.7.46, Hilal «اجعلي شريط واحد فقط في الأعلى الإصلاح في
   // القالب لكل المجالات وايضا احذفي النجوم الجانبيه»: every
   // field template (all five fields, modern and classic, both

@@ -92,9 +92,13 @@ assert.equal(audited, 44, 'all 44 templates audited');
 // Label frame is a real cover shape; invoice band / card accent are not.
 const label = PAPER_TEMPLATES.find(t => t.id === 'label');
 const labelItems = buildPaperTemplateItems(label, {});
-assert.ok(isBoardCoverShape(labelItems[0], 900, paperTemplateCanvasHeight(label)));
-assert.equal(applyBackgroundToItems(labelItems, NEW_BG, 900, 900)[0].fill, NEW_BG);
-assert.equal(applyBackgroundToItems(labelItems, NEW_BG, 900, 900)[0].stroke, '#8b4d32');
+const labelFrame = labelItems.find(it => it.id === 'lb-frame');
+assert.ok(isBoardCoverShape(labelFrame, 900, paperTemplateCanvasHeight(label)));
+const labelNext = applyBackgroundToItems(labelItems, NEW_BG, 900, 900);
+assert.equal(labelNext.find(it => it.id === 'lb-frame').fill, NEW_BG);
+assert.equal(labelNext.find(it => it.id === 'lb-frame').stroke, '#8b4d32');
+// 0.7.56: the top band is decoration, never recoloured as background.
+assert.notEqual(labelNext.find(it => /-panel$/.test(it.id)).fill, NEW_BG);
 const invoice = buildPaperTemplateItems(PAPER_TEMPLATES.find(t => t.id === 'invoice'), {});
 assert.ok(!invoice.some(it => isBoardCoverShape(it, 900, 1273)), 'invoice band not background');
 assert.ok(app.includes('changeBackground(c)'), 'swatches recolour cover shapes');

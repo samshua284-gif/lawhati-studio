@@ -10,7 +10,7 @@ import { TEMPLATE_VARIANTS, buildActivityTemplateItems,
 import { estimatedTextLines, switchBoardOrientation }
   from '../src/editor/boardOrientation.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.55');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.56');
 assert.equal(TEMPLATE_VARIANTS.length, 39);
 let checks = 0; let cells = 0;
 const company = { name: 'شركة الاختبار للتجارة',

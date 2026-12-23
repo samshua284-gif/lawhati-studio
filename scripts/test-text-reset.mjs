@@ -117,7 +117,7 @@ assert.equal(estimatedTextLines({...genHuge, fontSize:rgh.patch.fontSize}), 1, '
 // reset, size back at/below original and fits its box/board.
 let checked=0;
 for (const t of TEMPLATE_VARIANTS) {
-  for (const item of buildActivityTemplateItems(t)) {
+  for (const item of buildActivityTemplateItems(t).filter(i=>i.type==='text')) {
     const messed={...item,fontSize:271,textDefaults:{...item.textDefaults,fontSize:271}};
     const rr2=resetSelectedText(messed,{company:{},boardHeight:300});
     assert.ok(rr2.patch.fontSize<=item.fontSize, t.id+'/'+item.id+' reset <= original');
@@ -189,7 +189,7 @@ console.log('PASS brand reset: edited name -> template words, font 62, already h
     multi++;
   };
   for (const t of TEMPLATE_VARIANTS)
-    for (const item of buildActivityTemplateItems(t)) audit(item, 300, t.id);
+    for (const item of buildActivityTemplateItems(t).filter(i => i.type === 'text')) audit(item, 300, t.id);
   for (const t of PAPER_TEMPLATES)
     for (const item of buildPaperTemplateItems(t, {}).filter(i => i.type === 'text'))
       audit(item, paperTemplateCanvasHeight(t), t.id);
@@ -255,7 +255,7 @@ console.log('PASS brand reset: edited name -> template words, font 62, already h
     checked++;
   };
   for (const t of TEMPLATE_VARIANTS)
-    for (const item of buildActivityTemplateItems(t)) audit(item, 300, t.id);
+    for (const item of buildActivityTemplateItems(t).filter(i => i.type === 'text')) audit(item, 300, t.id);
   for (const t of PAPER_TEMPLATES)
     for (const item of buildPaperTemplateItems(t, {}).filter(i => i.type === 'text'))
       audit(item, paperTemplateCanvasHeight(t), t.id);
