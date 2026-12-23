@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { boardOrientation, switchBoardOrientation, orientationTargetSize, canvasHeightFor, estimatedTextLines } from '../src/editor/boardOrientation.js';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fitFieldTemplatePanels } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.48');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.49');
 
 // Square fabric 100x100 -> vertical visibly portrait, reversible.
 const t = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-modern-1')

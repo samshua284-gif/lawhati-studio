@@ -150,7 +150,7 @@ export function pointOnImageBody(item, point, opts = {}) {
 }
 
 export function pointOnExactElement(item, point, opts = {}) {
-  if (!item || item.hidden || !point) return false;
+  if (!item || item.hidden || item.fixed || !point) return false; // 0.7.49: fixed frame/title line are never picked
   if (item.type === 'text') return pointOnTextGlyphs(item, point, opts);
   if (item.type === 'shape') return pointOnShapeBody(item, point, opts);
   if (item.type === 'image') return pointOnImageBody(item, point, opts);
@@ -178,7 +178,7 @@ export function pickExactElement(items, point, opts = {}) {
   let cover = null;
   for (let i = ordered.length - 1; i >= 0; i--) {
     const it = ordered[i];
-    if (!it || it.hidden || isFrozen(it)) continue;
+    if (!it || it.hidden || it.fixed || isFrozen(it)) continue;
     const hit = pointOnExactElement(it, point, {
       pad, measuredWidths: measuredWidthsFor ? measuredWidthsFor(it) : null,
     });
@@ -192,7 +192,7 @@ export function pickExactElement(items, point, opts = {}) {
   // no such area (pressing beside them is pressing the board).
   let best = null;
   for (const it of list) {
-    if (!it || it.type !== 'shape' || it.hidden || it.locked || isFrozen(it)) continue;
+    if (!it || it.type !== 'shape' || it.hidden || it.fixed || it.locked || isFrozen(it)) continue;
     if (isBoardCoverShape(it, canvasWidth, canvasHeight)) continue;
     const p = smallShapeHitPad(it, ds);
     if (!(p.x > pad || p.y > pad)) continue;
@@ -202,6 +202,27 @@ export function pickExactElement(items, point, opts = {}) {
     if (!best || dist < best.dist) best = { item: it, dist };
   }
   return best ? best.item : null;
+}
+
+// 0.7.49: is the press inside an element's handles box
+// (not just on its glyphs/body)? Used only for the already
+// selected element: pressing inside its shown box drags it
+// (0.5.8), while pressing beside an UNSELECTED element
+// inside its long box still belongs to the board (0.7.44).
+export function pointInElementBox(item, point, pad = 0, heightOverride = null) {
+  if (!item || item.hidden || item.fixed || !point) return false;
+  const m = Math.max(0, Number(pad) || 0);
+  if (item.type === 'text') {
+    const p = textLocalPoint(item, point);
+    const h = textBoxHeight(item, heightOverride);
+    return p.x >= -m && p.x <= (Number(item.width) || 1) + m
+      && p.y >= -m && p.y <= h + m;
+  }
+  const box = shapeBox(item);
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  const local = rotatePoint(point.x - cx, point.y - cy, item.rotation);
+  return Math.abs(local.x) <= box.width / 2 + m
+    && Math.abs(local.y) <= box.height / 2 + m;
 }
 
 // 0.7.45, Hilal: «هذا العنصر عند تحريكه لتبديل موضعه يتمدد»
@@ -229,7 +250,17 @@ export function anchorPressAction(a = '', p, c, s = 11, item = null,
       return true;
   }
   if (!p || !c) return false;
-  const h = s / 2 + 2;
+  // 0.7.49, Hilal «تحريك العناصر لايعمل ومشكله في تكبير
+  // وتصغير العناصر»: the resize zone was the 11px visible
+  // square alone (7.5px half-zone), smaller than a finger
+  // centre, so a deliberate handle press became a move and
+  // resizing felt dead. A normal element's handle now
+  // resizes within a finger-sized 16px half-zone of the
+  // anchor centre; a thin line keeps the small zone (its
+  // body press must move, 0.7.45) and centre anchors on
+  // its thin axis still move.
+  const thin = item && (item.shapeKind === 'line' || item.shapeKind === 'arrow');
+  const h = thin ? s / 2 + 2 : Math.max(s / 2 + 2, 16);
   return Math.abs(p.x - c.x) > h || Math.abs(p.y - c.y) > h;
 }
 

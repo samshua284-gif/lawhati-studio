@@ -12,7 +12,7 @@ import {konvaGradientProps,gradientSignature} from './shapeGradient.js';
 import {konvaShadowProps,shadowSignature} from './shadow.js';
 import {pickShapeDragTarget,dragShapePosition,boardCoverPanTarget,pointInShape,isBoardCoverShape} from './shapeDrag.js';
 import {TEXT_BODY_DRAGGABLE,canMoveTextByBody,pickTextAtPoint,dragTextPosition} from './textFixed.js';
-import {pickExactElement,pointOnExactElement,anchorPressAction} from './exactHit.js';
+import {pickExactElement,pointOnExactElement,anchorPressAction,pointInElementBox} from './exactHit.js';
 import {handlesBoxForBody,bodyForProxyCentre} from './imageDragSync.js';
 import {createPressGate,scrollMomentumTravel} from './scrollGesture.js';
 import {arabicLineHeightFloor} from './fieldTemplates.js';
@@ -339,7 +339,7 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
  // custom touch path, for every shape kind/orientation/gradient; the
  // text behind stays put and handles still resize/rotate. Frozen or
  // locked shapes are tap-through (pickShapeDragTarget skips them).
- const startShapeDrag=(e,fromAnchorMove=false)=>{
+ const startShapeDrag=(e,fromAnchorMove=false,forceItem=null)=>{
   if(panMode)return false;
   const target=e.target;
   if(!target||target===target.getStage())return false;
@@ -348,9 +348,9 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
   const p0=evtPoint(e);if(!rect||!(rect.width>0))return false;
   const displayScale=rect.width/effW;
   const point={x:(p0.x-rect.left)/displayScale,y:(p0.y-rect.top)/displayScale};
-  const shape=pickShapeDragTarget(items,point,{selectedId:selected,targetId:target.id(),canvasWidth:effW,canvasHeight:effH,displayScale,isFrozen:it=>frozenActive(it,thawed)});
-  if(!shape)return false;
-  if(exactPick(point,displayScale)?.id!==shape.id)return false; // 0.7.44: beside the shape inside its box is not the shape
+  const shape=forceItem||pickShapeDragTarget(items,point,{selectedId:selected,targetId:target.id(),canvasWidth:effW,canvasHeight:effH,displayScale,isFrozen:it=>frozenActive(it,thawed)});
+  if(!shape||shape.fixed)return false;
+  if(!forceItem&&exactPick(point,displayScale)?.id!==shape.id)return false; // 0.7.44: beside the shape inside its box is not the shape (unselected); 0.7.49: the selected shape drags from inside its shown box
   e.cancelBubble=true;if(e.evt?.cancelable)e.evt.preventDefault();
   const node=stage.findOne('#'+shape.id);if(!node)return true;
   // The writing above may already hold a pending Konva drag from this
@@ -404,7 +404,7 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
  // path clamped inside the board; handles still resize/rotate
  // via Konva (anchors excluded here), Transformer back proxy
  // drag stays off for text so only this path moves it.
- const startTextDrag=(e,forcedItem,fromAnchorMove=false)=>{
+ const startTextDrag=(e,forcedItem,fromAnchorMove=false,forceBox=false)=>{
   if(panMode)return false;
   const target=e.target;
   if(!target||target===target.getStage())return false;
@@ -416,7 +416,7 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
   const point={x:(p0.x-rect.left)/displayScale,y:(p0.y-rect.top)/displayScale};
   const item=forcedItem||pickTextAtPoint(items,point,{panMode,pad:4/displayScale,isFrozen:it=>frozenActive(it,thawed)});
   if(!item||item.type!=='text')return false;
-  if(exactPick(point,displayScale)?.id!==item.id)return false; // 0.7.44: beside the word inside its long box is not the word
+  if(!forceBox&&exactPick(point,displayScale)?.id!==item.id)return false; // 0.7.44: beside the word inside its long box is not the word (unselected); 0.7.49: the selected word drags from inside its shown box
   const node=stage.findOne('#'+item.id);if(!node)return false;
   const height=node.height();
   if(!canMoveTextByBody(item,point,{panMode,pad:4/displayScale,height,isFrozen:it=>frozenActive(it,thawed)}))return false;
@@ -503,6 +503,12 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
      if(exactA&&exactA.id===selected&&!exactA.locked){
       if(anchorPressAction(tname,{x:p0.x-rectA.left,y:p0.y-rectA.top},target.getAbsolutePosition?.(),exactA.type==='text'?TEXT_ANCHOR_SIZE:SHAPE_ANCHOR_SIZE,exactA,dsA)){
        trRef.current?.stopTransform?.();
+       // 0.7.49: a stopped transform must not leave stale
+       // text-transform state/scale behind — it locked the
+       // next resize to the old anchor and froze moving.
+       textTransformRef.current=null;
+       const stoppedNode=stageA.findOne('#'+exactA.id);
+       if(stoppedNode&&(Math.abs(stoppedNode.scaleX()-1)>0.001||Math.abs(stoppedNode.scaleY()-1)>0.001)){stoppedNode.scaleX(1);stoppedNode.scaleY(1);stoppedNode.getLayer()?.batchDraw();}
        if(isBoardCoverShape(exactA,effW,effH)){e.cancelBubble=true;startPan(e,exactA.id);return;}
        if(exactA.type!=='image'&&(exactA.type==='text'?startTextDrag(e,exactA,true):startShapeDrag(e,true)))return;
        if(exactA.type==='image'){
@@ -519,6 +525,24 @@ const sel=items.find(it=>it.id===selected);const node=panMode?null:stage.findOne
     const p0=evtPoint(e);const displayScale=rect.width/effW;
     const point={x:(p0.x-rect.left)/displayScale,y:(p0.y-rect.top)/displayScale};
     const exact=exactPick(point,displayScale);
+    // 0.7.49, Hilal «تحريك العناصر لايعمل»: the selected
+    // element (handles shown) drags from anywhere inside
+    // its shown box, beside its glyphs/body included —
+    // 0.5.8 restored for the selected element only. Beside
+    // an unselected element stays a board press (0.7.44),
+    // and an exact element above the selected one wins.
+    const selItem=items.find(it=>it.id===selected);
+    const dragSelectedBox=()=>{
+     if(!selItem||selItem.fixed||selItem.locked||frozenActive(selItem,thawed))return false;
+     if(exact&&exact.id===selItem.id)return false;
+     if(!pointInElementBox(selItem,point,6/displayScale))return false;
+     if(isBoardCoverShape(selItem,effW,effH)){e.cancelBubble=true;startPan(e,selItem.id);return true;}
+     if(selItem.type==='text')return startTextDrag(e,selItem,false,true);
+     if(selItem.type==='shape')return startShapeDrag(e,false,selItem);
+     if(selItem.type==='image'){const n=stage.findOne('#'+selItem.id);if(n){e.cancelBubble=true;n.fire(e.evt?.touches?.[0]?'touchstart':'mousedown',{evt:e.evt});return true;}}
+     return false;
+    };
+    if((!exact||/-panel$/.test(exact.id||''))&&dragSelectedBox())return;
     if(exact){
      const cover=boardCoverPanTarget(items,{selectedId:selected,targetId:exact.id,targetKind:'element',canvasWidth:effW,canvasHeight:effH,isFrozen:it=>frozenActive(it,thawed)});
      if(cover){e.cancelBubble=true;startPan(e,cover.id);return;}

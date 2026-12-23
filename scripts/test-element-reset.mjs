@@ -120,6 +120,15 @@ const moveAway = (items, c) => items.map(x => x.id === c.id ? { ...x,
   ...(/-panel$/.test(x.id) ? { userMovedPanel: true, userSizedPanel: true } : {}) } : x);
 function assertReturns(label, canon, movedItems, id, W, CH, tolY = 2) {
   const c = canon.find(x => x.id === id), m = movedItems.find(x => x.id === id);
+  // 0.7.49: fixed frame/title line cannot be moved; fit
+  // itself re-places them canonically, so reset is a no-op.
+  if (c.fixed) {
+    const fitted = W ? fitFieldTemplatePanels(movedItems, W, CH) : movedItems;
+    const fm = fitted.find(x => x.id === id);
+    for (const k of ['x', 'y', 'width', 'height'])
+      assert.ok(Math.abs(fm[k] - c[k]) < 2, `${label}/${id}: fixed ${k} restored by fit`);
+    return fitted;
+  }
   const plan = c.type === 'shape'
     ? shapeResetPlan(m, '#e9b94f', W ? `${W}x${CH}` : undefined)
     : elementResetPlan(m, W ? `${W}x${CH}` : undefined);

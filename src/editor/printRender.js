@@ -121,7 +121,7 @@ export function designContentBounds(items, canvasWidth, canvasHeight, options = 
   // the bounds fit the texts/images themselves, portrait and
   // landscape alike.
   const isFieldPanel = it => typeof it.id === 'string'
-    && /^field-.+-(panel|bar|dot|frame-(outer|inner)(-(top|bottom|left|right))?|star-(tl|tr|bl|br)|rule-(top|bottom))$/.test(it.id);
+    && /^field-.+-(panel|bar|dot|frame-square|title-rule|frame-(outer|inner)(-(top|bottom|left|right))?|star-(tl|tr|bl|br)|rule-(top|bottom))$/.test(it.id);
   // 0.6.5, Hilal's fabric PDF (100x100cm, 4472x4472): title
   // cropped both sides, design stuck in the top half, top band
   // gone. Excluding the band from the bounds entirely (0.6.4)

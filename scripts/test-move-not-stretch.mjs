@@ -17,7 +17,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems,
   fieldTemplateCanvasHeight } from '../src/editor/fieldTemplates.js';
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.48');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.49');
 
 const ANCHORS = ['top-left', 'top-center', 'top-right', 'middle-right',
   'bottom-right', 'bottom-center', 'bottom-left', 'middle-left'];
@@ -66,7 +66,7 @@ for (const item of [
   { id: 'i', type: 'image', x: 100, y: 100, width: 300, height: 200 },
 ]) {
   for (const name of ANCHORS) {
-    ok(anchorPressAction({ anchorName: name, press: { x: 213, y: 100 },
+    ok(anchorPressAction({ anchorName: name, press: { x: 221, y: 100 },
       anchorCentre: centre, anchorSize: 11, onBody: true, item,
       displayScale: 0.5 }) === 'move', `${item.type} body in ${name} band moves`);
     ok(anchorPressAction({ anchorName: name, press: centre,
@@ -89,7 +89,7 @@ for (const t of FIELD_TEMPLATES) {
     const items = buildFieldTemplateItems(t, orient);
     for (const it of items.filter((x) => x.type === 'shape' && !x.hidden)) {
       ok(anchorPressAction({ anchorName: 'middle-right',
-        press: { x: 214, y: 100 }, anchorCentre: centre, anchorSize: 11,
+        press: { x: 221, y: 100 }, anchorCentre: centre, anchorSize: 11,
         onBody: true, item: it, displayScale: 0.5 }) === 'move',
         `${t.id}/${orient} ${it.id} body press moves`);
       const moved = dragShapePosition({ x: 0, y: 0 }, { x: 40, y: 25 },

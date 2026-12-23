@@ -491,6 +491,25 @@ export function buildFieldTemplateItems(t, company = {}) {
       gradientStops: [0, t.accent, 1, t.gold], gradientPreset: 'custom', gradientDirection: 'horizontal', bandMaxHeight: R(H) });
   }
 
+  // 0.7.49, Hilal «اجعلي القالب يحمل خط المربع الثابت من
+  // الأطراف مع شريط ملون في الاعلى» + «كان يوجد خط ثابت تحت
+  // اسم مؤسسة عبدالله لكنه اختفى»: every field template
+  // carries ONE fixed square frame line around its sides (a
+  // single stroked square, never eight coloured bars) with
+  // the coloured band at the top, and ONE fixed line under
+  // the title. Both are fixed: not selectable, movable,
+  // resizable or deletable; fit re-places them canonically
+  // at every board size/orientation, editor and PDF alike.
+  const frameInset = tall ? 42 : 22;
+  shape('frame-square', 'rectangle', frameInset, frameInset,
+    900 - 2 * frameInset, H - 2 * frameInset,
+    { fill: 'rgba(0,0,0,0)', stroke: t.gold,
+      strokeWidth: tall ? 4 : 3, fixed: true, locked: true });
+  shape('title-rule', 'line', 270,
+    titleY + titleSize * 1.18, 360, 1,
+    { fill: t.accent, stroke: t.accent, strokeWidth: 3,
+      fixed: true, locked: true });
+
   const companyName = String(company.name || '').trim();
   const title = companyName && t.field !== 'paper' ? companyName : t.title;
   text('title', title, 90, titleY, 720, titleSize);
@@ -517,7 +536,7 @@ export function buildFieldTemplateItems(t, company = {}) {
     text('detail', tr('اكتب التفاصيل هنا'), 160, offerY + 110, 580, 28,
       { fontFamily: subFont, fill: body, bold: false });
   }
-  return items.map(stampTextDefaults).map((it) => ({ ...it, topBandV: 48,
+  return items.map(stampTextDefaults).map((it) => ({ ...it, topBandV: 49,
     effectDefaults: { fill: it.fill, stroke: it.stroke || '',
       strokeWidth: Number(it.strokeWidth) || 0,
       gradientStops: it.gradientStops ?? null,
@@ -606,6 +625,8 @@ export function structuralPartOf(id) {
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
     if (/^(panel|bar|dot|pill)\d*$/.test(tok)) return tok.replace(/\d+$/, '');
+    if (tok === 'frame' && tokens[i + 1] === 'square') return 'frame-square';
+    if (tok === 'title' && tokens[i + 1] === 'rule') return 'title-rule';
     if (tok === 'frame' && (tokens[i + 1] === 'outer' || tokens[i + 1] === 'inner')) {
       const side = tokens[i + 2];
       return ['top', 'bottom', 'left', 'right'].includes(side)
@@ -618,7 +639,7 @@ export function structuralPartOf(id) {
   }
   return null;
 }
-const MODERN_PARTS = ['panel', 'bar', 'dot', 'pill'];
+const MODERN_PARTS = ['panel', 'bar', 'dot', 'pill', 'frame-square', 'title-rule'];
 const isClassicPart = (part) => !!part && !MODERN_PARTS.includes(part);
 
 // 0.7.9, Hilal «اقمشه»: duplicate title/sub on the board — a
@@ -700,7 +721,7 @@ export function dedupeFieldTemplateTexts(rawItems, canvasWidth = 900, canvasHeig
       // saved designs too; only panel (+ modern offer pill)
       // is canonical now, every field/template/orientation.
       if (spart && canonical
-          && !['panel', 'pill'].includes(spart)) {
+          && !['panel', 'pill', 'frame-square', 'title-rule'].includes(spart)) {
         changed = true; return false;
       }
       if (!spart) {
@@ -2007,5 +2028,85 @@ const limit = CH - 8;
     return { ...it, effectDefaults: { ...(it.effectDefaults || {}),
       geometry: { ...geometry, boardDims: dims } } };
   });
-  return stampChanged ? stamped : fitted;
+  // 0.7.49: the fixed square frame + fixed title line are
+  // enforced canonically on every fit (fresh, saved, grown,
+  // portrait, print): exactly one each for the primary
+  // template, re-placed from the board/title geometry, fixed
+  // and locked so no press moves/resizes/deletes them. A
+  // saved design from before 0.7.49 gains them here.
+  const fixedCounts = new Map();
+  for (const it of stamped || []) {
+    if (!it || typeof it.id !== 'string') continue;
+    const t = FIELD_TEMPLATES.find((x) => it.id.startsWith(`${x.id}-`));
+    if (t) fixedCounts.set(t.id, (fixedCounts.get(t.id) || 0)
+      + (it.type === 'text' ? 3 : 1));
+  }
+  const fixedPrimaryId = [...fixedCounts.entries()]
+    .sort((a, b) => b[1] - a[1])[0]?.[0];
+  const fixedPrimary = FIELD_TEMPLATES.find((x) => x.id === fixedPrimaryId);
+  if (!fixedPrimary) return stampChanged ? stamped : fitted;
+  const fH = fieldTemplateCanvasHeight(fixedPrimary);
+  const fTall = fH >= 600;
+  const inset = Math.max(8, Math.min(R((fTall ? 42 : 22) * W / 900),
+    Math.floor(Math.min(W, CH) / 4)));
+  const fTitle = (stamped || []).find((x) => x && x.id === `${fixedPrimaryId}-title`);
+  const ruleW = Math.max(60, R(Math.min(360 * W / 900, W * 0.5)));
+  const titleCentre = fTitle
+    ? (Number(fTitle.x) || 0) + (Number(fTitle.width) || 0) / 2 : W / 2;
+  const canonFixed = {
+    'frame-square': { x: inset, y: inset, width: W - 2 * inset,
+      height: CH - 2 * inset, shapeKind: 'rectangle',
+      fill: 'rgba(0,0,0,0)', stroke: fixedPrimary.gold,
+      strokeWidth: Math.max(2, R((fTall ? 4 : 3) * W / 900)) },
+    'title-rule': { x: R(titleCentre - ruleW / 2),
+      y: fTitle ? R((Number(fTitle.y) || 0)
+        + (Number(fTitle.fontSize) || 24) * 1.18) : R(CH * 0.4),
+      width: ruleW, height: 1, shapeKind: 'line',
+      fill: fixedPrimary.accent, stroke: fixedPrimary.accent,
+      strokeWidth: Math.max(2, R(3 * W / 900)) },
+  };
+  let fixedChanged = false;
+  const withFixed = (stamped || []).map((it) => {
+    if (!it || typeof it.id !== 'string') return it;
+    const part = it.id.startsWith(`${fixedPrimaryId}-`)
+      ? it.id.slice(fixedPrimaryId.length + 1) : null;
+    if (!canonFixed[part]) return it;
+    const out = { ...it, ...canonFixed[part], type: 'shape',
+      effectDefaults: { ...(it.effectDefaults || {}),
+        fill: canonFixed[part].fill, stroke: canonFixed[part].stroke,
+        strokeWidth: canonFixed[part].strokeWidth,
+        gradientStops: null, gradientPreset: null,
+        gradientDirection: null,
+        geometry: { x: canonFixed[part].x, y: canonFixed[part].y,
+          width: canonFixed[part].width, height: canonFixed[part].height,
+          opacity: 1, boardDims: `${W}x${CH}` } },
+      fixed: true, locked: true, hidden: false, opacity: 1,
+      rotation: 0, userMovedElement: undefined,
+      userMovedShape: undefined, gradientStops: undefined,
+      gradientPreset: undefined, gradientDirection: undefined };
+    if (JSON.stringify(out) === JSON.stringify(it)) return it;
+    fixedChanged = true;
+    return out;
+  });
+  for (const part of ['frame-square', 'title-rule']) {
+    if (withFixed.some((x) => x && x.id === `${fixedPrimaryId}-${part}`)) continue;
+    const canon = buildFieldTemplateItems(fixedPrimary, {})
+      .find((x) => x.id === `${fixedPrimaryId}-${part}`);
+    if (!canon) continue;
+    fixedChanged = true;
+    const panelAt = withFixed.findIndex((x) => x
+      && x.id === `${fixedPrimaryId}-panel`);
+    withFixed.splice(panelAt >= 0 ? panelAt + 1 : 0, 0,
+      { ...canon, ...canonFixed[part], fixed: true, locked: true,
+        hidden: false, opacity: 1, rotation: 0,
+        effectDefaults: { ...(canon.effectDefaults || {}),
+          fill: canonFixed[part].fill, stroke: canonFixed[part].stroke,
+          strokeWidth: canonFixed[part].strokeWidth,
+          gradientStops: null, gradientPreset: null,
+          gradientDirection: null,
+          geometry: { x: canonFixed[part].x, y: canonFixed[part].y,
+            width: canonFixed[part].width, height: canonFixed[part].height,
+            opacity: 1, boardDims: `${W}x${CH}` } } });
+  }
+  return (stampChanged || fixedChanged) ? withFixed : fitted;
 }

@@ -18,5 +18,5 @@ for (const f of ['src/editor/networkStatus.js','native/android/LawhatiNetworkPlu
   'android/app/src/main/java/com/lawhati/studio/plugins/LawhatiNetworkPlugin.java'])
   assert.ok(!existsSync(f), f+' should be removed');
 assert.ok(!readFileSync('android/app/src/main/AndroidManifest.xml','utf8').includes('ACCESS_NETWORK_STATE'), 'network permission removed');
-assert.equal(JSON.parse(readFileSync('package.json','utf8')).version,'0.7.48');
+assert.equal(JSON.parse(readFileSync('package.json','utf8')).version,'0.7.49');
 console.log('test-no-connection-ui PASS');

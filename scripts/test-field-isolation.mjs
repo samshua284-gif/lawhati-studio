@@ -11,7 +11,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fitFieldTemplatePanels,
   fieldTemplateCanvasHeight } from '../src/editor/fieldTemplates.js';
 import { makeTemplateSnapshot, isTemplateSnapshot } from '../src/editor/templateMemory.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.48');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.49');
 
 // Settings: distinct values per field, round-trip twice.
 let print = normalizePrintFieldSettings({ kind: 'sign', width: 300, height: 100 });

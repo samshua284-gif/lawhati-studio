@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
   fitFieldTemplatePanels, structuralPartOf } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.48');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.49');
 
 let cells = 0;
 for (const t of FIELD_TEMPLATES) {
@@ -72,12 +72,14 @@ for (const t of FIELD_TEMPLATES) {
     assert.equal(panels[0].width, W, `${t.id} ${W}x${CH}: band full width`);
     assert.ok(!fixed.some((x) => structuralPartOf(x.id)?.startsWith('star-')),
       `${t.id} ${W}x${CH}: no side stars`);
-    for (const bar of fixed.filter((x) => structuralPartOf(x.id)?.startsWith('frame-'))) {
-      const part = structuralPartOf(bar.id);
-      const thin = part.endsWith('-left') || part.endsWith('-right')
-        ? bar.width : bar.height;
-      assert.ok(thin <= 12, `${t.id} ${W}x${CH}: frame bar ${part} thin (${thin})`);
-    }
+    // 0.7.49: one fixed square frame line + one fixed title
+    // line; no frame side bars.
+    assert.equal(fixed.filter((x) => structuralPartOf(x.id) === 'frame-square').length, 1,
+      `${t.id} ${W}x${CH}: one fixed square frame`);
+    assert.equal(fixed.filter((x) => structuralPartOf(x.id) === 'title-rule').length, 1,
+      `${t.id} ${W}x${CH}: one fixed title line`);
+    assert.ok(!fixed.some((x) => /^frame-(outer|inner)/.test(structuralPartOf(x.id) || '')),
+      `${t.id} ${W}x${CH}: no frame side bars`);
     // No other template-coloured band-like rectangle remains.
     const extra = fixed.filter((x) => x.type === 'shape'
       && x.shapeKind === 'rectangle' && !structuralPartOf(x.id)
@@ -95,6 +97,6 @@ for (const t of FIELD_TEMPLATES) {
 assert.equal(cells, 80, '0.7.47 leftover-bands matrix cells');
 
 const cache = readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8');
-assert.match(cache, /v: 48,/, 'strip cache key v48');
+assert.match(cache, /v: 49,/, 'strip cache key v48');
 
 console.log('PASS leftover bands: one top band only, no side stars, tall/wide template-coloured leftovers and inflated frame bars removed in all 20 templates x 4 sizes/orientations, user shapes preserved');

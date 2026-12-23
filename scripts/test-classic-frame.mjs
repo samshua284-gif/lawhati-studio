@@ -13,7 +13,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.48');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.49');
 const classics = FIELD_TEMPLATES.filter((t) => t.style === 'classic');
 assert.equal(classics.length, 10, '10 classic field templates');
 
@@ -269,7 +269,7 @@ for (const t of classics) {
         assert.ok(contrastRatio(title.fill, t.bg) >= 4.5,
           `${t.id} ${W}x${CH}: title visible on classic background`);
       } else {
-        assert.ok(!fixed.some((x) => /-(frame-|star-|rule-)/.test(x.id)),
+        assert.ok(!fixed.some((x) => /-(frame-(outer|inner)|star-|rule-(top|bottom))/.test(x.id)),
           `${t.id} ${W}x${CH}: no classic frame/star/rule inside modern`);
         assert.ok(fixed.some((x) => x.id === `${t.id}-panel`),
           `${t.id} ${W}x${CH}: modern band kept`);
@@ -283,6 +283,6 @@ for (const t of classics) {
 
 // Strip cache key bumped: broken-frame strips never reused.
 const cache = readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8');
-assert.match(cache, /v: 48,/, 'strip cache key v48');
+assert.match(cache, /v: 49,/, 'strip cache key v48');
 
 console.log('PASS classic templates: 10 classic, one top band only, no frame side bands/rules/stars, content scales/centres, title contrast >=4.5, saved rings removed + pale title repaired, deliberate readable colour untouched, PDF inside trim all sizes/orientations');
