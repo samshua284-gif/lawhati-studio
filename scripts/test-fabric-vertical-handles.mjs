@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { boardOrientation, switchBoardOrientation, orientationTargetSize, canvasHeightFor, estimatedTextLines } from '../src/editor/boardOrientation.js';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fitFieldTemplatePanels } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.46');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.47');
 
 // Square fabric 100x100 -> vertical visibly portrait, reversible.
 const t = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-modern-1')
@@ -97,7 +97,7 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
     assert.ok((bot - top) / (rB - rT) >= 0.2, `${bt.id} compact occupancy ${(bot-top)/(rB-rT)}`); // 0.7.9 compact centred, never spread
   }
   const panel = by('panel');
-  if (panel) assert.equal(panel.y, 0, `${bt.id} band top edge (0.7.46)`);
+  if (panel) assert.equal(panel.y, 0, `${bt.id} band top edge (0.7.47)`);
   // Idempotent + deliberate edit after fit stays.
   const again = fitFieldTemplatePanels(fit, 900, 2700);
   assert.equal(again.find((x) => x.id === title.id).y, title.y, `${bt.id} idempotent`);
@@ -128,7 +128,7 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
       assert.equal(panel.y, 0, `${bt.id} band top edge editor`);
       assert.ok(Math.abs(by('bar').y - (by('title').y - 18)) <= 1, `${bt.id} bar rides stack`);
     }
-    if (panel) assert.equal(panel.y, 0, `${bt.id} band top edge editor (0.7.46)`);
+    if (panel) assert.equal(panel.y, 0, `${bt.id} band top edge editor (0.7.47)`);
     // PDF: band anchored to trim edge, stack compact on page.
     const bounds = designContentBounds(fit, W, CH, { background: bt.bg });
     const plan = { pixelWidth: 1181, pixelHeight: Math.round(1181 * CH / 900),
@@ -136,7 +136,7 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
       pageHeightCm: 100 * CH / 900, bleedMm: 0, effectiveDpi: 30, capped: false };
     const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan, bounds });
     if (panel)
-      assert.ok(editorPointToPdf(pl, 450, panel.y).y < editorPointToPdf(pl, 450, by('title').y).y, `${bt.id} ${W}x${CH} PDF top band above centred stack (0.7.46)`);
+      assert.ok(editorPointToPdf(pl, 450, panel.y).y < editorPointToPdf(pl, 450, by('title').y).y, `${bt.id} ${W}x${CH} PDF top band above centred stack (0.7.47)`);
     const titlePx = editorPointToPdf(pl, 450, by('title').y).y;
     const subPx = editorPointToPdf(pl, 450, by('sub').y).y;
     assert.ok(subPx > titlePx, `${bt.id} PDF stack distributed centred`);
@@ -165,7 +165,7 @@ for (const ft of FIELD_TEMPLATES.filter((x) => x.field === 'fabric')) {
       `${ft.id} ${CH} title clear of sub`);
     assert.ok(byF('offer').y > byF('sub').y, `${ft.id} ${CH} stack ordered`);
     const panelF = byF('panel');
-    if (panelF) assert.equal(panelF.y, 0, `${ft.id} ${CH} band top (0.7.46)`);
+    if (panelF) assert.equal(panelF.y, 0, `${ft.id} ${CH} band top (0.7.47)`);
     if (panelF && CH !== 900) {
       const bF = designContentBounds(fitF, W, CH, { background: ft.bg });
       const planF = { pixelWidth: 1500, pixelHeight: Math.round(1500 * CH / W),
@@ -173,7 +173,7 @@ for (const ft of FIELD_TEMPLATES.filter((x) => x.field === 'fabric')) {
         pageHeightCm: 150 * CH / W, bleedMm: 0, effectiveDpi: 30, capped: false };
       const plF = planDesignPlacement({ canvasWidth: W, canvasHeight: CH, plan: planF, bounds: bF });
       assert.ok(editorPointToPdf(plF, 450, panelF.y).y < editorPointToPdf(plF, 450, byF('title').y).y,
-        `${ft.id} ${CH} PDF band trim top (0.7.46)`);
+        `${ft.id} ${CH} PDF band trim top (0.7.47)`);
     }
   }
 }

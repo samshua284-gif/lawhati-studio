@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
   fitFieldTemplatePanels, structuralPartOf, contrastRatio } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.46');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.47');
 assert.equal(structuralPartOf('field-banner-modern-gradient-panel'), 'panel');
 assert.equal(structuralPartOf('copy123-panel'), 'panel');
 assert.equal(structuralPartOf('field-banner-classic-frame-title'), null);
@@ -79,9 +79,9 @@ for (const t of FIELD_TEMPLATES) {
       assert.equal(parts.filter((p) => p.startsWith('frame-')).length, 8,
         `${t.id} ${W}x${CH}: exactly eight frame bars`);
       assert.equal(parts.filter((p) => p.startsWith('star-')).length, 0,
-        `${t.id} ${W}x${CH}: no side stars (0.7.46)`);
+        `${t.id} ${W}x${CH}: no side stars (0.7.47)`);
       assert.equal(parts.filter((p) => p === 'panel').length, 1,
-        `${t.id} ${W}x${CH}: exactly one top band (0.7.46)`);
+        `${t.id} ${W}x${CH}: exactly one top band (0.7.47)`);
       assert.equal(parts.filter((p) => p.startsWith('rule-')).length, 2,
         `${t.id} ${W}x${CH}: exactly two rules`);
       assert.ok(!parts.some((p) => ['bar', 'dot', 'pill'].includes(p)),
@@ -100,6 +100,6 @@ const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 assert.match(app, /structuralPartOf\(active\.id\)/, 'duplicate guard for template pieces');
 assert.match(app, /userShape:true/, 'user shape stamp');
 const cache = readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8');
-assert.match(cache, /v: 46,/, 'strip cache key v46');
+assert.match(cache, /v: 47,/, 'strip cache key v47');
 
 console.log('PASS multiple bands: one canonical structural set in all 20 templates x 4 sizes/orientations, variant/copy/foreign/fingerprinted bands removed, user shapes preserved');

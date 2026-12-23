@@ -1,4 +1,4 @@
-// 0.7.46, Hilal «اجعلي شريط واحد فقط في الأعلى الإصلاح في
+// 0.7.47, Hilal «اجعلي شريط واحد فقط في الأعلى الإصلاح في
 // القالب لكل المجالات وايضا احذفي النجوم الجانبيه»: every field
 // template (5 fields x modern/classic x both layouts) carries
 // exactly ONE band and it sits at the top, and no side/corner
@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
   fitFieldTemplatePanels, structuralPartOf } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.46');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.47');
 assert.equal(FIELD_TEMPLATES.length, 20, '20 field templates');
 assert.equal(new Set(FIELD_TEMPLATES.map((t) => t.field)).size, 5, '5 fields');
 
@@ -31,7 +31,7 @@ for (const t of FIELD_TEMPLATES) {
 
   for (const [W, CH] of [[900, H], [1575, Math.round(H * 1.75)], [900, H * 3], [1800, 600], [900, 2700]]) {
     cells++;
-    // Saved pre-0.7.46 design: bottom band (modern layout 1),
+    // Saved pre-0.7.47 design: bottom band (modern layout 1),
     // no band (classic), four corner stars, no stamp.
     const old = fresh
       .filter((x) => structuralPartOf(x.id) !== 'panel')
@@ -74,9 +74,9 @@ for (const t of FIELD_TEMPLATES) {
       `${t.id} ${W}x${CH}: deleted band not resurrected`);
   }
 }
-assert.equal(cells, 100, '0.7.46 top-band matrix cells');
+assert.equal(cells, 100, '0.7.47 top-band matrix cells');
 
 const cache = readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8');
-assert.match(cache, /v: 46,/, 'strip cache key v46');
+assert.match(cache, /v: 47,/, 'strip cache key v47');
 
 console.log('PASS top band: one top band only and no side stars in all 20 field templates x 5 sizes/orientations, fresh + saved, user shapes preserved, deletion honoured');

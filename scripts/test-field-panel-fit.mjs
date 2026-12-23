@@ -13,7 +13,7 @@ import { shapeResetPlan, elementResetPlan } from '../src/editor/sectionResets.js
 import { applyBackgroundToItems } from '../src/editor/boardBackground.js';
 import { boundShapeBox } from '../src/editor/shapeTransform.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.46');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.47');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -107,7 +107,7 @@ for (const t of FIELD_TEMPLATES) {
       assert.equal(iRight.x + iRight.width, Math.round(900 * sx) - Math.round((m + 16) * sx), `${t.id}: inner right continuous`);
       const cTitle = byPart('title');
       assert.ok(Math.abs(cTitle.x + cTitle.width / 2 - W / 2) <= 1, `${t.id} ${W}x${CH}: title centred in grown frame`);
-      assert.ok(!fitted.some((x) => x.shapeKind === 'star'), `${t.id}: no side stars (0.7.46)`);
+      assert.ok(!fitted.some((x) => x.shapeKind === 'star'), `${t.id}: no side stars (0.7.47)`);
       for (const part of ['rule-top', 'rule-bottom']) {
         const rule = byPart(part);
         assert.ok(Math.abs(rule.x + rule.width / 2 - W / 2) <= 1, `${t.id}: ${part} centred in grown frame (0.7.0)`);

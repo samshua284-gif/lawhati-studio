@@ -13,7 +13,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.46');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.47');
 const classics = FIELD_TEMPLATES.filter((t) => t.style === 'classic');
 assert.equal(classics.length, 10, '10 classic field templates');
 
@@ -40,8 +40,8 @@ for (const t of classics) {
     }
   }
   // Stars exactly on the outer bar corners.
-  assert.ok(!items.some((x) => x.shapeKind === 'star'), `${t.id}: no side stars (0.7.46)`);
-  assert.equal(items.filter((x) => x.id === `${t.id}-panel` && x.y === 0).length, 1, `${t.id}: one top band (0.7.46)`);
+  assert.ok(!items.some((x) => x.shapeKind === 'star'), `${t.id}: no side stars (0.7.47)`);
+  assert.equal(items.filter((x) => x.id === `${t.id}-panel` && x.y === 0).length, 1, `${t.id}: one top band (0.7.47)`);
   // Title contrast strong on the classic background.
   const title = items.find((x) => x.id === `${t.id}-title`);
   assert.ok(contrastRatio(title.fill, t.bg) >= 4.5,
@@ -67,7 +67,7 @@ for (const t of classics) {
       const c = f.find((x) => x.id === `${t.id}-${part}`);
       assert.ok(Math.abs(c.x + c.width / 2 - W / 2) <= 1, `${t.id} grow ${grow}: ${part} centred`);
     }
-    assert.ok(!f.some((x) => x.shapeKind === 'star'), `${t.id} grow ${grow}: no side stars (0.7.46)`);
+    assert.ok(!f.some((x) => x.shapeKind === 'star'), `${t.id} grow ${grow}: no side stars (0.7.47)`);
     // Reversible: back to 100% restores base geometry/font.
     const back = fitFieldTemplatePanels(f, 900, H);
     const bTitle = back.find((x) => x.id === `${t.id}-title`);
@@ -308,6 +308,6 @@ for (const t of classics) {
 
 // Strip cache key bumped: broken-frame strips never reused.
 const cache = readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8');
-assert.match(cache, /v: 46,/, 'strip cache key v46');
+assert.match(cache, /v: 47,/, 'strip cache key v47');
 
 console.log('PASS classic frame: 10 classic templates, 8 filled continuous bars, content scales/centres with grown frame, stars on corners, title contrast >=4.5, saved stroked rings + pale title repaired, deliberate readable colour untouched, PDF frame inside trim all sizes/orientations, cache v5');

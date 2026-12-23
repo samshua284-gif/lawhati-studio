@@ -17,7 +17,7 @@ import { buildPrintPdfParts, PRINT_LOSSLESS_MAX_PIXELS } from '../src/editor/pri
 import { createPrintStripCache } from '../src/editor/printStripCache.js';
 import { deflateSync, inflateSync } from 'node:zlib';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.46');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.47');
 let modern = 0, classic = 0, cells = 0;
 
 for (const t of FIELD_TEMPLATES) {
@@ -29,7 +29,7 @@ for (const t of FIELD_TEMPLATES) {
     const rects = gradientDitherRects(items, pl, { y: 0, height: pl.pageHeightPx });
     const specs = gradientDitherSpecs(items, pl, { y: 0, height: pl.pageHeightPx });
     cells++;
-    // 0.7.46: classic carries the one top gradient band too.
+    // 0.7.47: classic carries the one top gradient band too.
     if (t.style === 'modern') modern++; else classic++;
     assert.ok(specs.length >= 1, `${t.id} ${W}x${CH}: analytic spec for the top band`);
     assert.ok(parseGradientStops(specs[0].stops), `${t.id}: spec stops parse`);

@@ -674,7 +674,29 @@ export function dedupeFieldTemplateTexts(rawItems, canvasWidth = 900, canvasHeig
     // carrying template fingerprints, or a fingerprinted
     // board-covering colour band — is a leftover and drops
     // whole. The user's own shapes stay.
-    if (it.type === 'shape' && primary && !it.userShape) {
+    // 0.7.47, Hilal «والكثير من الاشرطه الملونه باقي هذه ثلاثه
+    // صورتها لك عند اختيار قالب جديد في المحرر» (classic
+    // banner, one thin top band plus three tall orange
+    // rectangles ~122-243 wide x full board height): the
+    // leftovers escaped every earlier gate — coversBoard
+    // demanded >=55% of BOTH axes (a tall band is ~27% wide),
+    // a copy/shape id without effectDefaults carried no
+    // fingerprint, and a userShape stamp exempted the shape
+    // whole. Measured reproduction: tall accent rectangles
+    // under copy/shape/userShape ids all survived the fit.
+    // All solutions at once, in the templates themselves,
+    // every field/template/orientation: a non-canonical
+    // rectangle that is band-like on ONE axis (>=55% of the
+    // board one way, >=8% the other) and coloured with a
+    // template accent/gold (fill, stroke, or gradient stops)
+    // is a leftover band and drops, whatever its id or stamp;
+    // a template-coloured star drops likewise (no side
+    // stars). A shape the user added himself stays: his
+    // default shape carries a pale stroke at width 2 and his
+    // own colours, so it never matches the template-colour +
+    // fill-equals-stroke + no-stroke fingerprint required
+    // when userShape is stamped.
+    if (it.type === 'shape' && primary) {
       const spart = structuralPartOf(it.id);
       const canonical = spart && it.id === `${primaryId}-${spart}`;
       if (spart && !canonical) { changed = true; return false; }
@@ -688,14 +710,35 @@ export function dedupeFieldTemplateTexts(rawItems, canvasWidth = 900, canvasHeig
         const bandPrint = it.bandMaxHeight !== undefined
           || it.userMovedPanel || it.userSizedPanel;
         const copyPrint = /^copy\d/.test(it.id) && !!it.effectDefaults;
+        const w = Number(it.width) || 0, h = Number(it.height) || 0;
+        const baseH = fieldTemplateCanvasHeight(primary);
         const coversBoard = it.shapeKind === 'rectangle'
-          && ((Number(it.width) || 0) >= W * 0.55
-            && (Number(it.height) || 0) >= CH * 0.55
-            || (Number(it.width) || 0) >= 495
-            && (Number(it.height) || 0) >= fieldTemplateCanvasHeight(primary) * 0.55);
+          && ((w >= W * 0.55 && h >= CH * 0.55)
+            || (w >= 495 && h >= baseH * 0.55));
         const gradientPrint = !!(it.gradientPreset
           || (Array.isArray(it.gradientStops) && it.gradientStops.length));
-        if (bandPrint || copyPrint || (coversBoard && gradientPrint)) {
+        const norm = (v) => String(v || '').trim().toLowerCase();
+        const templateColours = new Set(FIELD_TEMPLATES
+          .flatMap((x) => [norm(x.accent), norm(x.gold)]));
+        const stops = Array.isArray(it.gradientStops)
+          ? it.gradientStops.filter((v) => typeof v === 'string').map(norm) : [];
+        const templateColoured = templateColours.has(norm(it.fill))
+          || templateColours.has(norm(it.stroke))
+          || stops.some((c) => templateColours.has(c));
+        const bandLike = it.shapeKind === 'rectangle'
+          && ((h >= CH * 0.55 && w >= W * 0.08)
+            || (h >= baseH * 0.55 && w >= 72)
+            || (w >= W * 0.55 && h >= CH * 0.08)
+            || (w >= 495 && h >= baseH * 0.08));
+        const templatePrint = norm(it.fill) === norm(it.stroke)
+          && !(Number(it.strokeWidth) > 0);
+        const leftoverBand = bandLike && templateColoured
+          && (!it.userShape || templatePrint);
+        const leftoverStar = it.shapeKind === 'star' && templateColoured
+          && (!it.userShape || templatePrint);
+        if ((!it.userShape && (bandPrint || copyPrint
+              || (coversBoard && gradientPrint)))
+            || leftoverBand || leftoverStar) {
           changed = true; return false;
         }
       }
@@ -1881,18 +1924,27 @@ const limit = CH - 8;
     // or any other shape he moved keeps his place (0.7.17/33).
     const structural = /^frame-(outer|inner)-(top|bottom|left|right)$/.test(part)
       || part === 'rule-top' || part === 'rule-bottom';
-    // A structural piece whose geometry is exactly canonical
-    // at some board scale was auto-placed (flag from an
-    // auto-fit commit) and expands; one deviating from every
-    // canonical scale is his deliberate resize and is preserved
-    // (0.7.17 user geometry, all elements/templates).
+    // 0.7.47: a frame bar inflated to a tall orange rectangle
+    // (Hilal's three photographed bands, 122-243 thick against
+    // a canonical 2-5) is broken geometry, not a user
+    // measurement: it returns to its canonical thin bar at
+    // every board size, whatever flag it carries. A sane thin
+    // bar he deliberately moved/resized keeps his geometry
+    // (0.7.17), as do his own shapes and texts.
     const structuralAuto = (() => {
       if (!structural || t.style !== 'classic') return false;
-      const near = (a, b) => Math.abs(a - b) <= Math.max(2, Math.abs(b) * 0.02);
       const baseBar = classicFrameBars(t).find((b) => b.part === part);
       if (!baseBar) return false;
+      const vertical = part.endsWith('-left') || part.endsWith('-right');
+      const thick = vertical ? Number(it.width) || 0 : Number(it.height) || 0;
+      const canonThick = vertical ? baseBar.width : baseBar.height;
+      if (thick > Math.max(20, canonThick * 4 * Math.max(1, W / 900)))
+        return true;
+      // Exactly canonical at some board scale: auto-placed,
+      // flag stripped so it expands with the board (0.7.39).
+      const near = (a, b) => Math.abs(a - b) <= Math.max(2, Math.abs(b) * 0.02);
       const sx = (Number(it.width) || 0) / baseBar.width;
-      const horizontal = part.endsWith('-top') || part.endsWith('-bottom');
+      const horizontal = !vertical;
       const sy = horizontal
         ? (baseBar.y > 0 ? (Number(it.y) || 0) / baseBar.y : 1)
         : (Number(it.height) || 0) / baseBar.height;
@@ -1901,7 +1953,7 @@ const limit = CH - 8;
         && near(Number(it.y) || 0, baseBar.y * sy)
         && near(Number(it.height) || 0, horizontal ? baseBar.height * sx : baseBar.height * sy);
     })();
-    if (it.userMovedShape && part !== 'panel' && !(structural && structuralAuto)) {
+    if (it.userMovedShape && part !== 'panel' && !structuralAuto) {
       if (JSON.stringify(it.effectDefaults) === JSON.stringify(stampedDefaults)) return [it];
       changed = true;
       return [{ ...it, effectDefaults: stampedDefaults }];
