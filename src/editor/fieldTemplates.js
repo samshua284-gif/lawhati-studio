@@ -81,15 +81,15 @@ export function titleInkBottom(title) {
 }
 export function titleRuleY(title, sub) {
   const font = Number(title?.fontSize) || 24;
-  let y = titleInkBottom(title) + Math.max(8, font * 0.18);
+  let y = titleInkBottom(title) + Math.max(16, font * 0.38); // 0.7.51: separated more
   if (sub && Number(sub.y) > Number(title?.y)) {
     const subFont = Number(sub.fontSize) || 24;
     const subInkTop = (Number(sub.y) || 0) + subFont * 0.12;
     // Keep a clear gap above the sub line too; if the stack is
     // tight the line centres in the free gap instead of
     // touching either word.
-    const maxY = subInkTop - Math.max(6, subFont * 0.22);
-    if (y > maxY) y = Math.max(titleInkBottom(title) + 4,
+    const maxY = subInkTop - Math.max(8, subFont * 0.28);
+    if (y > maxY) y = Math.max(titleInkBottom(title) + 8,
       (titleInkBottom(title) + subInkTop) / 2);
   }
   return R(y);
@@ -530,9 +530,9 @@ export function buildFieldTemplateItems(t, company = {}) {
   // single stroked square, never eight coloured bars) with
   // the coloured band at the top, and ONE line under the
   // title, separated from the name (0.7.50). The frame is
-  // fixed; the title line is editable like any element —
-  // selectable, movable, resizable, deletable — and fit
-  // keeps his edit (below).
+  // fixed; the title line is fixed too (0.7.51) — never
+  // picked or moved like the coloured band — and separated
+  // further below the name.
   const frameInset = tall ? 42 : 22;
   shape('frame-square', 'rectangle', frameInset, frameInset,
     900 - 2 * frameInset, H - 2 * frameInset,
@@ -548,7 +548,8 @@ export function buildFieldTemplateItems(t, company = {}) {
           fontFamily: font })) },
       { y: subY, fontSize: modern ? ml.subSize : tall ? 36 : 31 }),
     360, 1,
-    { fill: t.accent, stroke: t.accent, strokeWidth: 3 });
+    { fill: t.accent, stroke: t.accent, strokeWidth: 3,
+      fixed: true, locked: true });
 
   const companyName = String(company.name || '').trim();
   const title = companyName && t.field !== 'paper' ? companyName : t.title;
@@ -576,7 +577,7 @@ export function buildFieldTemplateItems(t, company = {}) {
     text('detail', tr('اكتب التفاصيل هنا'), 160, offerY + 110, 580, 28,
       { fontFamily: subFont, fill: body, bold: false });
   }
-  return items.map(stampTextDefaults).map((it) => ({ ...it, topBandV: 50,
+  return items.map(stampTextDefaults).map((it) => ({ ...it, topBandV: 51,
     effectDefaults: { fill: it.fill, stroke: it.stroke || '',
       strokeWidth: Number(it.strokeWidth) || 0,
       gradientStops: it.gradientStops ?? null,
@@ -2071,15 +2072,14 @@ const limit = CH - 8;
   // 0.7.49: the fixed square frame is enforced canonically
   // on every fit (fresh, saved, grown, portrait, print):
   // exactly one for the primary template, fixed and locked.
-  // 0.7.50, Hilal «الخط ملتصق بالاسم لا استطيع تحريره»:
-  // the title line is NOT fixed any more. It is placed
-  // separated below the title ink (titleRuleY) and is an
-  // ordinary editable element: his move/resize/colour/delete
-  // is preserved (stamp 50 rides on the remaining pieces, so
-  // a deleted line never returns); an unmoved line follows
-  // the title canonically at every board size/orientation.
-  // A saved design from before 0.7.50 gains the separated
-  // editable line here once, whatever stuck geometry it had.
+  // 0.7.51, Hilal «الخط ليس ثابت يعمل كالشريط الملون ايضا
+  // وارجو فصله عن الاسم اكثر»: the title line IS fixed
+  // again, like the square frame — canonical on every fit,
+  // separated further below the title ink (titleRuleY), in
+  // every field/template/orientation, editor and PDF. A
+  // saved design whose line was moved/resized/recoloured/
+  // hidden/deleted while editable (0.7.50) is restored to
+  // the fixed separated line here.
   const fixedCounts = new Map();
   for (const it of stamped || []) {
     if (!it || typeof it.id !== 'string') continue;
@@ -2111,17 +2111,14 @@ const limit = CH - 8;
       fill: fixedPrimary.accent, stroke: fixedPrimary.accent,
       strokeWidth: Math.max(2, R(3 * W / 900)) },
   };
-  const stamped50 = (stamped || []).some((x) => x
-    && typeof x.id === 'string' && x.id.startsWith(`${fixedPrimaryId}-`)
-    && Number(x.topBandV) >= 50);
   let fixedChanged = false;
   const withFixed = (stamped || []).map((it) => {
     if (!it || typeof it.id !== 'string') return it;
     const part = it.id.startsWith(`${fixedPrimaryId}-`)
       ? it.id.slice(fixedPrimaryId.length + 1) : null;
     let base = it;
-    if (!(Number(it.topBandV) >= 50) && part) {
-      base = { ...it, topBandV: 50 };
+    if (!(Number(it.topBandV) >= 51) && part) {
+      base = { ...it, topBandV: 51 };
       fixedChanged = true;
     }
     if (!canonFixed[part]) return base;
@@ -2134,60 +2131,25 @@ const limit = CH - 8;
       geometry: { x: canon.x, y: canon.y,
         width: canon.width, height: canon.height,
         opacity: 1, boardDims: `${W}x${CH}` } };
-    let out;
-    if (part === 'frame-square') {
-      out = { ...base, ...canon, type: 'shape',
-        effectDefaults: defaults,
-        fixed: true, locked: true, hidden: false, opacity: 1,
-        rotation: 0, userMovedElement: undefined,
-        userMovedShape: undefined, gradientStops: undefined,
-        gradientPreset: undefined, gradientDirection: undefined };
-    } else {
-      // Editable title line: preserve his geometry/colour/
-      // rotation/hidden once stamped 50 and deliberately
-      // edited; repair only broken geometry (a tall diagonal
-      // stick, off-board, or the old stuck-to-the-name place
-      // from before 0.7.50).
-      const stampGeo = base.effectDefaults?.geometry;
-      const atCanonical = !!stampGeo
-        && ['x', 'y', 'width', 'height'].every((k) =>
-          Math.abs((Number(base[k]) || 0) - (Number(stampGeo[k]) || 0)) <= 1.5);
-      const edited = stamped50 && (((base.userMovedElement
-          || base.userMovedShape) && !atCanonical)
-        || base.hidden || (base.locked && !base.fixed)
-        || (Number(base.rotation) || 0) !== 0
-        || (base.fill && base.effectDefaults?.fill
-          && base.fill !== base.effectDefaults.fill
-          && base.fill !== canon.fill)
-        || (base.opacity !== undefined && Number(base.opacity) !== 1));
-      const broken = !(Number(base.width) >= 20)
-        || (Number(base.height) || 0) > Math.max(24, CH * 0.2)
-        || (Number(base.x) || 0) < -W * 0.5
-        || (Number(base.x) || 0) > W * 1.5
-        || (Number(base.y) || 0) < -CH * 0.5
-        || (Number(base.y) || 0) > CH * 1.5;
-      out = (edited && !broken)
-        ? { ...base, type: 'shape', effectDefaults: defaults,
-            fixed: undefined, locked: base.locked === true
-              && !base.fixed ? true : undefined }
-        : { ...base, ...canon, type: 'shape',
-            effectDefaults: defaults,
-            fixed: undefined, locked: undefined, hidden: false,
-            opacity: 1, rotation: 0,
-            userMovedElement: undefined,
-            userMovedShape: undefined,
-            gradientStops: undefined,
-            gradientPreset: undefined,
-            gradientDirection: undefined };
-    }
+    // 0.7.51, Hilal «الخط ليس ثابت يعمل كالشريط الملون ايضا
+    // وارجو فصله عن الاسم اكثر»: BOTH fixed pieces — the
+    // square frame and the line under the title — are fixed
+    // template furniture, enforced canonically on every fit
+    // (fresh, saved, grown, portrait, print): never picked,
+    // moved, resized, recoloured or deleted like the band.
+    const out = { ...base, ...canon, type: 'shape',
+      effectDefaults: defaults,
+      fixed: true, locked: true, hidden: false, opacity: 1,
+      rotation: 0, userMovedElement: undefined,
+      userMovedShape: undefined, gradientStops: undefined,
+      gradientPreset: undefined, gradientDirection: undefined };
     if (JSON.stringify(out) === JSON.stringify(it)) return it;
     fixedChanged = true;
     return out;
   });
   for (const part of ['frame-square', 'title-rule']) {
     if (withFixed.some((x) => x && x.id === `${fixedPrimaryId}-${part}`)) continue;
-    // A title line he deleted after 0.7.50 stays deleted.
-    if (part === 'title-rule' && stamped50) continue;
+    // Fixed pieces always return, even if deleted while editable (0.7.50).
     const canon = buildFieldTemplateItems(fixedPrimary, {})
       .find((x) => x.id === `${fixedPrimaryId}-${part}`);
     if (!canon) continue;
@@ -2195,10 +2157,8 @@ const limit = CH - 8;
     const panelAt = withFixed.findIndex((x) => x
       && x.id === `${fixedPrimaryId}-panel`);
     withFixed.splice(panelAt >= 0 ? panelAt + 1 : 0, 0,
-      { ...canon, ...canonFixed[part], topBandV: 50,
-        ...(part === 'frame-square'
-          ? { fixed: true, locked: true }
-          : { fixed: undefined, locked: undefined }),
+      { ...canon, ...canonFixed[part], topBandV: 51,
+        fixed: true, locked: true,
         hidden: false, opacity: 1, rotation: 0,
         effectDefaults: { ...(canon.effectDefaults || {}),
           fill: canonFixed[part].fill, stroke: canonFixed[part].stroke,

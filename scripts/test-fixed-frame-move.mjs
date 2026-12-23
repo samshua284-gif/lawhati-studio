@@ -1,13 +1,13 @@
 // 0.7.49: one fixed square frame line around the sides with
-// the coloured band at the top. 0.7.50, Hilal «الخط ملتصق
-// بالاسم لا استطيع تحريره»: the line under the title is
-// separated from the name ink and EDITABLE — picked dead-on
-// (exact body beats the title's finger pad), moved/resized/
-// recoloured/deleted by him and preserved; an unmoved line
-// follows the title; a pre-0.7.50 stuck line is repaired
-// once. Fresh and saved, both orientations, grown frames,
-// every field/template. Moving: the selected element drags
-// from inside its shown box; resizing: finger handle zone.
+// the coloured band at the top. 0.7.51, Hilal «الخط ليس ثابت
+// يعمل كالشريط الملون ايضا وارجو فصله عن الاسم اكثر»: the
+// line under the title is FIXED like the frame — never
+// picked/moved/resized/deleted like the band — and separated
+// further below the name ink. Fresh and saved (including a
+// line moved/deleted while editable in 0.7.50), both
+// orientations, grown frames, every field/template. Moving:
+// the selected element drags from inside its shown box;
+// resizing: finger handle zone.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { FIELD_TEMPLATES, buildFieldTemplateItems,
@@ -16,7 +16,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems,
 import { pickExactElement, pointInElementBox,
   anchorPressAction } from '../src/editor/exactHit.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.50');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.51');
 assert.equal(structuralPartOf('field-banner-classic-frame-frame-square'), 'frame-square');
 assert.equal(structuralPartOf('field-banner-classic-frame-title-rule'), 'title-rule');
 
@@ -53,26 +53,25 @@ for (const t of FIELD_TEMPLATES) {
       assert.equal(panels[0].y, 0, `${t.id} ${W}x${CH}: band at top`);
       const f = frames[0], r = rules[0];
       assert.ok(f.fixed && f.locked && !f.hidden, `${t.id}: frame fixed`);
-      assert.ok(!r.fixed && !r.locked && !r.hidden, `${t.id}: title line editable`);
+      assert.ok(r.fixed && r.locked && !r.hidden, `${t.id}: title line fixed`);
       assert.equal(f.fill, 'rgba(0,0,0,0)', `${t.id}: frame is a line, not a band`);
       assert.ok(f.x > 0 && f.y > 0 && f.x + f.width < W && f.y + f.height < CH,
         `${t.id} ${W}x${CH}: frame inside all sides`);
       assert.ok(f.width > W * 0.8 && f.height > CH * 0.7,
         `${t.id} ${W}x${CH}: frame spans the sides`);
-      assert.ok(r.y > titleInkBottom(title) + 3,
-        `${t.id} ${W}x${CH}: line separated below title ink (${r.y} vs ${Math.round(titleInkBottom(title))})`);
+      assert.ok(r.y > titleInkBottom(title) + 7,
+        `${t.id} ${W}x${CH}: line separated more below title ink (${r.y} vs ${Math.round(titleInkBottom(title))})`);
       if (sub) assert.ok(r.y < sub.y + sub.fontSize,
         `${t.id} ${W}x${CH}: line above the sub line`);
       assert.equal(r.height, 1, `${t.id}: title line thin`);
       assert.equal(r.rotation || 0, 0, `${t.id}: title line horizontal`);
-      // Fixed frame never picked; editable title line picked
-      // dead-on, even inside the title's finger pad.
+      // Fixed frame and fixed title line never picked.
       assert.notEqual(pickExactElement(items, { x: f.x, y: CH / 2 },
         { canvasWidth: W, canvasHeight: CH, displayScale: 0.4 })?.id, f.id,
         `${t.id}: frame never picked`);
-      assert.equal(pickExactElement(items, { x: r.x + r.width / 2, y: r.y },
+      assert.notEqual(pickExactElement(items, { x: r.x + r.width / 2, y: r.y },
         { canvasWidth: W, canvasHeight: CH, displayScale: 0.4 })?.id, r.id,
-        `${t.id} ${W}x${CH}: title line picked dead-on`);
+        `${t.id} ${W}x${CH}: fixed title line never picked`);
       // Idempotent refit.
       const again = fitFieldTemplatePanels(items, W, CH);
       const geom = (list) => list.map((x) => [x.id, x.x, x.y, x.width,
@@ -82,7 +81,7 @@ for (const t of FIELD_TEMPLATES) {
     }
   }
 }
-assert.equal(cells, 100, '0.7.50 fixed-frame matrix cells');
+assert.equal(cells, 100, '0.7.51 fixed-frame matrix cells');
 
 // Move: selected element box press (beside glyphs) is inside
 // its box; unselected beside press still picks nothing exact.
@@ -124,10 +123,11 @@ assert.ok(dc.includes('pointInElementBox(selItem'), 'selected box geometry wired
 assert.ok(dc.includes('textTransformRef.current=null;'),
   'stopped transform state cleared');
 const cache = readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8');
-assert.match(cache, /v: 50,/, 'strip cache key v50');
+assert.match(cache, /v: 51,/, 'strip cache key v51');
 
-// Editable preservation + deletion + old-stuck repair, all
-// 20 templates, landscape/portrait/grown.
+// Fixed restoration: a line moved/resized/recoloured/deleted
+// while editable (0.7.50) returns fixed + separated; old
+// stuck line repaired. All 20 templates, landscape/portrait/grown.
 for (const t of FIELD_TEMPLATES) {
   const H = fieldTemplateCanvasHeight(t);
   for (const [W, CH] of [[900, H], [900, H * 2], [1800, H * 2]]) {
@@ -135,9 +135,11 @@ for (const t of FIELD_TEMPLATES) {
       buildFieldTemplateItems(t, { name: 'مُؤسسة النور للتجارة', phone: '1' }), W, CH);
     const rule = base.find((x) => x.id === `${t.id}-title-rule`);
     const title = base.find((x) => x.id === `${t.id}-title`);
-    assert.ok(rule.y > titleInkBottom(title) + 3,
-      `${t.id} ${W}x${CH}: separated with Arabic line-height floor`);
-    // His move/resize/recolour survives refit exactly.
+    assert.ok(rule.y > titleInkBottom(title) + title.fontSize * 0.11,
+      `${t.id} ${W}x${CH}: separated more with Arabic line-height floor`);
+    assert.ok(rule.fixed && rule.locked, `${t.id}: title line fixed`);
+    // A move/resize/recolour from the editable version is
+    // restored to the fixed canonical line on refit.
     const edited = base.map((x) => x.id === rule.id
       ? { ...x, x: x.x + 37, y: x.y + 29, width: Math.round(x.width * 0.7),
           fill: '#123456', stroke: '#123456',
@@ -145,24 +147,26 @@ for (const t of FIELD_TEMPLATES) {
     const refit = fitFieldTemplatePanels(edited, W, CH)
       .find((x) => x.id === rule.id);
     assert.deepEqual([refit.x, refit.y, refit.width, refit.fill],
-      [rule.x + 37, rule.y + 29, Math.round(rule.width * 0.7), '#123456'],
-      `${t.id} ${W}x${CH}: edited title line preserved`);
-    assert.ok(!refit.fixed && !refit.locked, `${t.id}: edited line stays editable`);
-    // His deletion stays deleted.
+      [rule.x, rule.y, rule.width, rule.fill],
+      `${t.id} ${W}x${CH}: fixed title line restored canonical`);
+    assert.ok(refit.fixed && refit.locked, `${t.id}: restored line fixed`);
+    // Deletion while editable: the fixed line returns.
     const deleted = fitFieldTemplatePanels(
       base.filter((x) => x.id !== rule.id), W, CH);
-    assert.ok(!deleted.some((x) => x.id === rule.id),
-      `${t.id} ${W}x${CH}: deleted title line never returns`);
-    // Pre-0.7.50 stuck + fixed/locked line repaired once.
+    const back = deleted.find((x) => x.id === rule.id);
+    assert.ok(back && back.fixed && back.locked
+      && back.y > titleInkBottom(title) + 7,
+      `${t.id} ${W}x${CH}: deleted fixed title line returns separated`);
+    // Old stuck line repaired to fixed + separated more.
     const stuck = base.map((x) => ({ ...x, topBandV: 49,
       ...(x.id === rule.id ? { y: Math.round(title.y + title.fontSize * 1.18),
         fixed: true, locked: true, userMovedElement: undefined,
         userMovedShape: undefined } : {}) }));
     const repaired = fitFieldTemplatePanels(stuck, W, CH)
       .find((x) => x.id === rule.id);
-    assert.ok(repaired.y > titleInkBottom(title) + 3
-      && !repaired.fixed && !repaired.locked,
-      `${t.id} ${W}x${CH}: stuck line separated + editable`);
+    assert.ok(repaired.y > titleInkBottom(title) + title.fontSize * 0.11
+      && repaired.fixed && repaired.locked,
+      `${t.id} ${W}x${CH}: stuck line separated more + fixed`);
   }
 }
-console.log(`PASS fixed frame + move/resize: one fixed square frame + top band + separated editable title line in 20 templates x 5 sizes/orientations, fresh + saved, line picked dead-on, edit/delete preserved, stuck repaired; selected box drags, finger handle resizes, thin line moves`);
+console.log(`PASS fixed frame + move/resize: one fixed square frame + top band + fixed title line separated more in 20 templates x 5 sizes/orientations, fresh + saved, line never picked, moved/deleted line restored fixed, stuck repaired; selected box drags, finger handle resizes, thin line moves`);
