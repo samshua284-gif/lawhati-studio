@@ -150,7 +150,7 @@ export function pointOnImageBody(item, point, opts = {}) {
 }
 
 export function pointOnExactElement(item, point, opts = {}) {
-  if (!item || item.hidden || item.fixed || !point) return false; // 0.7.49: fixed frame/title line are never picked
+  if (!item || item.hidden || item.fixed || !point) return false; // 0.7.49/50: the fixed frame is never picked; the title line is editable
   if (item.type === 'text') return pointOnTextGlyphs(item, point, opts);
   if (item.type === 'shape') return pointOnShapeBody(item, point, opts);
   if (item.type === 'image') return pointOnImageBody(item, point, opts);
@@ -176,15 +176,23 @@ export function pickExactElement(items, point, opts = {}) {
     ...list.filter((it) => !(it && it.type === 'shape' && /-panel$/.test(it.id || ''))),
   ];
   let cover = null;
-  for (let i = ordered.length - 1; i >= 0; i--) {
-    const it = ordered[i];
-    if (!it || it.hidden || it.fixed || isFrozen(it)) continue;
-    const hit = pointOnExactElement(it, point, {
-      pad, measuredWidths: measuredWidthsFor ? measuredWidthsFor(it) : null,
-    });
-    if (!hit) continue;
-    if (isBoardCoverShape(it, canvasWidth, canvasHeight)) { cover = cover || it; continue; }
-    return it;
+  // 0.7.50, Hilal «الخط ملتصق بالاسم لا استطيع تحريره»:
+  // a press dead on an element's own body beats another
+  // element's finger-tolerance pad — the editable title
+  // line sits inside the title's padded glyph band, so a
+  // single padded pass always picked the title and the line
+  // could never be selected. Exact pass first, padded second.
+  for (const passPad of [0, pad]) {
+    for (let i = ordered.length - 1; i >= 0; i--) {
+      const it = ordered[i];
+      if (!it || it.hidden || it.fixed || isFrozen(it)) continue;
+      const hit = pointOnExactElement(it, point, {
+        pad: passPad, measuredWidths: measuredWidthsFor ? measuredWidthsFor(it) : null,
+      });
+      if (!hit) continue;
+      if (isBoardCoverShape(it, canvasWidth, canvasHeight)) { cover = cover || it; continue; }
+      return it;
+    }
   }
   if (cover) return cover;
   // 0.7.33 preserved: a tiny dot/thin element just missed by the

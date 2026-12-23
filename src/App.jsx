@@ -7,7 +7,7 @@ import {Printer,ImagePlus,Type,Shapes,Layers,Download,Undo2,Redo2,Sparkles,Ruler
 import DesignCanvas from './editor/DesignCanvas.jsx';
 const RetouchEditor=lazy(()=>import('./editor/RetouchEditor.jsx'));
 const SignaturePad=lazy(()=>import('./editor/SignaturePad.jsx'));
-import {buildSignatureItem,drawSignatureStrokes} from './editor/signature.js';
+// 0.7.50: signature + gallery-save load on first use, not at open.
 const PublicMedia=registerPlugin('PublicMedia');
 // 0.2.67: the fixed gallery saver under a new plugin name, because the
 // repackaged APK's classes.dex still carries the old PublicMedia class
@@ -18,7 +18,6 @@ const EnhancementWakeLock=registerPlugin('EnhancementWakeLock');
 const NativeImageEnhancement=registerPlugin('NativeImageEnhancement');
 const LawhatiBack=registerPlugin('LawhatiBack');
 // 0.7.44: enhancement/encoding engines load on first use, not at open.
-import {parseImageDataUrl,gallerySavePayload} from './editor/gallerySave.js';
 import {gradeImageResolution,recommendedDpi,resolutionGuidance} from './editor/printResolution.js';
 import {deleteSelectedItem} from './editor/deleteItem.js';
 import {boardOrientation,switchBoardOrientation} from './editor/boardOrientation.js';
@@ -26,14 +25,12 @@ import {clampImageItem,imageExportViewBox,imageVisibleRect,orderFrameFillBehind}
 import {isVerticalText,setTextOrientation,textVisualBox} from './editor/textOrientation.js';
 import {TEXT_SIZE_MIN,TEXT_SIZE_MAX,TEXT_SIZE_STEP,clampTextSize,stepTextSize} from './editor/textSize.js';
 import {hasArabicScript,effectiveLetterSpacing} from './editor/letterSpacing.js';
-import {installFocusGuard,markExplicitFocus} from './editor/focusGuard.js';
 import {layerSelect,layerLabelKey} from './editor/layerSelect.js';
 import {PRINT_FIELDS,printFieldById,graduatedWidthRange,stepPrintWidth,clampPrintWidth,switchPrintField,normalizePrintFieldSettings,syncCurrentFieldSettings,resetFieldDefaults} from './editor/printFields.js';
 import {BACKGROUND_SWATCHES,normalizeBackground,applyBackgroundToItems} from './editor/boardBackground.js';
 import {DESIGN_COLOR_DEFAULTS,resetDesignColorValues,EXPORT_QUALITY_DEFAULT,resetExportQuality,ENHANCE_DEFAULTS,elementResetPlan,textStyleDefaults,shapeResetPlan,stampElementGeometry,resetLayers,resetCompany,resetLocation} from './editor/sectionResets.js';
 import {storeEnhancedAsset,getEnhancedAsset,persistDesignHonest,loadInitialDesign,clearSavedDesign,DESIGN_SAVE_WARNING,persistTemplateSnapshot,loadTemplateSnapshot,clearTemplateSnapshot} from './editor/designStorage.js';
 import {makeTemplateSnapshot,isTemplateSnapshot,inferTemplateIdFromItems,freshBaselineFor,isUneditedFresh} from './editor/templateMemory.js';
-import {saveBlobToDownloads} from './editor/downloadSave.js';
 import {baseProjectName,buildProjectPayload,cleanProjectName,orientationLabel,projectFileName,projectNameFromFile} from './editor/projectName.js';
 import {tr,getLang,setLang} from './i18n.js';
 import {planPrintPdf,buildPrintPdfParts,printPdfFileName,planPrintStrips,fitPrintSizeToFrame,PRINT_LOSSLESS_MAX_PIXELS} from './editor/printPdf.js';
@@ -200,7 +197,7 @@ export default function App(){
   }
   return()=>{window.removeEventListener('popstate',onPop);if(backHandle)backHandle.remove();};
  },[]);
- useEffect(()=>installFocusGuard(),[]); // 0.2.89: value changes never steal focus into the text box
+ useEffect(()=>{let c;import('./editor/focusGuard.js').then(m=>{c=m.installFocusGuard();});return()=>c?.();},[]); // 0.2.89 focus guard, loaded after first paint (0.7.50)
  useEffect(()=>{safeSet('lawhati-quality',quality);},[quality]);
  // 0.2.50 honest saving: the full design (large/enhanced images
  // included) lives in IndexedDB; localStorage is only a slim backup.
@@ -454,6 +451,7 @@ export default function App(){
   setNotice(tr("بدأ قالب ")+t.name+tr(" من جديد؛ آخر تعديل مكتوب فيه محفوظ، واضغط أيقونة القالب لفتحه."),3000);
  };
  const restartCurrentTemplate=()=>restartTemplate([...FIELD_TEMPLATES,...PAPER_TEMPLATES,...TEMPLATE_VARIANTS].find(x=>x.id===activeTemplateRef.current)||[...FIELD_TEMPLATES,...PAPER_TEMPLATES,...TEMPLATE_VARIANTS].find(x=>x.id===inferTemplateIdFromItems(itemsRef.current,PAPER_TEMPLATES,TEMPLATE_VARIANTS,FIELD_TEMPLATES)));
+ const markExplicitFocus=()=>{import('./editor/focusGuard.js').then(m=>m.markExplicitFocus());};
  const addText=()=>{const id='txt'+Date.now();commit([...items,stampElementGeometry(stampTextBaseline({id,type:'text',text:tr("نص جديد"),x:280,y:120,width:340,fontSize:42,fontFamily:'Tahoma',align:'center',lineHeight:1.2,letterSpacing:0,fill:gold,bold:true},gold),`${canvasWidth}x${canvasHeight}`)]);setSelected(id);setTool('text');markExplicitFocus();setTimeout(()=>{const box=document.querySelector('[data-lawhati-text-content]');if(box){box.focus();box.select?.();}},60)};
  // 0.7.5, Hilal: «عند الضغط على عنصر يعيدك الى مربع تحرير
  // النص» — canvas tap only selects/drags, never opens/scrolls to
@@ -463,7 +461,7 @@ export default function App(){
  const duplicate=()=>{if(!active)return;if(active.locked){setNotice(tr("ألغِ قفل العنصر قبل تكراره."));return;}if(active.type==='shape'&&structuralPartOf(active.id)){setNotice(tr("هذا جزء من القالب ولا يُكرَّر؛ أضف شكلًا جديدًا من الأشكال."));return;}const id='copy'+Date.now();commit([...items,stampElementGeometry({...copy(active),id,x:Math.min(canvasWidth-80,active.x+24),y:Math.min(240,active.y+24),userMovedElement:false,userMovedShape:false,userMovedPanel:false,userSizedPanel:false,...(active.type==='text'&&active.textDefaults?{textDefaults:{...active.textDefaults,x:Math.min(canvasWidth-80,active.x+24),y:Math.min(240,active.y+24),width:active.width,fontSize:active.fontSize}}:{})},`${canvasWidth}x${canvasHeight}`)]);setSelected(id);setLastArrange({id,action:'duplicate'});setNotice(tr("تم تكرار العنصر."));};
  const alignSelected=axis=>{if(!active)return;const p=axis==='h'?{x:(canvasWidth-active.width)/2}:{y:(canvasHeight-(active.type==='text'?active.fontSize:active.height))/2};commit(items.map(x=>x.id===active.id?{...x,...p}:x));};
  const alignTo=edge=>{if(!active)return;if(active.locked){setNotice(tr("ألغِ قفل العنصر قبل محاذاته."));return;}commit(items.map(x=>x.id===active.id?{...x,...alignPatch(active,edge,canvasWidth,canvasHeight)}:x));setLastArrange({id:active.id,action:edge});};
- const addSignature=(strokes,rendered)=>{const id='signature'+Date.now();const item=stampElementGeometry(buildSignatureItem(strokes,rendered,items,canvasWidth,canvasHeight,id),`${canvasWidth}x${canvasHeight}`);commit([...items,item]);setSelected(id);setNotice(tr("أُضيف التوقيع فوق الاسم؛ حرّكه وكبّره بالمقابض كما تريد."));};
+ const addSignature=async(strokes,rendered)=>{const {buildSignatureItem}=await import('./editor/signature.js');const id='signature'+Date.now();const item=stampElementGeometry(buildSignatureItem(strokes,rendered,items,canvasWidth,canvasHeight,id),`${canvasWidth}x${canvasHeight}`);commit([...items,item]);setSelected(id);setNotice(tr("أُضيف التوقيع فوق الاسم؛ حرّكه وكبّره بالمقابض كما تريد."));};
  const addShape=(shapeKind='rectangle')=>{const id='shape'+Date.now();const base={id,type:'shape',shapeKind,userShape:true,x:350,y:90,width:200,height:120,fill:gold,stroke:'#f5dfaa',strokeWidth:2,opacity:1};commit([...items,stampElementGeometry(base,`${canvasWidth}x${canvasHeight}`)]);setSelected(id);setTool('shapes');};
  const addImage=f=>{if(!f){replaceImageId.current=null;return;}const rd=new FileReader();rd.onload=()=>{const probe=new Image();probe.onload=()=>{const replaceId=replaceImageId.current;replaceImageId.current=null;const current=itemsRef.current;if(replaceId)delete preRetouchSrcRef.current[replaceId];if(replaceId&&current.some(item=>item.id===replaceId&&item.type==='image')){commit(current.map(item=>item.id===replaceId?{...item,src:rd.result,srcDropped:false,sourceWidth:probe.naturalWidth,sourceHeight:probe.naturalHeight,upscaled:false,enhancedOriginalSrc:undefined,preRetouchAvailable:false}:item));setSelected(replaceId);setTool('images');setNotice(tr("تم استبدال الصورة المختارة."));return;}const id='img'+Date.now();commit([...current,stampElementGeometry({id,type:'image',src:rd.result,x:frameGrow>1&&canvasWidth>980?Math.min(canvasWidth-296,930):300,y:60,width:280,height:180,sourceWidth:probe.naturalWidth,sourceHeight:probe.naturalHeight},`${canvasWidth}x${canvasHeight}`)]);setSelected(id);setTool('images')};probe.onerror=()=>{replaceImageId.current=null;setNotice(tr("تعذر قراءة أبعاد الصورة؛ جرّب ملف صورة آخر."));};probe.src=rd.result};rd.onerror=()=>{replaceImageId.current=null;setNotice(tr("تعذر فتح ملف الصورة."));};rd.readAsDataURL(f)};
  const upscaleSelectedImage=async()=>{if(!active||active.type!=='image'||!active.src){setNotice(tr("اختر صورة من قائمة الطبقات أولاً."));return;}setEnhanceLoading(true);try{const [{targetSize},{encodeCanvas}]=await Promise.all([import('./editor/localEnhance.js'),import('./editor/imageEncode.js')]);const image=await loadImage(active.src);const {width,height,capped}=targetSize(image.naturalWidth,image.naturalHeight,Number(upscaleFactor));const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;const ctx=canvas.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(image,0,0,width,height);const {data}=await encodeCanvas(canvas);update(active.id,{src:data,sourceWidth:width,sourceHeight:height,upscaled:true,enhancementMethod:'local-resampling'});setNotice(tr("تم تكبير الصورة محلياً إلى ")+width.toLocaleString('en')+' × '+height.toLocaleString('en')+tr(" بكسل.")+(capped?tr(" خُفّض المقاس النهائي حتى لا تنفد ذاكرة الهاتف."):'')+tr(" هذا تكبير فقط دون ضبط إضاءة أو حدّة؛ لم تُستعد تفاصيل غير موجودة في الأصل. يمكنك الآن حفظ النسخة الناتجة على جهازك."));}catch{setNotice(tr("تعذر تكبير الصورة. جرّب صورة أصغر أو اختر صورة أخرى."));}finally{setEnhanceLoading(false);}};
@@ -474,7 +472,7 @@ export default function App(){
  // payload bytes are then verified (PNG signature + alpha channel)
  // and given a truly unique name before MediaStore ever sees them.
  const prepareEnhancedData=async()=>{
-  const {canvasHasTransparency}=await import('./editor/imageEncode.js');
+  const [{canvasHasTransparency},{parseImageDataUrl,gallerySavePayload}]=await Promise.all([import('./editor/imageEncode.js'),import('./editor/gallerySave.js')]);
   if(!active||active.type!=='image'||!active.src||!active.upscaled)throw new Error('Enhance the image before exporting');
   const image=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=reject;img.src=active.src;});
   const canvas=document.createElement('canvas');
@@ -692,7 +690,7 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
  const redo=()=>{if(!future.length)return;setHistory(v=>[...v,snapshot(items)]);setItems(clampImages(future[0]));setFuture(v=>v.slice(1))};
  useEffect(()=>{const onKey=e=>{const target=e.target;const typing=target&&(target.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(target.tagName)||target.closest?.('input,textarea,select,[contenteditable]'));if(typing||modalRef.current)return;const mod=e.ctrlKey||e.metaKey;if(mod&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();return;}if(mod&&e.key.toLowerCase()==='y'){e.preventDefault();redo();return;}if(mod&&e.key.toLowerCase()==='s'){e.preventDefault();openSaveProject();return;}if(!active)return;if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();deleteActive();return;}if(mod&&e.key.toLowerCase()==='d'){e.preventDefault();duplicate();return;}const delta=e.shiftKey?10:1;const move={ArrowLeft:{x:-delta},ArrowRight:{x:delta},ArrowUp:{y:-delta},ArrowDown:{y:delta}}[e.key];if(move&&!active.locked){e.preventDefault();commit(items.map(x=>x.id===active.id?{...x,...(move.x!==undefined?{x:x.x+move.x}:{}),...(move.y!==undefined?{y:x.y+move.y}:{})}:x));}};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey);},[active,items,history,future]);
  const download=(blob,name)=>{const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
- const saveToDownloads=(blob,name)=>saveBlobToDownloads({blob,name,isNative:Capacitor.isNativePlatform(),plugin:PublicDownload,fallbackDownload:download});
+ const saveToDownloads=async(blob,name)=>{const {saveBlobToDownloads}=await import('./editor/downloadSave.js');return saveBlobToDownloads({blob,name,isNative:Capacitor.isNativePlatform(),plugin:PublicDownload,fallbackDownload:download});};
  const openSaveProject=()=>{markExplicitFocus();setSaveNameDraft(projectName);setSaveNameOpen(true);};
  const exportProject=async()=>{const name=baseProjectName(saveNameDraft);const orientation=boardOrientation(print);const project=buildProjectPayload({name,orientation,items,print,background:bg,primaryColor:gold});
   // 0.7.44 audit: never save a project file the app would refuse
@@ -747,7 +745,7 @@ const applyRetouchResult=async(data,imageId)=>{try{if(typeof data!=='string'||!d
  };
  const exportSvg=async()=>{if(!Number.isFinite(Number(print.width))||!Number.isFinite(Number(print.height))||Number(print.width)<=0||Number(print.height)<=0){setNotice(tr("أدخل مقاس طباعة صحيحاً قبل تصدير SVG."));return;}const svg=buildSvg(true);try{const saved=await saveToDownloads(new Blob([svg],{type:'image/svg+xml'}),(baseProjectName(projectName)||'lawhati')+' - '+(CAT_LABELS[print.kind]||print.kind)+' - '+orientationLabel(boardOrientation(print))+' - '+effectiveWidthCm+'x'+effectiveHeightCm+'cm.svg');setNotice(tr("حُفظ SVG في التنزيلات باسم ")+saved.fileName+tr(" بمقاس صفحة فعلي ")+effectiveWidthCm+' × '+effectiveHeightCm+tr(" سم. العناصر المتجهية قابلة للتكبير دون فقدان، لكن الصور تبقى ضمن دقتها الأصلية والخطوط يجب توفيرها أو تحويلها لمسارات لدى المطبعة."));}catch{setNotice(tr("تعذر حفظ SVG في التنزيلات."));}};
  const exportPdf=async()=>{
-  const [{ditherCanvas,designHasGradient,densifyGradientStops},{planDesignPlacement,stripDesignSlice,designContentBounds,bandStripRect,gradientDitherRects,gradientDitherSpecs}]=await Promise.all([import('./editor/gradientDither.js'),import('./editor/printRender.js')]);
+  const [{ditherCanvas,designHasGradient,densifyGradientStops},{planDesignPlacement,stripDesignSlice,designContentBounds,bandStripRect,gradientDitherRects,gradientDitherSpecs},{drawSignatureStrokes}]=await Promise.all([import('./editor/gradientDither.js'),import('./editor/printRender.js'),import('./editor/signature.js')]);
   const plan=printPlan;
   if(!plan){setNotice(tr("تحقق من المقاس وهوامش القص؛ المقاس حتى 2000 سم والهامش من 0 إلى 100 مم."));return;}
   const stage=window.__lawhatiStage;

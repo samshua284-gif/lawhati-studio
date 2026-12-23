@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
   fitFieldTemplatePanels, structuralPartOf } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.49');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.50');
 assert.equal(FIELD_TEMPLATES.length, 20, '20 field templates');
 assert.equal(new Set(FIELD_TEMPLATES.map((t) => t.field)).size, 5, '5 fields');
 
@@ -77,6 +77,6 @@ for (const t of FIELD_TEMPLATES) {
 assert.equal(cells, 100, '0.7.47 top-band matrix cells');
 
 const cache = readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8');
-assert.match(cache, /v: 49,/, 'strip cache key v48');
+assert.match(cache, /v: 50,/, 'strip cache key v50');
 
 console.log('PASS top band: one top band only and no side stars in all 20 field templates x 5 sizes/orientations, fresh + saved, user shapes preserved, deletion honoured');
