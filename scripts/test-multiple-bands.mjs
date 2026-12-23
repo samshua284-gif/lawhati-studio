@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
   fitFieldTemplatePanels, structuralPartOf, contrastRatio } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.53');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.54');
 assert.equal(structuralPartOf('field-banner-modern-gradient-panel'), 'panel');
 assert.equal(structuralPartOf('copy123-panel'), 'panel');
 assert.equal(structuralPartOf('field-banner-classic-frame-title'), null);
@@ -108,6 +108,6 @@ const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 assert.match(app, /structuralPartOf\(active\.id\)/, 'duplicate guard for template pieces');
 assert.match(app, /userShape:true/, 'user shape stamp');
 const cache = readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8');
-assert.match(cache, /v: 53,/, 'strip cache key v53');
+assert.match(cache, /v: 54,/, 'strip cache key v53');
 
 console.log('PASS multiple bands: one canonical structural set in all 20 templates x 4 sizes/orientations, variant/copy/foreign/fingerprinted bands removed, user shapes preserved');

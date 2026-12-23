@@ -13,7 +13,7 @@ import { shapeResetPlan, elementResetPlan } from '../src/editor/sectionResets.js
 import { applyBackgroundToItems } from '../src/editor/boardBackground.js';
 import { boundShapeBox } from '../src/editor/shapeTransform.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.53');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.54');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -232,7 +232,7 @@ for (const t of FIELD_TEMPLATES) {
     const g = (part) => f.find((x) => x.id === `${t.id}-${part}`);
     const parts = ['title', 'sub', 'offer', 'contact', 'detail'].map(g).filter(Boolean);
     const top = Math.min(...parts.map((x) => x.y));
-    const bot = Math.max(...parts.map((x) => x.y + (x.fontSize || 24) * 1.2));
+    const bot = Math.max(...parts.map((x) => x.y + String(x.text||'').split('\n').length * (x.fontSize || 24) * 1.2)); // 0.7.54 paper company block is multi-line
     if (t.style === 'modern') {
       const panel = g('panel');
       assert.equal(panel.y, 0, `${t.id} ${W}x${CH}: band on board edge`);
@@ -259,10 +259,10 @@ console.log('PASS 0.7.7 composition: all 20 templates portrait/landscape stack c
 // restore and project import all fit panels to the frame.
 const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
 for (const needle of [
-  'fitFieldTemplatePanels,structuralPartOf} from \'./editor/fieldTemplates.js\'',
+  'fitFieldTemplatePanels,structuralPartOf,applyCompanyDataToFieldPaperItems} from \'./editor/fieldTemplates.js\'',
   'clampImages(fitFieldTemplatePanels(cur,canvasWidth,canvasHeight))',
   'fitFieldTemplatePanels(removeStrayPlaceholderTexts(result.items,company).items,canvasWidth,canvasHeight)',
-  'fitPanelsForPrint(removeStrayPlaceholderTexts(applyCompanyDataToPaperItems(tpl,copy(snap.items),company),company).items,snap.print||print)',
+  'fitPanelsForPrint(removeStrayPlaceholderTexts(applyCompanyDataAll(tpl,copy(snap.items),company),company).items,snap.print||print)',
   'commit(fitPanelsForPrint(applyBackgroundToItems(',
   'fitPanelsForPrint(removeStrayPlaceholderTexts(p.items,company).items,pr)',
 ]) assert.ok(app.includes(needle), `wiring: ${needle}`);
@@ -336,7 +336,7 @@ for (const t of FIELD_TEMPLATES) {
     const parts = ['title', 'sub', 'offer', 'contact', 'detail'].map(g).filter(Boolean)
       .sort((a, b) => a.y - b.y);
     const top = Math.min(...parts.map((x) => x.y));
-    const bot = Math.max(...parts.map((x) => x.y + (x.fontSize || 24) * 1.2));
+    const bot = Math.max(...parts.map((x) => x.y + String(x.text||'').split('\n').length * (x.fontSize || 24) * 1.2)); // 0.7.54 paper company block is multi-line
     for (let i = 1; i < parts.length; i++) {
       const gap = parts[i].y - (parts[i - 1].y + parts[i - 1].fontSize * 1.2);
       assert.ok(gap <= Math.max(240, CH * 0.16, parts[i - 1].fontSize * 3.4),
@@ -394,7 +394,7 @@ for (const t of FIELD_TEMPLATES) {
   const parts = ['title', 'sub', 'offer', 'contact', 'detail'].map(g).filter(Boolean)
     .sort((a, b) => a.y - b.y);
   const top = Math.min(...parts.map((x) => x.y));
-  const bot = Math.max(...parts.map((x) => x.y + (x.fontSize || 24) * 1.2));
+  const bot = Math.max(...parts.map((x) => x.y + String(x.text||'').split('\n').length * (x.fontSize || 24) * 1.2)); // 0.7.54 paper company block is multi-line
   assert.ok(g('title').fontSize >= 40, `${t.id}: title restored ${g('title').fontSize}`);
   assert.ok((bot - top) / CH >= 0.45, `${t.id}: stack fills board ${Math.round(bot - top)}/${CH}`);
   assert.ok(Math.abs((top + bot) / 2 - CH / 2) / CH <= 0.22,

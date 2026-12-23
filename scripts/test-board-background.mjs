@@ -99,5 +99,5 @@ const invoice = buildPaperTemplateItems(PAPER_TEMPLATES.find(t => t.id === 'invo
 assert.ok(!invoice.some(it => isBoardCoverShape(it, 900, 1273)), 'invoice band not background');
 assert.ok(app.includes('changeBackground(c)'), 'swatches recolour cover shapes');
 assert.ok(app.includes('changeBackground(e.target.value)'), 'custom picker too');
-assert.ok(app.includes('applyBackgroundToItems(applyCompanyDataToPaperItems(t,copy(snap.items),company)'), 'saved template syncs on return');
+assert.ok(app.includes('applyBackgroundToItems(applyCompanyDataAll(t,copy(snap.items),company)'), 'saved template syncs on return');
 console.log('PASS background visible in all 44 templates');

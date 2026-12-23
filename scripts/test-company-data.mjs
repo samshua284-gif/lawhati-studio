@@ -43,9 +43,9 @@ const plain = buildPaperTemplateItems(card, {});
 ok(applyCompanyDataToPaperItems(card, plain, {})===plain, 'no company data leaves design unchanged');
 
 const app = fs.readFileSync(new URL('../src/App.jsx', import.meta.url),'utf8');
-ok(app.includes('applyCompanyDataToPaperItems(t,copy(snap.items),company)'), 'normal tap restore wired');
+ok(app.includes('applyCompanyDataAll(t,copy(snap.items),company)'), 'normal tap restore wired');
 ok(app.includes('buildPaperTemplateItems(t,{})'), '0.4.3 fresh open placeholders, no last filled company data');
-ok(app.includes('applyCompanyDataToPaperItems(t,copy(itemsRef.current),company)'), 'icon tap after unfilled fresh returns company data');
+ok(app.includes('applyCompanyDataAll(t,copy(itemsRef.current),company)'), 'icon tap after unfilled fresh returns company data');
 console.log(`\n${pass} PASS`);
 console.log('PASS company data all paper templates');
 

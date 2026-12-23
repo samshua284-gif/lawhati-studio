@@ -18,7 +18,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems,
 import { pickExactElement, pointInElementBox,
   anchorPressAction } from '../src/editor/exactHit.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.53');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.54');
 assert.equal(structuralPartOf('field-banner-classic-frame-frame-square'), 'frame-square');
 assert.equal(structuralPartOf('field-banner-classic-frame-title-rule'), 'title-rule');
 
@@ -125,7 +125,7 @@ assert.ok(dc.includes('pointInElementBox(selItem'), 'selected box geometry wired
 assert.ok(dc.includes('textTransformRef.current=null;'),
   'stopped transform state cleared');
 const cache = readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8');
-assert.match(cache, /v: 53,/, 'strip cache key v53');
+assert.match(cache, /v: 54,/, 'strip cache key v53');
 
 // Anchored + editable: moving the name never drags the
 // line; editing the line persists; deletion stays deleted;

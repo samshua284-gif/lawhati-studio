@@ -135,7 +135,22 @@ export function setBoardOrientation(print, items, target) {
   const legacy = items.map(it => {
     const h = itemBoxHeight(it);
     const y = Math.max(0, Math.min(newH - Math.min(h, newH), (Number(it.y) || 0) * ratio));
-    return { ...it, y };
+    // 0.7.54, Hilal «فراغ ابيض تحت» vertical: a shape covering
+    // the board (his extended gradient/background) kept its old
+    // height while y spread, leaving white below. Board-cover
+    // shapes scale height with the board; other shapes keep
+    // his exact measurement.
+    const cover = it.type === 'shape'
+      && (Number(it.width) || 0) >= 720
+      && (Number(it.height) || 0) >= oldH * 0.8;
+    if (cover && (Number(it.y) || 0) <= 2
+        && (Number(it.height) || 0) >= oldH * 0.9) {
+      return { ...it, y: 0, height: newH };
+    }
+    return cover
+      ? { ...it, y: Math.max(0, (Number(it.y) || 0) * ratio),
+          height: Math.max(1, Math.round((Number(it.height) || 0) * ratio)) }
+      : { ...it, y };
   });
   const legacyFits = !textOverlaps(legacy)
     && legacy.every(it => it.y + itemBoxHeight(it) <= newH + 1);
@@ -154,7 +169,14 @@ export function setBoardOrientation(print, items, target) {
   const bboxH = Math.max(1, bottom - top);
   const s = Math.min(1, newH * 0.96 / bboxH);
   const yOffset = (newH - bboxH * s) / 2;
-  const fitted = items.map(it => scaleItem(it, s, yOffset, top));
+  const fitted = items.map(it => {
+    const scaled = scaleItem(it, s, yOffset, top);
+    // 0.7.54: a whole-board cover stays whole-board on the
+    // turned board (the 96% fit left white below at 100%).
+    const cover = it.type === 'shape' && (Number(it.width) || 0) >= 720
+      && (Number(it.y) || 0) <= 2 && (Number(it.height) || 0) >= oldH * 0.9;
+    return cover ? { ...scaled, y: 0, height: newH } : scaled;
+  });
   return { print: { ...print, width, height, orientation: target },
     items: deoverlapTexts(fitted, newH), canvasHeight: newH };
 }

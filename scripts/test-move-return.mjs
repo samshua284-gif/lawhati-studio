@@ -18,7 +18,7 @@ import {
   titleInkBottom,
 } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.53');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.54');
 
 let cells = 0;
 for (const t of FIELD_TEMPLATES) {
@@ -138,5 +138,5 @@ const invite = FIELD_TEMPLATES.find((x) => x.id === 'field-paper-classic-invite'
 }
 
 const cache = readFileSync('src/editor/printStripCache.js', 'utf8');
-assert.match(cache, /v: 53,/, 'strip cache key v53');
+assert.match(cache, /v: 54,/, 'strip cache key v53');
 console.log(`move-return: ${cells} cells + invitation fresh/old/cluster OK`);

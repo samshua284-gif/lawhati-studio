@@ -11,7 +11,7 @@
 import { tr } from '../i18n.js';
 import { stampTextDefaults } from './templates.js';
 import { estimatedTextLines } from './boardOrientation.js';
-import { companyLine } from './companyLine.js';
+import { companyLine, isolateValue } from './companyLine.js';
 
 // 0.7.10, Hilal «اصلحيهم»: shadda + its stroke on the second
 // title line rose into the first line at lineHeight 1.2.
@@ -508,6 +508,23 @@ export function modernFieldLayout(t, hasContact) {
     barY: 56 };
 }
 
+// 0.7.54: the full company block for paper field templates —
+// name on its own line, then العنوان · الهاتف, then
+// البريد · الموقع (the standing company-line order), every
+// value bidi-isolated. Empty fields drop out cleanly; a field
+// the user cleared never returns as a placeholder.
+export function paperCompanyText(company = {}) {
+  const v = (k) => String(company[k] || '').trim();
+  const lines = [
+    v('name') ? isolateValue(v('name')) : '',
+    companyLine([{ label: tr('العنوان:'), value: v('address') },
+      { label: tr('الهاتف:'), value: v('phone') }].filter((f) => f.value)),
+    companyLine([{ label: tr('البريد:'), value: v('email') },
+      { label: tr('الموقع:'), value: v('website') }].filter((f) => f.value)),
+  ].filter(Boolean);
+  return lines.join('\n');
+}
+
 // Fresh editable items every application (deep-built, library never
 // mutated). Company name/contact are inserted when present, like
 // the paper templates; placeholders otherwise. Texts carry their
@@ -526,11 +543,15 @@ export function buildFieldTemplateItems(t, company = {}) {
       width: R(width), height: R(height), fill: t.gold, stroke: t.gold, strokeWidth: 0, ...extra });
   };
   const text = (part, value, x, y, width, fontSize, extra = {}) => {
+    const { fitLines, ...rest } = extra;
     const item = { id: id(part), type: 'text', text: value, x: R(x), y: R(y), width: R(width),
       fontSize: R(fontSize), fontFamily: font, align: 'center', lineHeight: 1.2,
-      letterSpacing: 0, fill: t.gold, bold: true, ...extra };
+      letterSpacing: 0, fill: t.gold, bold: true, ...rest };
+    // fitLines: a deliberate multi-line block (paper company
+    // data) shrinks only until each written line fits its box,
+    // never to one line.
     let guard = 0;
-    while (estimatedTextLines(item) > 1 && item.fontSize > 14 && guard++ < 80) item.fontSize -= 1;
+    while (estimatedTextLines(item) > (fitLines || 1) && item.fontSize > 14 && guard++ < 80) item.fontSize -= 1;
     // 0.7.29: Arabic line spacing is part of the template from
     // build, so grown-frame fitting leaves texts untouched.
     item.lineHeight = Math.max(1.2, arabicLineHeightFloor(item));
@@ -539,7 +560,12 @@ export function buildFieldTemplateItems(t, company = {}) {
   };
 
   const tall = H >= 600;
-  const hasContact = !!(String(company.phone || '').trim() || String(company.website || '').trim());
+  // 0.7.54, Hilal approved: paper field templates carry the
+  // FULL company data + logo (name/address/phone/email/
+  // website), like the paper templates — not phone only.
+  const hasContact = t.field === 'paper'
+    ? ['name','address','phone','email','website'].some((k) => String(company[k] || '').trim()) || !!company.logo
+    : !!(String(company.phone || '').trim() || String(company.website || '').trim());
   const ml = modern ? modernFieldLayout(t, hasContact) : null;
   const titleSize = modern ? ml.titleSize : tall ? 92 : 72;
   const titleY = modern ? ml.titleY : tall ? H * 0.30 : 30;
@@ -599,6 +625,13 @@ export function buildFieldTemplateItems(t, company = {}) {
     360, 1,
     { fill: t.accent, stroke: t.accent, strokeWidth: 3 });
 
+  if (t.field === 'paper' && company.logo) {
+    const bandBottom = modern ? R(H * 0.16) : (tall ? 48 : 18);
+    items.push({ id: 'company-logo', type: 'image', src: company.logo,
+      x: 762, y: bandBottom + 14, width: 92, height: 92,
+      sourceWidth: company.logoWidth || 1,
+      sourceHeight: company.logoHeight || 1 });
+  }
   const companyName = String(company.name || '').trim();
   const title = companyName && t.field !== 'paper' ? companyName : t.title;
   text('title', title, 90, titleY, 720, titleSize);
@@ -614,18 +647,49 @@ export function buildFieldTemplateItems(t, company = {}) {
   }
   // Contact line from saved company data (all fields), else a
   // generic editable line on tall boards only.
-  const contact = companyLine([
-    { label: tr('الهاتف:'), value: String(company.phone || '').trim() },
-    { label: tr('الموقع:'), value: String(company.website || '').trim() },
-  ].filter((f) => f.value));
+  const contact = t.field === 'paper' ? paperCompanyText(company)
+    : companyLine([
+      { label: tr('الهاتف:'), value: String(company.phone || '').trim() },
+      { label: tr('الموقع:'), value: String(company.website || '').trim() },
+    ].filter((f) => f.value));
   if (contact) {
-    text('contact', contact, 110, modern ? ml.contactY : tall ? offerY + 105 : H - 40, 680, modern ? ml.contactSize : tall ? 24 : 20,
-      { fontFamily: subFont, fill: body, bold: false });
+    const paper = t.field === 'paper';
+    let contactY = modern ? ml.contactY : tall ? offerY + 105 : H - 40;
+    let contactSize = modern ? ml.contactSize : tall ? 24 : 20;
+    if (paper) {
+      // The three-line company block must sit inside the board
+      // from build (certificate H=636: the old one-line slot at
+      // offerY+105 overflowed the bottom). Move it up under
+      // the offer and cap its size to the room left; the fit
+      // composition then places it with the stack.
+      const lines = contact.split('\n').length;
+      const lh = lines > 1 ? 1.55 : 1.2;
+      contactY = Math.min(contactY, Math.max(offerY + 64,
+        H - 42 - Math.ceil(lines * contactSize * lh)));
+      const room = H - 42 - contactY;
+      if (lines * contactSize * lh > room)
+        contactSize = Math.max(14, Math.floor(room / (lines * lh)));
+    }
+    text('contact', contact,
+      paper ? 70 : 110, contactY,
+      paper ? 760 : 680, contactSize,
+      { fontFamily: subFont, fill: body, bold: paper,
+        ...(paper ? { fitLines: contact.split('\n').length } : {}) });
   } else if (tall) {
     text('detail', tr('اكتب التفاصيل هنا'), 160, offerY + 105, 580, 28,
       { fontFamily: subFont, fill: body, bold: false });
   }
+  // 0.7.54: stamps record that the company block / logo were
+  // offered in this design, so deleting either by hand is
+  // honoured on return (never revived); a design saved before
+  // 0.7.54 carries no stamp and gains them once. Fresh-open
+  // (no company data) carries no stamp either.
+  const companyStamps = t.field === 'paper' ? {
+    ...(contact ? { companyContactV: 54 } : {}),
+    ...(company.logo ? { companyLogoV: 54 } : {}),
+  } : {};
   return items.map(stampTextDefaults).map((it) => ({ ...it, topBandV: 53,
+    ...companyStamps,
     effectDefaults: { fill: it.fill, stroke: it.stroke || '',
       strokeWidth: Number(it.strokeWidth) || 0,
       gradientStops: it.gradientStops ?? null,
@@ -633,7 +697,7 @@ export function buildFieldTemplateItems(t, company = {}) {
       gradientDirection: it.gradientDirection ?? null,
       // 0.7.43: texts carry first geometry too, not shapes only.
       geometry: { x: it.x, y: it.y, width: it.width,
-        ...(it.type === 'shape' ? { height: it.height } : {}),
+        ...(it.type === 'shape' || it.type === 'image' ? { height: it.height } : {}),
         ...(it.type === 'text' ? { fontSize: it.fontSize } : {}),
         opacity: it.opacity ?? 1 } } }));
 }
@@ -1332,19 +1396,33 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     // spread the portrait stack across the board.
     const seqY = new Map();
     let seqSpan = stackSpan, seqTop = targetTop;
+    // 0.7.54: the paper company block is three written lines;
+    // composition scaling must cap its font so each line fits
+    // the box width — uncapped, the long lines wrapped at the
+    // scaled font, overflowed the frame and the spacing pass
+    // shrank the TITLE to 24 trying to make room.
+    const capPaperContact = (x, font, width = 840) => {
+      if (t.field !== 'paper' || !x.id.endsWith('-contact')) return font;
+      const written = String(x.text || '').split(/\r?\n/).length;
+      let f = font;
+      while (f > 14 && estimatedTextLines({ ...x, fontSize: f, width }) > written) f -= 1;
+      return f;
+    };
     if (needsRepair) {
       const fontFor = (x) => {
         const part = x.id.slice(t.id.length + 1);
         const want = part === 'title' ? wantTitleFont
           : part === 'sub' ? (t.style === 'modern' ? modernFieldLayout(t, true).subSize : H >= 600 ? 36 : 31)
           : part === 'offer' ? 27 : 24;
-        return compressed && !brokenForce
+        return capPaperContact(x, compressed && !brokenForce
           ? Math.max(14, R((Number(x.fontSize) || want) * scaleFit))
-          : Math.max(14, Math.min(R(want * 2.6), R(want * scaleFit)));
+          : Math.max(14, Math.min(R(want * 2.6), R(want * scaleFit))));
       };
       const heights = parts.map((x) => {
         const f = fontFor(x);
-        const h = estimatedTextLines({ ...x, fontSize: f, width: 840 }) * f * 1.2;
+        const lh = t.field === 'paper' && x.id.endsWith('-contact')
+          ? Math.max(1.2, Number(x.lineHeight) || 1.2, arabicLineHeightFloor(x)) : 1.2;
+        const h = estimatedTextLines({ ...x, fontSize: f, width: 840 }) * f * lh;
         // Offer pill is taller than its word; count it so the
         // pill never leaves the frame at the stack bottom.
         return x.id.endsWith('-offer') && t.style === 'modern' ? f * 1.95 : h;
@@ -1401,12 +1479,13 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
           && (brokenForce || scaleFit > 1 || (Number(x.width) || 0) < 600 || (Number(x.width) || 0) > 845)
         ? Math.min(840, Math.max(part === 'offer' ? 0 : 720, R(720 * scaleFit))) : undefined;
       const patch = { ...prior, y, hidden: false, opacity: Math.max(0.05, Number(x.opacity ?? 1) || 1), portraitFit: CH, portraitFitV: 9, portraitFitDims: dims,
-        ...(scaledFont ? { fontSize: scaledFont } : shrunk ? { fontSize: wantFont } : {}),
+        ...(scaledFont ? { fontSize: capPaperContact(x, scaledFont, scaledWidth || 840) }
+          : shrunk ? { fontSize: capPaperContact(x, wantFont, scaledWidth || 840) } : {}),
         ...(scaledWidth ? { x: R(450 - scaledWidth / 2), width: scaledWidth }
           : shrunk && (part === 'title' || part === 'sub' || part === 'contact' || part === 'offer' || part === 'detail')
             ? { x: 90, width: 720 } : {}),
         ...(compressed && !brokenForce && prior.fontSize === undefined && Number(x.fontSize) > 0
-          ? { fontSize: Math.max(14, R(Number(x.fontSize) * scaleFit)) } : {}) };
+          ? { fontSize: capPaperContact(x, Math.max(14, R(Number(x.fontSize) * scaleFit)), scaledWidth || 840) } : {}) };
       if (t.style === 'classic') {
         patch.classicBase = { x: Number(patch.x ?? x.x) || 0, y: y / ratio,
           width: Number(patch.width ?? x.width) || 0,
@@ -2035,10 +2114,37 @@ const limit = CH - 8;
       // 0.7.23: no strip cap (it froze the band at the cap);
       // his sized height is honoured up to the whole board.
       const bandMaxH = Math.max(8, CH);
-      const userH = it.userSizedPanel
-        ? Math.max(8, Math.min(bandMaxH, R(Number(it.height) || bandH))) : bandH;
+      // 0.7.54, Hilal «فراغ ابيض تحت مقاس ١٠٠» vertical: a
+      // band he extended over the whole board kept its old
+      // absolute height when the board turned portrait, so
+      // the gradient stopped mid-board with white below.
+      // A user-sized band keeps its PROPORTION of the board
+      // when the board aspect changes at 100% (W=900): its
+      // stamped board height (bandMaxHeight / geometry
+      // boardDims) scales height and y to the new board.
+      // Frame-grow zoom (W>900) keeps the anchored height.
+      const stampDims = String(it.effectDefaults?.geometry?.boardDims || '');
+      const stampH = Number(stampDims.split('x')[1]) || Number(it.bandMaxHeight) || 0;
+      const aspectScale = (W === 900 && stampH > 0 && Math.abs(stampH - CH) > 2
+        && (Number(it.height) || 0) <= stampH * 1.02)
+        ? CH / stampH : 1;
+      const rawH = Number(it.height) || bandH;
+      // Already covering this board (orientation switch scaled
+      // it): keep full cover, never scale a second time. And a
+      // saved band exactly the template's landscape board height
+      // on a portrait board was whole-board before the turn
+      // (its stamp may already read the new board): restore
+      // full cover instead of white below.
+      const canonH = fieldTemplateCanvasHeight(t);
+      const savedWholeLandscape = it.userSizedPanel && (Number(it.y) || 0) <= 2
+        && CH > canonH * 1.4 && Math.abs(rawH - canonH) <= canonH * 0.02;
+      const userH = !it.userSizedPanel ? bandH
+        : savedWholeLandscape ? bandMaxH
+        : rawH >= CH * 0.9 ? bandMaxH
+        : Math.max(8, Math.min(bandMaxH, R(rawH * aspectScale)));
       const userY = it.userMovedPanel
-        ? Math.max(0, Math.min(CH - userH, R(Number(it.y) || 0))) : null;
+        ? Math.max(0, Math.min(CH - userH,
+            R((Number(it.y) || 0) * (rawH >= CH * 0.9 ? 1 : aspectScale)))) : null;
       // 0.7.19, Hilal «الشريط الشفاف عاد كسابق عهده وايضا
       // اختفاء لونه من الاقمشه»: after 0.7.18 capped the saved
       // whole-board band height, its colour stayed the board
@@ -2421,4 +2527,106 @@ const limit = CH - 8;
             opacity: 1, boardDims: `${W}x${CH}` } } });
   }
   return (stampChanged || fixedChanged) ? withFixed : fitted;
+}
+
+
+// 0.7.54, Hilal approved full company data + logo in paper
+// templates: a saved field-paper design (built before this, or
+// fresh-opened unfilled) gains the full company block and logo
+// on return/refill, every paper field template, both
+// orientations, editor and print (same items). Rules, all at
+// once: a contact block he rewrote himself is kept on normal
+// return (force refills it); a block/logo he deleted by hand
+// is never revived (companyContactV/companyLogoV stamps ride
+// on the remaining pieces, force refill excepted); nothing is
+// duplicated; his geometry is untouched.
+export function applyCompanyDataToFieldPaperItems(t, items, company = {}, opts = {}) {
+  const force = !!opts.force;
+  if (!t || t.field !== 'paper' || !Array.isArray(items)) return items;
+  const hasData = ['name','address','phone','email','website']
+    .some((k) => String(company[k] || '').trim()) || !!company.logo;
+  if (!hasData) return items;
+  const reference = buildFieldTemplateItems(t, company);
+  const refContact = reference.find((x) => x.id === `${t.id}-contact`);
+  const refLogo = reference.find((x) => x.id === 'company-logo');
+  const mine = items.filter((x) => x && typeof x.id === 'string'
+    && x.id.startsWith(`${t.id}-`));
+  const contactStamped = mine.some((x) => Number(x.companyContactV) >= 54);
+  const logoStamped = mine.some((x) => Number(x.companyLogoV) >= 54);
+  // No duplication: if he already wrote the company name as
+  // another line (e.g. the title), the block omits its name
+  // line instead of repeating it.
+  const name = String(company.name || '').trim();
+  const nameElsewhere = !!name && items.some((x) => x && x.type === 'text'
+    && x.id !== `${t.id}-contact`
+    && String(x.text || '').includes(name));
+  const refText = refContact
+    ? (nameElsewhere ? paperCompanyText({ ...company, name: '' }) : refContact.text)
+    : '';
+  let changed = false;
+  let next = items.map((item) => {
+    if (item.id === 'company-logo' && company.logo && item.src !== company.logo) {
+      changed = true;
+      return { ...item, src: company.logo,
+        sourceWidth: company.logoWidth || item.sourceWidth || 1,
+        sourceHeight: company.logoHeight || item.sourceHeight || 1 };
+    }
+    if (item.id === `${t.id}-contact` && refContact && refText) {
+      const cur = String(item.text || '').trim();
+      const missing = ['name','address','phone','email','website']
+        .some((k) => String(company[k] || '').trim()
+          && !(k === 'name' && nameElsewhere)
+          && !cur.includes(String(company[k]).trim()));
+      const partial = /العنوان:|الهاتف:|البريد:|الموقع:/.test(cur);
+      if (force || !cur || (missing && (partial
+          || cur === String(item.textDefaults?.text || '').trim()))) {
+        if (cur !== refText.trim()) {
+          changed = true;
+          // His place/size stay; only the words complete, and
+          // the font never grows past the reference fit.
+          return { ...item, text: refText,
+            fontSize: Math.min(item.fontSize || refContact.fontSize, refContact.fontSize),
+            lineHeight: Math.max(Number(item.lineHeight) || 1.2,
+              arabicLineHeightFloor({ ...item, text: refText }) || 1.2),
+            textDefaults: { ...(item.textDefaults || {}), text: refText } };
+        }
+      }
+    }
+    return item;
+  });
+  if (refContact && refText && !next.some((x) => x.id === refContact.id)
+      && (force || !contactStamped)) {
+    // An unedited «اكتب التفاصيل هنا» placeholder makes way
+    // for the company block; his written detail line stays.
+    next = next.filter((x) => !(x.id === `${t.id}-detail`
+      && String(x.text || '').trim() === tr('اكتب التفاصيل هنا')));
+    next = [...next, { ...refContact, text: refText,
+      textDefaults: { ...(refContact.textDefaults || {}), text: refText } }];
+    changed = true;
+  }
+  if (refLogo && !next.some((x) => x.id === 'company-logo')
+      && (force || !logoStamped)) {
+    const firstText = next.findIndex((x) => x.type === 'text');
+    next = [...next];
+    if (firstText >= 0) next.splice(firstText, 0, { ...refLogo });
+    else next.push({ ...refLogo });
+    changed = true;
+  }
+  // Stamp what is now present, so a later hand deletion of
+  // either piece is honoured instead of revived.
+  const stampContact = next.some((x) => x.id === `${t.id}-contact`);
+  const stampLogo = next.some((x) => x.id === 'company-logo');
+  if (stampContact || stampLogo) {
+    next = next.map((x) => {
+      if (!x || typeof x.id !== 'string' || !x.id.startsWith(`${t.id}-`)) return x;
+      const add = { ...(stampContact && !(Number(x.companyContactV) >= 54)
+          ? { companyContactV: 54 } : {}),
+        ...(stampLogo && !(Number(x.companyLogoV) >= 54)
+          ? { companyLogoV: 54 } : {}) };
+      if (!Object.keys(add).length) return x;
+      changed = true;
+      return { ...x, ...add };
+    });
+  }
+  return changed ? next : items;
 }
