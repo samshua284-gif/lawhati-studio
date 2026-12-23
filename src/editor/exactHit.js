@@ -150,7 +150,7 @@ export function pointOnImageBody(item, point, opts = {}) {
 }
 
 export function pointOnExactElement(item, point, opts = {}) {
-  if (!item || item.hidden || item.fixed || !point) return false; // 0.7.51: fixed frame + fixed title line are never picked
+  if (!item || item.hidden || item.fixed || !point) return false; // fixed square frame never picked; the title line is editable (0.7.52)
   if (item.type === 'text') return pointOnTextGlyphs(item, point, opts);
   if (item.type === 'shape') return pointOnShapeBody(item, point, opts);
   if (item.type === 'image') return pointOnImageBody(item, point, opts);

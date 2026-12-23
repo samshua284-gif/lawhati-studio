@@ -530,9 +530,10 @@ export function buildFieldTemplateItems(t, company = {}) {
   // single stroked square, never eight coloured bars) with
   // the coloured band at the top, and ONE line under the
   // title, separated from the name (0.7.50). The frame is
-  // fixed; the title line is fixed too (0.7.51) — never
-  // picked or moved like the coloured band — and separated
-  // further below the name.
+  // fixed. The title line is separated below the name and
+  // anchored to its template place: moving the name away
+  // never drags it after the name (0.7.52), and tapping the
+  // line itself edits it (move/resize/colour/delete).
   const frameInset = tall ? 42 : 22;
   shape('frame-square', 'rectangle', frameInset, frameInset,
     900 - 2 * frameInset, H - 2 * frameInset,
@@ -548,8 +549,7 @@ export function buildFieldTemplateItems(t, company = {}) {
           fontFamily: font })) },
       { y: subY, fontSize: modern ? ml.subSize : tall ? 36 : 31 }),
     360, 1,
-    { fill: t.accent, stroke: t.accent, strokeWidth: 3,
-      fixed: true, locked: true });
+    { fill: t.accent, stroke: t.accent, strokeWidth: 3 });
 
   const companyName = String(company.name || '').trim();
   const title = companyName && t.field !== 'paper' ? companyName : t.title;
@@ -577,7 +577,7 @@ export function buildFieldTemplateItems(t, company = {}) {
     text('detail', tr('اكتب التفاصيل هنا'), 160, offerY + 110, 580, 28,
       { fontFamily: subFont, fill: body, bold: false });
   }
-  return items.map(stampTextDefaults).map((it) => ({ ...it, topBandV: 51,
+  return items.map(stampTextDefaults).map((it) => ({ ...it, topBandV: 52,
     effectDefaults: { fill: it.fill, stroke: it.stroke || '',
       strokeWidth: Number(it.strokeWidth) || 0,
       gradientStops: it.gradientStops ?? null,
@@ -2072,14 +2072,21 @@ const limit = CH - 8;
   // 0.7.49: the fixed square frame is enforced canonically
   // on every fit (fresh, saved, grown, portrait, print):
   // exactly one for the primary template, fixed and locked.
-  // 0.7.51, Hilal «الخط ليس ثابت يعمل كالشريط الملون ايضا
-  // وارجو فصله عن الاسم اكثر»: the title line IS fixed
-  // again, like the square frame — canonical on every fit,
-  // separated further below the title ink (titleRuleY), in
-  // every field/template/orientation, editor and PDF. A
-  // saved design whose line was moved/resized/recoloured/
-  // hidden/deleted while editable (0.7.50) is restored to
-  // the fixed separated line here.
+  // 0.7.52, Hilal «عند ابعاد الاسم عن الخط بعدها الخط يذهب
+  // خلف الاسم تلقائيا ولا أستطيع تحريره»: the 0.7.51 line
+  // was recomputed from the title's CURRENT place on every
+  // fit, so moving the name away dragged the line after it
+  // and, being fixed/locked, he could not edit it either.
+  // All solutions at once, every field/template/orientation,
+  // editor and PDF: the line is ANCHORED to its template
+  // place — moving/resizing the name never moves it — and
+  // tapping the line itself edits it (move, resize, colour,
+  // hide, lock, delete all persist; a deleted line stays
+  // deleted). Canonical placement below the title ink
+  // (titleRuleY) applies only to a fresh template, a
+  // pre-0.7.51 stuck/junk line, or an unedited line when the
+  // board itself changes size/orientation; a line he edited
+  // scales proportionally with the board instead.
   const fixedCounts = new Map();
   for (const it of stamped || []) {
     if (!it || typeof it.id !== 'string') continue;
@@ -2100,44 +2107,121 @@ const limit = CH - 8;
   const ruleW = Math.max(60, R(Math.min(360 * W / 900, W * 0.5)));
   const titleCentre = fTitle
     ? (Number(fTitle.x) || 0) + (Number(fTitle.width) || 0) / 2 : W / 2;
-  const canonFixed = {
-    'frame-square': { x: inset, y: inset, width: W - 2 * inset,
-      height: CH - 2 * inset, shapeKind: 'rectangle',
-      fill: 'rgba(0,0,0,0)', stroke: fixedPrimary.gold,
-      strokeWidth: Math.max(2, R((fTall ? 4 : 3) * W / 900)) },
-    'title-rule': { x: R(titleCentre - ruleW / 2),
-      y: fTitle ? titleRuleY(fTitle, fSub) : R(CH * 0.4),
-      width: ruleW, height: 1, shapeKind: 'line',
-      fill: fixedPrimary.accent, stroke: fixedPrimary.accent,
-      strokeWidth: Math.max(2, R(3 * W / 900)) },
-  };
+  const canonFrame = { x: inset, y: inset, width: W - 2 * inset,
+    height: CH - 2 * inset, shapeKind: 'rectangle',
+    fill: 'rgba(0,0,0,0)', stroke: fixedPrimary.gold,
+    strokeWidth: Math.max(2, R((fTall ? 4 : 3) * W / 900)) };
+  const canonRule = { x: R(titleCentre - ruleW / 2),
+    y: fTitle ? titleRuleY(fTitle, fSub) : R(CH * 0.4),
+    width: ruleW, height: 1, shapeKind: 'line',
+    fill: fixedPrimary.accent, stroke: fixedPrimary.accent,
+    strokeWidth: Math.max(2, R(3 * W / 900)) };
+  // The line as it arrived (pre-stamp): its stamp decides
+  // whether its place is his anchored place or old junk.
+  const rawRule = (fitted || []).find((x) => x
+    && x.id === `${fixedPrimaryId}-title-rule`);
+  // Auto-fit commits stamp userMoved flags on every piece
+  // (0.7.39 frozen designs); a line still exactly at its
+  // fresh-build geometry was never deliberately edited.
+  const buildRule = rawRule ? buildFieldTemplateItems(fixedPrimary, {})
+    .find((x) => x.id === `${fixedPrimaryId}-title-rule`) : null;
+  const ruleAtBuild = !!rawRule && !!buildRule
+    && ['x', 'y', 'width', 'height'].every((k) =>
+      Math.abs((Number(rawRule[k]) || 0) - (Number(buildRule[k]) || 0)) <= 1);
+  const ruleEdited = !!(rawRule?.userMovedElement || rawRule?.userMovedShape)
+    && !ruleAtBuild;
+  const ruleStampDims = rawRule?.effectDefaults?.geometry?.boardDims;
+  const ruleValid = !!rawRule && rawRule.type === 'shape'
+    && rawRule.shapeKind === 'line'
+    && Number(rawRule.width) >= 20 && Number(rawRule.width) <= W * 0.85
+    && Number(rawRule.height) >= 1
+    && Number(rawRule.height) <= (ruleEdited ? 24 : 6)
+    && Number(rawRule.x) >= -50 && Number(rawRule.x) < W
+    && Number(rawRule.y) >= 0 && Number(rawRule.y) < CH
+    && (ruleEdited || !(Number(rawRule.rotation) || 0));
+  const ruleAnchored = ruleValid && Number(rawRule.topBandV) >= 51
+    && String(ruleStampDims || '') === `${W}x${CH}`;
+  const ruleScaled = ruleValid && ruleEdited && ruleStampDims
+    && String(ruleStampDims) !== `${W}x${CH}`;
+  let ruleGeom = canonRule;
+  if (ruleAnchored || (ruleValid && ruleEdited && !ruleStampDims)) {
+    ruleGeom = { x: Number(rawRule.x) || 0, y: Number(rawRule.y) || 0,
+      width: Number(rawRule.width) || ruleW,
+      height: Number(rawRule.height) || 1, shapeKind: 'line',
+      fill: rawRule.fill || canonRule.fill,
+      stroke: rawRule.stroke || rawRule.fill || canonRule.stroke,
+      strokeWidth: Number(rawRule.strokeWidth) || canonRule.strokeWidth };
+  } else if (ruleScaled) {
+    const [oW, oCH] = String(ruleStampDims).split('x').map(Number);
+    const sx = oW > 0 ? W / oW : 1, sy = oCH > 0 ? CH / oCH : 1;
+    ruleGeom = { x: R((Number(rawRule.x) || 0) * sx),
+      y: R((Number(rawRule.y) || 0) * sy),
+      width: Math.max(20, R((Number(rawRule.width) || ruleW) * sx)),
+      height: Number(rawRule.height) || 1, shapeKind: 'line',
+      fill: rawRule.fill || canonRule.fill,
+      stroke: rawRule.stroke || rawRule.fill || canonRule.stroke,
+      strokeWidth: Number(rawRule.strokeWidth) || canonRule.strokeWidth };
+  }
+  const ruleCanonical = ruleGeom === canonRule;
+  // A line deleted while editable (stamp 52 on the rest of
+  // the template) stays deleted; an older missing line is
+  // restored canonically once.
+  const ruleDeleted = !rawRule && (fitted || []).some((x) => x
+    && typeof x.id === 'string' && x.id.startsWith(`${fixedPrimaryId}-`)
+    && Number(x.topBandV) >= 52);
   let fixedChanged = false;
   const withFixed = (stamped || []).map((it) => {
     if (!it || typeof it.id !== 'string') return it;
     const part = it.id.startsWith(`${fixedPrimaryId}-`)
       ? it.id.slice(fixedPrimaryId.length + 1) : null;
     let base = it;
-    if (!(Number(it.topBandV) >= 51) && part) {
-      base = { ...it, topBandV: 51 };
+    if (!(Number(it.topBandV) >= 52) && part) {
+      base = { ...it, topBandV: 52 };
       fixedChanged = true;
     }
-    if (!canonFixed[part]) return base;
-    const canon = canonFixed[part];
+    if (part === 'title-rule') {
+      const defaults = ruleCanonical
+        ? { ...(base.effectDefaults || {}),
+            fill: canonRule.fill, stroke: canonRule.stroke,
+            strokeWidth: canonRule.strokeWidth,
+            gradientStops: null, gradientPreset: null,
+            gradientDirection: null,
+            geometry: { x: canonRule.x, y: canonRule.y,
+              width: canonRule.width, height: canonRule.height,
+              opacity: 1, boardDims: `${W}x${CH}` } }
+        : { ...(base.effectDefaults || {}),
+            ...(ruleEdited ? {} : { geometry: {
+              x: ruleGeom.x, y: ruleGeom.y, width: ruleGeom.width,
+              height: ruleGeom.height, opacity: 1,
+              boardDims: `${W}x${CH}` } }) };
+      const out = { ...base, ...ruleGeom, type: 'shape',
+        effectDefaults: defaults,
+        // Editable again, but anchored: never fixed, and the
+        // 0.7.51 lock migrates off; a lock he sets himself
+        // afterwards (stamp 52, not fixed) is honoured.
+        fixed: undefined,
+        locked: Number(rawRule?.topBandV) >= 52 && !rawRule?.fixed
+          ? !!rawRule.locked : false,
+        hidden: Number(rawRule?.topBandV) >= 52 ? !!rawRule.hidden : false,
+        opacity: ruleCanonical ? 1 : (rawRule?.opacity ?? 1),
+        rotation: ruleCanonical ? 0 : (Number(rawRule?.rotation) || 0),
+        ...(ruleCanonical ? { userMovedElement: undefined,
+          userMovedShape: undefined, gradientStops: undefined,
+          gradientPreset: undefined, gradientDirection: undefined } : {}) };
+      if (JSON.stringify(out) === JSON.stringify(it)) return it;
+      fixedChanged = true;
+      return out;
+    }
+    if (part !== 'frame-square') return base;
     const defaults = { ...(base.effectDefaults || {}),
-      fill: canon.fill, stroke: canon.stroke,
-      strokeWidth: canon.strokeWidth,
+      fill: canonFrame.fill, stroke: canonFrame.stroke,
+      strokeWidth: canonFrame.strokeWidth,
       gradientStops: null, gradientPreset: null,
       gradientDirection: null,
-      geometry: { x: canon.x, y: canon.y,
-        width: canon.width, height: canon.height,
+      geometry: { x: canonFrame.x, y: canonFrame.y,
+        width: canonFrame.width, height: canonFrame.height,
         opacity: 1, boardDims: `${W}x${CH}` } };
-    // 0.7.51, Hilal «الخط ليس ثابت يعمل كالشريط الملون ايضا
-    // وارجو فصله عن الاسم اكثر»: BOTH fixed pieces — the
-    // square frame and the line under the title — are fixed
-    // template furniture, enforced canonically on every fit
-    // (fresh, saved, grown, portrait, print): never picked,
-    // moved, resized, recoloured or deleted like the band.
-    const out = { ...base, ...canon, type: 'shape',
+    const out = { ...base, ...canonFrame, type: 'shape',
       effectDefaults: defaults,
       fixed: true, locked: true, hidden: false, opacity: 1,
       rotation: 0, userMovedElement: undefined,
@@ -2148,25 +2232,28 @@ const limit = CH - 8;
     return out;
   });
   for (const part of ['frame-square', 'title-rule']) {
+    if (part === 'title-rule' && ruleDeleted) continue;
     if (withFixed.some((x) => x && x.id === `${fixedPrimaryId}-${part}`)) continue;
-    // Fixed pieces always return, even if deleted while editable (0.7.50).
     const canon = buildFieldTemplateItems(fixedPrimary, {})
       .find((x) => x.id === `${fixedPrimaryId}-${part}`);
     if (!canon) continue;
     fixedChanged = true;
+    const geom = part === 'frame-square' ? canonFrame : canonRule;
     const panelAt = withFixed.findIndex((x) => x
       && x.id === `${fixedPrimaryId}-panel`);
     withFixed.splice(panelAt >= 0 ? panelAt + 1 : 0, 0,
-      { ...canon, ...canonFixed[part], topBandV: 51,
-        fixed: true, locked: true,
+      { ...canon, ...geom, topBandV: 52,
+        ...(part === 'frame-square'
+          ? { fixed: true, locked: true }
+          : { fixed: undefined, locked: false }),
         hidden: false, opacity: 1, rotation: 0,
         effectDefaults: { ...(canon.effectDefaults || {}),
-          fill: canonFixed[part].fill, stroke: canonFixed[part].stroke,
-          strokeWidth: canonFixed[part].strokeWidth,
+          fill: geom.fill, stroke: geom.stroke,
+          strokeWidth: geom.strokeWidth,
           gradientStops: null, gradientPreset: null,
           gradientDirection: null,
-          geometry: { x: canonFixed[part].x, y: canonFixed[part].y,
-            width: canonFixed[part].width, height: canonFixed[part].height,
+          geometry: { x: geom.x, y: geom.y,
+            width: geom.width, height: geom.height,
             opacity: 1, boardDims: `${W}x${CH}` } } });
   }
   return (stampChanged || fixedChanged) ? withFixed : fitted;
