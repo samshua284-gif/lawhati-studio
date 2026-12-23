@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { boardOrientation, switchBoardOrientation, orientationTargetSize, canvasHeightFor, estimatedTextLines } from '../src/editor/boardOrientation.js';
 import { FIELD_TEMPLATES, buildFieldTemplateItems, fitFieldTemplatePanels } from '../src/editor/fieldTemplates.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.47');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.48');
 
 // Square fabric 100x100 -> vertical visibly portrait, reversible.
 const t = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-modern-1')
@@ -126,7 +126,7 @@ for (const bt of FIELD_TEMPLATES.filter((x) => x.field === 'banner')) {
     const panel = by('panel');
     if (panel && bt.style === 'modern') {
       assert.equal(panel.y, 0, `${bt.id} band top edge editor`);
-      assert.ok(Math.abs(by('bar').y - (by('title').y - 18)) <= 1, `${bt.id} bar rides stack`);
+      assert.ok(!by('bar') && !by('dot'), `${bt.id} no bar/dot sticks (0.7.48)`);
     }
     if (panel) assert.equal(panel.y, 0, `${bt.id} band top edge editor (0.7.47)`);
     // PDF: band anchored to trim edge, stack compact on page.

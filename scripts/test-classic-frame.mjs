@@ -13,7 +13,7 @@ import { FIELD_TEMPLATES, buildFieldTemplateItems, fieldTemplateCanvasHeight,
 import { designContentBounds, planDesignPlacement, editorPointToPdf } from '../src/editor/printRender.js';
 import { planPrintPdf } from '../src/editor/printPdf.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.47');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.48');
 const classics = FIELD_TEMPLATES.filter((t) => t.style === 'classic');
 assert.equal(classics.length, 10, '10 classic field templates');
 
@@ -22,23 +22,9 @@ for (const t of classics) {
   const m = H >= 600 ? 42 : 22;
   const items = buildFieldTemplateItems(t, {});
   const bars = items.filter((x) => /-frame-(outer|inner)-(top|bottom|left|right)$/.test(x.id));
-  assert.equal(bars.length, 8, `${t.id}: 8 filled frame bars`);
+  assert.equal(bars.length, 0, `${t.id}: no frame side bands (0.7.48)`);
   assert.ok(!items.some((x) => /-frame-(outer|inner)$/.test(x.id)),
     `${t.id}: no stroked-rectangle frame remains`);
-  // Continuity: each ring's side bars span the full ring height,
-  // top/bottom span the full ring width, corners overlap (filled).
-  for (const [ring, inset, thick] of [['outer', 0, 5], ['inner', 16, 2]]) {
-    const g = (side) => bars.find((x) => x.id === `${t.id}-frame-${ring}-${side}`);
-    const x = m + inset, y = m + inset, w = 900 - 2 * (m + inset), h = H - 2 * (m + inset);
-    assert.deepEqual([g('top').x, g('top').y, g('top').width, g('top').height], [x, y, w, thick], `${t.id} ${ring} top`);
-    assert.deepEqual([g('bottom').x, g('bottom').y, g('bottom').width, g('bottom').height], [x, y + h - thick, w, thick], `${t.id} ${ring} bottom`);
-    assert.deepEqual([g('left').x, g('left').y, g('left').width, g('left').height], [x, y, thick, h], `${t.id} ${ring} left continuous`);
-    assert.deepEqual([g('right').x, g('right').y, g('right').width, g('right').height], [x + w - thick, y, thick, h], `${t.id} ${ring} right continuous`);
-    for (const side of ['top', 'bottom', 'left', 'right']) {
-      assert.equal(g(side).fill, ring === 'outer' ? t.gold : t.accent, `${t.id} ${ring} ${side} filled`);
-      assert.equal(g(side).strokeWidth, 0, `${t.id} ${ring} ${side} not stroked`);
-    }
-  }
   // Stars exactly on the outer bar corners.
   assert.ok(!items.some((x) => x.shapeKind === 'star'), `${t.id}: no side stars (0.7.47)`);
   assert.equal(items.filter((x) => x.id === `${t.id}-panel` && x.y === 0).length, 1, `${t.id}: one top band (0.7.47)`);
@@ -53,17 +39,14 @@ for (const t of classics) {
   for (const grow of [1.25, 1.5, 1.75, 2]) {
     const W = Math.round(900 * grow), CH = Math.round(H * grow);
     const f = fitFieldTemplatePanels(items, W, CH);
-    for (const bar of classicFrameBars(t, W, CH)) {
-      const got = f.find((x) => x.id === `${t.id}-${bar.part}`);
-      assert.deepEqual([got.x, got.y, got.width, got.height],
-        [bar.x, bar.y, bar.width, bar.height], `${t.id} grow ${grow}: ${bar.part} follows frame`);
-    }
+    assert.ok(!f.some((x) => /-frame-(outer|inner)/.test(x.id)),
+      `${t.id} grow ${grow}: no frame side bands (0.7.48)`);
     const fTitle = f.find((x) => x.id === `${t.id}-title`);
     assert.ok(Math.abs(fTitle.x + fTitle.width / 2 - W / 2) <= 1,
       `${t.id} grow ${grow}: title centred in frame (${fTitle.x + fTitle.width / 2} vs ${W / 2})`);
     assert.ok(Math.abs(fTitle.fontSize - title.fontSize * grow) <= 1,
       `${t.id} grow ${grow}: title font scaled (${fTitle.fontSize})`);
-    for (const part of ['sub', 'offer', 'rule-top', 'rule-bottom']) {
+    for (const part of ['sub', 'offer']) {
       const c = f.find((x) => x.id === `${t.id}-${part}`);
       assert.ok(Math.abs(c.x + c.width / 2 - W / 2) <= 1, `${t.id} grow ${grow}: ${part} centred`);
     }
@@ -95,8 +78,8 @@ for (const t of classics) {
     .map((x) => x.id === `${t.id}-title`
       ? { ...x, fill: '#c5cbe8', textDefaults: { ...(x.textDefaults || {}), fill: '#c5cbe8' } } : x);
   const repaired = fitFieldTemplatePanels(saved, 1575, Math.round(H * 1.75));
-  assert.equal(repaired.filter((x) => /-frame-(outer|inner)-(top|bottom|left|right)$/.test(x.id)).length, 8,
-    `${t.id}: saved rings expanded to 8 bars`);
+  assert.equal(repaired.filter((x) => /-frame-(outer|inner)/.test(x.id)).length, 0,
+    `${t.id}: saved rings removed, no side bands (0.7.48)`);
   assert.ok(!repaired.some((x) => /-frame-(outer|inner)$/.test(x.id)), `${t.id}: no stroked ring left`);
   const rTitle = repaired.find((x) => x.id === `${t.id}-title`);
   if (contrastRatio('#c5cbe8', t.bg) < 3) {
@@ -128,11 +111,11 @@ for (const t of classics) {
   for (const [wCm, hCm] of [[100, 100], [300, 100], [100, 300], [21, 29.7], [29.7, 21], [10, 10]]) {
     const plan = planPrintPdf({ widthCm: wCm, heightCm: hCm, bleedMm: 0 });
     const pl = planDesignPlacement({ canvasWidth: 900, canvasHeight: H, plan, bounds });
-    for (const bar of classicFrameBars(t)) {
-      const a = editorPointToPdf(pl, bar.x, bar.y);
-      const b = editorPointToPdf(pl, bar.x + bar.width, bar.y + bar.height);
-      assert.ok(a.x >= -0.01 && b.x <= pl.trimWidthPx + 0.01 && a.y >= -0.01 && b.y <= pl.trimHeightPx + 0.01,
-        `${t.id} ${wCm}x${hCm}: ${bar.part} inside trim`);
+    for (const el of items.filter((x) => x.id.endsWith('-panel') || x.id.endsWith('-title'))) {
+      const a = editorPointToPdf(pl, el.x, el.y);
+      const b = editorPointToPdf(pl, el.x + el.width, el.y + (el.height || el.fontSize));
+      assert.ok(a.x >= -pl.trimWidthPx * 0.05 && b.x <= pl.trimWidthPx * 1.05,
+        `${t.id} ${wCm}x${hCm}: ${el.id} inside trim width`);
     }
   }
 }
@@ -141,10 +124,8 @@ for (const t of classics) {
 {
   const t = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-classic-ornate');
   const items = buildFieldTemplateItems(t, {});
-  const left = items.find((x) => x.id.endsWith('-frame-outer-left'));
-  const right = items.find((x) => x.id.endsWith('-frame-outer-right'));
-  assert.deepEqual([left.x, left.y, left.height], [42, 42, 816], 'fabric classic left side continuous 42..858');
-  assert.deepEqual([right.x, right.y, right.height], [853, 42, 816], 'fabric classic right side continuous 42..858');
+  assert.ok(!items.some((x) => /-frame-(outer|inner)/.test(x.id)),
+    'fabric classic: no side frame bands (0.7.48)');
   assert.ok(contrastRatio(items.find((x) => x.id.endsWith('-title')).fill, t.bg) >= 6,
     'fabric classic title strong brown on cream');
 }
@@ -223,14 +204,8 @@ for (const t of classics) {
       cells++;
       const plain = fitFieldTemplatePanels(base, W, CH);
       const fixed = fitFieldTemplatePanels(frozen, W, CH);
-      for (const bar of classicFrameBars(t, W, CH)) {
-        const got = fixed.find((x) => x.id === `${t.id}-${bar.part}`);
-        assert.deepEqual([got.x, got.y, got.width, got.height],
-          [bar.x, bar.y, bar.width, bar.height],
-          `${t.id} ${W}x${CH}: frozen ${bar.part} expands with board`);
-        assert.equal(got.userMovedShape, undefined,
-          `${t.id} ${W}x${CH}: ${bar.part} flag stripped`);
-      }
+      assert.ok(!fixed.some((x) => /-frame-(outer|inner)/.test(x.id)),
+        `${t.id} ${W}x${CH}: no frame side bands (0.7.48)`);
       for (const x of plain) {
         const y = fixed.find((z) => z.id === x.id);
         for (const k of ['x', 'y', 'width', 'height', 'fontSize'])
@@ -288,8 +263,8 @@ for (const t of classics) {
       if (t.style === 'classic') {
         assert.ok(!fixed.some((x) => x.type === 'shape' && /-(bar|dot|pill)$/.test(x.id)),
           `${t.id} ${W}x${CH}: no transparent band/bar/dot/pill inside classic`);
-        assert.equal(fixed.filter((x) => /-frame-(outer|inner)-(top|bottom|left|right)$/.test(x.id)).length, 8,
-          `${t.id} ${W}x${CH}: classic frame intact`);
+        assert.equal(fixed.filter((x) => /-frame-(outer|inner)/.test(x.id)).length, 0,
+          `${t.id} ${W}x${CH}: no classic frame side bands (0.7.48)`);
         const title = fixed.find((x) => x.id === `${t.id}-title`);
         assert.ok(contrastRatio(title.fill, t.bg) >= 4.5,
           `${t.id} ${W}x${CH}: title visible on classic background`);
@@ -308,6 +283,6 @@ for (const t of classics) {
 
 // Strip cache key bumped: broken-frame strips never reused.
 const cache = readFileSync(new URL('../src/editor/printStripCache.js', import.meta.url), 'utf8');
-assert.match(cache, /v: 47,/, 'strip cache key v47');
+assert.match(cache, /v: 48,/, 'strip cache key v48');
 
-console.log('PASS classic frame: 10 classic templates, 8 filled continuous bars, content scales/centres with grown frame, stars on corners, title contrast >=4.5, saved stroked rings + pale title repaired, deliberate readable colour untouched, PDF frame inside trim all sizes/orientations, cache v5');
+console.log('PASS classic templates: 10 classic, one top band only, no frame side bands/rules/stars, content scales/centres, title contrast >=4.5, saved rings removed + pale title repaired, deliberate readable colour untouched, PDF inside trim all sizes/orientations');

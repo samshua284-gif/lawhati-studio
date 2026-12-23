@@ -13,7 +13,7 @@ import { shapeResetPlan, elementResetPlan } from '../src/editor/sectionResets.js
 import { applyBackgroundToItems } from '../src/editor/boardBackground.js';
 import { boundShapeBox } from '../src/editor/shapeTransform.js';
 
-assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.47');
+assert.equal(JSON.parse(readFileSync('package.json', 'utf8')).version, '0.7.48');
 assert.equal(FIELD_TEMPLATES.length, 20);
 
 // Hilal's exact case: fabric modern minimal, base 900x900, grown
@@ -28,12 +28,7 @@ assert.equal(FIELD_TEMPLATES.length, 20);
   assert.equal(p2.x, 0, 'band starts at left edge');
   assert.equal(p2.x + p2.width, 1350, 'band reaches right edge, no gap');
   assert.equal(p2.height, Math.round(900 * 0.16), 'band keeps base 16% proportion, not grown height');
-  const bar = fitted.find((x) => x.id.endsWith('-bar'));
-  assert.equal(bar.x + bar.width / 2, 450, '0.6.8: accent bar centred on base design, not grown frame');
-  assert.ok(bar.y > p2.height && bar.y < fitted.find((x) => x.id.endsWith('-title')).y, 'bar between band and title, adjacent stack (0.7.7)');
-  const dot = fitted.find((x) => x.id.endsWith('-dot'));
-  assert.equal(dot.x + dot.width, 1350 - 46, 'dot keeps right margin');
-  assert.equal(dot.y + dot.height, 900 - 28, 'dot keeps base bottom margin');
+  assert.ok(!fitted.some((x) => /-(bar|dot)$/.test(x.id)), 'no bar/dot sticks (0.7.48)');
   // Texts/pill untouched by the fit (0.7.43: only the canonical
   // geometry stamp gains this board's dims, for element reset).
   for (const x of items.filter((i) => i.type === 'text' || i.id.endsWith('-pill'))) {
@@ -61,18 +56,15 @@ assert.equal(FIELD_TEMPLATES.length, 20);
   const items = buildFieldTemplateItems(t, {});
   const fitted = fitFieldTemplatePanels(items, 1575, 1575);
   const panel = fitted.find((x) => x.id.endsWith('-panel'));
-  const bar = fitted.find((x) => x.id.endsWith('-bar'));
   const title = fitted.find((x) => x.id.endsWith('-title'));
   assert.deepEqual([panel.x, panel.y, panel.width, panel.height], [0, 0, 1575, 144], '175: band full width, base height');
-  assert.equal(bar.x + bar.width / 2, 450, '175: bar centred on design under band (0.6.8)');
-  assert.ok(bar.y > panel.height && bar.y + bar.height < title.y, '175: bar between band and title');
-  assert.ok(bar.y + bar.height < title.y, `175: bar clear of title (${bar.y + bar.height} < ${title.y})`);
+  assert.ok(!fitted.some((x) => /-(bar|dot)$/.test(x.id)), '175: no bar/dot sticks (0.7.48)');
   assert.ok(panel.y + panel.height < title.y, '175: band clear of title');
   // Every width/zoom: same base band height and bar position.
   for (const grow of [1, 1.25, 1.5, 1.75, 2, 3]) {
     const f = fitFieldTemplatePanels(items, Math.round(900 * grow), Math.round(900 * grow));
     assert.equal(f.find((x) => x.id.endsWith('-panel')).height, 144, `grow ${grow}: band height proportion`);
-    assert.ok(f.find((x) => x.id.endsWith('-bar')).y < f.find((x) => x.id.endsWith('-title')).y, `grow ${grow}: bar above title`);
+    assert.ok(!f.some((x) => /-(bar|dot)$/.test(x.id)), `grow ${grow}: no bar/dot sticks (0.7.48)`);
   }
 }
 
@@ -90,28 +82,15 @@ for (const t of FIELD_TEMPLATES) {
       assert.equal(panel.x + panel.width, W, `${t.id} ${W}x${CH}: panel full width, no short band`);
       assert.equal(panel.height, Math.round(H * 0.16), `${t.id}: panel base height proportion`);
       assert.equal(panel.y, 0, `${t.id}: panel pinned to board edge (0.7.12)`);
-      const bar = byPart('bar'), dot = byPart('dot');
-      assert.ok(bar.x >= 0 && bar.x + bar.width <= W, `${t.id}: bar inside frame`);
-      assert.ok(dot.x >= 0 && dot.x + dot.width <= W && dot.y + dot.height <= CH, `${t.id}: dot inside frame`);
-      if (t.layout === 0) assert.equal(bar.x + bar.width / 2, 450, `${t.id}: bar centred on design at every width`);
+      assert.ok(!byPart('bar') && !byPart('dot'), `${t.id}: no bar/dot sticks (0.7.48)`);
     } else {
-      const m = H >= 600 ? 42 : 22;
-      // 0.7.0: classic frame bars + content scale/centre with the
-      // grown frame (Hilal at 175%: content small at the left).
-      const sx = W / 900, sy = CH / H;
-      const oLeft = byPart('frame-outer-left'), oRight = byPart('frame-outer-right');
-      const iLeft = byPart('frame-inner-left'), iRight = byPart('frame-inner-right');
-      assert.deepEqual([oLeft.x, oLeft.y, oLeft.height], [Math.round(m * sx), Math.round(m * sy), Math.round(H * sy) - 2 * Math.round(m * sy)], `${t.id} ${W}x${CH}: outer left continuous grown`);
-      assert.equal(oRight.x + oRight.width, Math.round(900 * sx) - Math.round(m * sx), `${t.id}: outer right continuous`);
-      assert.equal(iLeft.x, Math.round((m + 16) * sx), `${t.id}: inner left continuous`);
-      assert.equal(iRight.x + iRight.width, Math.round(900 * sx) - Math.round((m + 16) * sx), `${t.id}: inner right continuous`);
+      assert.ok(!fitted.some((x) => /-frame-(outer|inner)/.test(x.id)),
+        `${t.id} ${W}x${CH}: no frame side bands (0.7.48)`);
+      assert.ok(!fitted.some((x) => /-(rule-top|rule-bottom)$/.test(x.id)),
+        `${t.id} ${W}x${CH}: no rule sticks (0.7.48)`);
       const cTitle = byPart('title');
       assert.ok(Math.abs(cTitle.x + cTitle.width / 2 - W / 2) <= 1, `${t.id} ${W}x${CH}: title centred in grown frame`);
       assert.ok(!fitted.some((x) => x.shapeKind === 'star'), `${t.id}: no side stars (0.7.47)`);
-      for (const part of ['rule-top', 'rule-bottom']) {
-        const rule = byPart(part);
-        assert.ok(Math.abs(rule.x + rule.width / 2 - W / 2) <= 1, `${t.id}: ${part} centred in grown frame (0.7.0)`);
-      }
     }
     // No fitted decorative shape leaves the frame.
     for (const x of fitted.filter((i) => i.type === 'shape'))
@@ -185,42 +164,17 @@ for (const t of FIELD_TEMPLATES) {
 }
 
 
-// 0.6.8, Hilal's PDF after 0.6.7: accent bar at the far right
-// edge. His saved design carries the bar centred on the grown
-// 175% canvas (x=687.5, centre 787.5) while texts stay centred
-// on the base design (450); PDF auto-fit centres the content
-// bounds, so the bar landed at the right edge. Repair on
-// load/restore/import (fitFieldTemplatePanels) must re-centre it
-// on the design at every width, and PDF placement must put its
-// centre at the trim centre.
+// 0.7.48: a saved accent bar/dot is a stick remnant and drops.
 {
-  const t = FIELD_TEMPLATES.find((x) => x.id === 'field-fabric-modern-minimal');
-  for (const grow of [1, 1.25, 1.5, 1.75, 2]) {
-    const W = Math.round(900 * grow);
-    const saved = buildFieldTemplateItems(t, {}).map((x) =>
-      x.id.endsWith('-bar') ? { ...x, x: Math.round((W - 200) / 2) } : x);
-    const repaired = fitFieldTemplatePanels(saved, W, W);
-    const bar = repaired.find((x) => x.id.endsWith('-bar'));
-    assert.equal(bar.x + bar.width / 2, 450, `grow ${grow}: saved bar repaired to design centre`);
-    const bounds = designContentBounds(repaired, W, W, { background: t.bg });
-    const plan = planPrintPdf({ widthCm: 100, heightCm: 100, bleedMm: 0 });
-    const pl = planDesignPlacement({ canvasWidth: W, canvasHeight: W, plan, bounds });
-    const barPdf = editorPointToPdf(pl, bar.x + bar.width / 2, bar.y);
-    assert.ok(barPdf.x > 0 && barPdf.x < pl.trimWidthPx,
-      `grow ${grow}: PDF bar inside trim, band both edges (${barPdf.x})`);
-  }
-  // Every modern layout-0 template, every width: bar design-centred.
-  for (const t2 of FIELD_TEMPLATES.filter((x) => x.style === 'modern' && x.layout === 0)) {
-    const H2 = fieldTemplateCanvasHeight(t2);
-    for (const grow of [1, 1.25, 1.5, 1.75, 2]) {
-      const W = Math.round(900 * grow);
-      const f = fitFieldTemplatePanels(buildFieldTemplateItems(t2, {}), W, Math.round(H2 * grow));
-      const bar = f.find((x) => x.id.endsWith('-bar'));
-      assert.equal(bar.x + bar.width / 2, 450, `${t2.id} grow ${grow}: bar centre = design centre`);
-    }
+  for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
+    const H = fieldTemplateCanvasHeight(t);
+    const saved = [...buildFieldTemplateItems(t, {}),
+      { id: `${t.id}-bar`, type: 'shape', shapeKind: 'rectangle', x: 350, y: 60, width: 200, height: 8, fill: t.accent, stroke: t.accent },
+      { id: `${t.id}-dot`, type: 'shape', shapeKind: 'ellipse', x: 790, y: 24, width: 64, height: 64, fill: t.accent, stroke: t.accent }];
+    const repaired = fitFieldTemplatePanels(saved, 1575, Math.round(H * 1.75));
+    assert.ok(!repaired.some((x) => /-(bar|dot)$/.test(x.id)), `${t.id}: saved bar/dot removed (0.7.48)`);
   }
 }
-
 
 // 0.7.2, Hilal 2026-12-22 banner 300x100 editor+PDF: title
 // overlapped the top gradient band, accent bar crossed the title.
@@ -232,7 +186,7 @@ for (const t of FIELD_TEMPLATES) {
     for (const company of [{}, { name: 'x', phone: '1' }]) {
       const items = buildFieldTemplateItems(t, company);
       const g = (part) => items.find((x) => x.id === `${t.id}-${part}`);
-      const seq = ['panel', 'bar', 'title', 'sub', 'pill', ...(g('contact') ? ['contact'] : [])];
+      const seq = ['panel', 'title', 'sub', 'pill', ...(g('contact') ? ['contact'] : [])];
       for (let i = 1; i < seq.length; i++)
         assert.ok(iv(g(seq[i - 1]))[1] <= iv(g(seq[i]))[0] + 0.01,
           `${t.id} contact=${!!company.phone}: ${seq[i - 1]} clear of ${seq[i]} (${iv(g(seq[i - 1]))} vs ${iv(g(seq[i]))})`);
@@ -250,17 +204,16 @@ for (const t of FIELD_TEMPLATES) {
   });
   const repaired = fitFieldTemplatePanels(saved, 900, 300);
   const g = (part) => repaired.find((x) => x.id === `${t.id}-${part}`);
-  assert.ok(g('panel').y + g('panel').height < g('bar').y, 'saved banner: bar below band');
-  assert.ok(g('bar').y + g('bar').height < g('title').y, 'saved banner: title below bar, no cross');
-  assert.ok(g('title').y > g('bar').y + g('bar').height && g('title').y < 120, 'saved banner: title repaired centred stack (0.7.7)');
+  assert.ok(!g('bar'), 'saved banner: no bar stick (0.7.48)');
+  assert.ok(g('panel').y + g('panel').height < g('title').y && g('title').y < 120, 'saved banner: title below band, repaired centred stack');
   assert.equal(fitFieldTemplatePanels(repaired, 900, 300), repaired, 'saved banner repair idempotent');
   // PDF placement keeps the same order (uniform scale, centred).
   const bounds = designContentBounds(repaired, 900, 300, { background: t.bg });
   const plan = planPrintPdf({ widthCm: 300, heightCm: 100, bleedMm: 0 });
   const pl = planDesignPlacement({ canvasWidth: 900, canvasHeight: 300, plan, bounds });
   const pdfY = (part) => editorPointToPdf(pl, 450, g(part).y).y;
-  assert.ok(pdfY('panel') < pdfY('bar') && pdfY('bar') < pdfY('title') && pdfY('title') < pdfY('sub'),
-    'saved banner PDF: band/bar/title/sub order preserved');
+  assert.ok(pdfY('panel') < pdfY('title') && pdfY('title') < pdfY('sub'),
+    'saved banner PDF: band/title/sub order preserved');
 }
 
 
@@ -287,8 +240,7 @@ for (const t of FIELD_TEMPLATES) {
       const rB = CH;
       assert.ok(Math.abs((top + bot) / 2 - (rT + rB) / 2) / (rB - rT) <= 0.12, `${t.id} ${W}x${CH}: stack centred in band-free region`);
       assert.ok((bot - top) / (rB - rT) >= (CH >= 2700 ? 0.2 : 0.4), `${t.id} ${W}x${CH}: occupancy ${(bot-top)/(rB-rT)}`); // 0.7.9: very tall boards centre a compact stack, never spread lines to fake occupancy
-      assert.ok(Math.abs(g('bar').y - (g('title').y - 18)) <= 1,
-        `${t.id} ${W}x${CH}: bar rides stack`);
+      assert.ok(!g('bar') && !g('dot'), `${t.id} ${W}x${CH}: no bar/dot sticks (0.7.48)`);
     } else {
       assert.ok(Math.abs((top + bot) / 2 - CH / 2) / CH <= 0.12, `${t.id} ${W}x${CH}: classic stack centred ${top}`);
     }
@@ -635,7 +587,7 @@ console.log('PASS 0.7.15 shape+element reset restore original: all 20 templates'
 for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
   for (const [W, CH] of [[900, 1350], [900, 300], [1575, 2363]]) {
     const base = fitFieldTemplatePanels(buildFieldTemplateItems(t, {}), W, CH);
-    const dot0 = base.find((x) => x.id === `${t.id}-dot`);
+    const dot0 = base.find((x) => x.id === `${t.id}-pill`);
     const big = base.map((x) => x.id === dot0.id
       ? { ...x, x: 80, y: 300, width: 260, height: 150, opacity: 1,
           userMovedElement: true, userMovedShape: true } : x);
@@ -646,7 +598,7 @@ for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
       assert.ok(plan.changed, `${t.id}: reset changed`);
       assert.deepEqual([plan.patch.x, plan.patch.y, plan.patch.width, plan.patch.height],
         [dot0.x, dot0.y, dot0.width, dot0.height], `${t.id} ${W}x${CH}: natural geometry`);
-      assert.equal(plan.patch.width, plan.patch.height, `${t.id}: dot round again`);
+      assert.ok(plan.patch.width > plan.patch.height, `${t.id}: pill shape again`);
       assert.equal(plan.patch.opacity, dot0.opacity ?? 1, `${t.id}: dot opacity original`);
       assert.equal(plan.patch.userMovedShape, false, `${t.id}: flag cleared`);
       const applied = fitFieldTemplatePanels(saved.map((x) => x.id === dot.id ? { ...x, ...plan.patch } : x), W, CH);
@@ -657,7 +609,7 @@ for (const t of FIELD_TEMPLATES.filter((x) => x.style === 'modern')) {
     }
   }
 }
-console.log('PASS 0.7.28 dot reset restores natural size/place: modern templates x orientations, saved+refit');
+console.log('PASS 0.7.28 pill reset restores natural size/place: modern templates x orientations, saved+refit');
 
 // 0.7.17, Hilal «يجب إصلاح امتداد الشريط الشفاف لكل المجالات
 // اولا»: transparent band dragged away from its edge (saved

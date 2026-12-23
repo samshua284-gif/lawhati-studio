@@ -24,49 +24,19 @@ for (const t of classic) {
   const H = fieldTemplateCanvasHeight(t);
   for (const [W, CH] of [[900, H], [1350, Math.round(H * 1.5)],
     [1800, H * 2], [600, Math.round(H * 2)], [450, Math.round(H / 2)]]) {
-    const sx = W / 900, sy = CH / H;
-    let items = fitFieldTemplatePanels(buildFieldTemplateItems(t, {}), W, CH);
-    // Corrupt both rules exactly as his screenshot: tall box,
-    // diagonal stick, userMoved flags set.
-    items = items.map((i) => /-rule-(top|bottom)$/.test(i.id)
-      ? { ...i, x: 182 * sx, y: 0, width: 891 * sx, height: 333 * sy,
-          rotation: 18, userMovedElement: true, userMovedShape: true }
-      : i);
-    items = fitFieldTemplatePanels(items, W, CH);
-    const canon = buildFieldTemplateItems(t, {});
-    for (const part of ['rule-top', 'rule-bottom']) {
-      const rule = items.find((i) => i.id === `${t.id}-${part}`);
-      const c = canon.find((i) => i.id === `${t.id}-${part}`);
-      assert.ok(rule, `${t.id} ${W}x${CH} ${part} exists`); checks++;
-      assert.equal(rule.shapeKind, 'line', `${t.id} ${part} line`); checks++;
-      assert.ok(rule.height <= Math.max(1, Math.round(sy)) + 0,
-        `${t.id} ${W}x${CH} ${part} thin band height ${rule.height}`); checks++;
-      assert.equal(rule.rotation || 0, 0, `${t.id} ${part} horizontal`); checks++;
-      assert.equal(rule.x, Math.round(c.x * sx), `${t.id} ${part} canonical x`); checks++;
-      assert.equal(rule.width, Math.round(c.width * sx),
-        `${t.id} ${part} canonical width`); checks++;
-      assert.equal(rule.y, Math.round(c.y * sy), `${t.id} ${part} canonical y`); checks++;
-      assert.equal(rule.effectDefaults?.geometry?.height, rule.height,
-        `${t.id} ${part} reset stamp thin`); checks++;
-      // Dragging the band body moves it and it stays a band
-      // after the commit fit, at the same board.
-      const moved = dragShapePosition({ x: 0, y: 0 }, { x: 30, y: 20 },
-        { x: rule.x, y: rule.y }, rule, W, CH, 1);
-      const after = fitFieldTemplatePanels(items.map((i) => i.id === rule.id
-        ? { ...i, ...moved, userMovedElement: true, userMovedShape: true } : i), W, CH)
-        .find((i) => i.id === rule.id);
-      assert.ok(after.height <= Math.max(1, Math.round(sy)),
-        `${t.id} ${W}x${CH} ${part} stays band after drag`); checks++;
-      assert.equal(after.rotation || 0, 0, `${t.id} ${part} horizontal after drag`); checks++;
-    }
-    // Idempotent: fitting again changes nothing for the rules.
-    const again = fitFieldTemplatePanels(items, W, CH);
-    for (const part of ['rule-top', 'rule-bottom']) {
-      const a = items.find((i) => i.id === `${t.id}-${part}`);
-      const b = again.find((i) => i.id === `${t.id}-${part}`);
-      assert.deepEqual([b.x, b.y, b.width, b.height], [a.x, a.y, a.width, a.height],
-        `${t.id} ${W}x${CH} ${part} stable`); checks++;
-    }
+    // 0.7.48: rule sticks are gone from the templates
+    // themselves and from saved designs carrying them.
+    const fresh = buildFieldTemplateItems(t, {});
+    assert.ok(!fresh.some((i) => /-rule-(top|bottom)$/.test(i.id)),
+      `${t.id}: no rule sticks fresh`); checks++;
+    const saved = [...fresh,
+      { id: `${t.id}-rule-top`, type: 'shape', shapeKind: 'line', x: 182, y: 0,
+        width: 891, height: 333, rotation: 18, fill: t.accent, stroke: t.accent },
+      { id: `${t.id}-rule-bottom`, type: 'shape', shapeKind: 'line', x: 300, y: 60,
+        width: 300, height: 1, fill: t.accent, stroke: t.accent }];
+    const items = fitFieldTemplatePanels(saved, W, CH);
+    assert.ok(!items.some((i) => /-rule-(top|bottom)$/.test(i.id)),
+      `${t.id} ${W}x${CH}: saved rule sticks removed`); checks++;
   }
 }
 

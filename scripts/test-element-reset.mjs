@@ -199,7 +199,7 @@ for (const c of addedKinds) { assertReturns('added', [c], moveAway([c], c), c.id
   const canon = fitFieldTemplatePanels(fitFieldTemplatePanels(
     fitFieldTemplatePanels(buildFieldTemplateItems(t, {}), 900, H), 900, H), 900, H);
   const title = canon.find(x => x.id.endsWith('-title'));
-  const sub = canon.find(x => x.id.endsWith('-dot'));
+  const sub = canon.find(x => x.id.endsWith('-pill'));
   let items = moveAway(moveAway(canon, title), sub);
   const neighbour = items.find(x => x.id === sub.id);
   const after = assertReturns('neighbour', canon, items, title.id, 900, H);

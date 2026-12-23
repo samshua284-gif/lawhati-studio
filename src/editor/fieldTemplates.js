@@ -318,7 +318,7 @@ export function repairClassicTitleItems(items) {
     if (!it || typeof it.id !== 'string') continue;
     const found = FIELD_TEMPLATES.find((x) => x.style === 'classic'
       && it.id.startsWith(`${x.id}-`)
-      && /^(frame-|star-|rule-|title$)/.test(it.id.slice(x.id.length + 1)));
+      && /^(frame-|star-|rule-|panel$|title$)/.test(it.id.slice(x.id.length + 1)));
     if (found) { t = found; break; }
   }
   if (!t) return items;
@@ -476,28 +476,19 @@ export function buildFieldTemplateItems(t, company = {}) {
       shape('panel', 'rectangle', 0, 0, 900, H * 0.16, {
         fill: t.accent, stroke: t.accent,
         gradientStops: [0, t.accent, 1, t.gold], gradientPreset: 'custom', gradientDirection: 'horizontal', bandMaxHeight: R(H) });
-      shape('bar', 'rectangle', 350, ml.barY, 200, 8, { fill: t.accent, stroke: t.accent, radius: 4 });
-      shape('dot', 'ellipse', 790, H - 92, 64, 64, { fill: t.accent, stroke: t.accent, opacity: 0.85 });
     } else {
       shape('panel', 'rectangle', 0, 0, 900, H * 0.16, {
         fill: t.accent, stroke: t.accent,
         gradientStops: [0, t.gold, 1, t.accent], gradientPreset: 'custom', gradientDirection: 'horizontal', bandMaxHeight: R(H) });
-      shape('bar', 'rectangle', 60, ml.barY, 120, 10, { fill: t.accent, stroke: t.accent, radius: 5 });
-      shape('dot', 'ellipse', 46, H - 68, 44, 44, { fill: t.gold, stroke: t.gold, opacity: 0.9 });
     }
   } else {
-    // Classic old: ONE band at the top (0.7.46, Hilal
-    // «شريط واحد فقط في الأعلى ... احذفي النجوم الجانبيه»),
-    // ornate double frame and rule lines, NO side/corner
-    // stars, heritage colours and Naskh typography.
+    // Classic old: ONE band at the top only (0.7.48, Hilal
+    // «كل الأطراف عباره عن اشرطه ملونه وبعضها كأنها عصا»):
+    // no frame bars on any side, no rule sticks, no side
+    // stars — heritage colours and Naskh typography alone.
     shape('panel', 'rectangle', 0, 0, 900, tall ? 48 : 18, {
       fill: t.accent, stroke: t.accent,
       gradientStops: [0, t.accent, 1, t.gold], gradientPreset: 'custom', gradientDirection: 'horizontal', bandMaxHeight: R(H) });
-    for (const bar of classicFrameBars(t))
-      shape(bar.part, 'rectangle', bar.x, bar.y, bar.width, bar.height,
-        { fill: bar.colour, stroke: bar.colour, strokeWidth: 0 });
-    shape('rule-top', 'line', 300, Math.max(tall ? 56 : 26, titleY - 34), 300, 1, { fill: t.accent, stroke: t.accent, strokeWidth: 3 });
-    shape('rule-bottom', 'line', 300, offerY - 26, 300, 1, { fill: t.accent, stroke: t.accent, strokeWidth: 3 });
   }
 
   const companyName = String(company.name || '').trim();
@@ -526,7 +517,7 @@ export function buildFieldTemplateItems(t, company = {}) {
     text('detail', tr('اكتب التفاصيل هنا'), 160, offerY + 110, 580, 28,
       { fontFamily: subFont, fill: body, bold: false });
   }
-  return items.map(stampTextDefaults).map((it) => ({ ...it, topBandV: 46,
+  return items.map(stampTextDefaults).map((it) => ({ ...it, topBandV: 48,
     effectDefaults: { fill: it.fill, stroke: it.stroke || '',
       strokeWidth: Number(it.strokeWidth) || 0,
       gradientStops: it.gradientStops ?? null,
@@ -562,9 +553,12 @@ export function buildFieldTemplateItems(t, company = {}) {
 // keeps >=4.5:1 effective contrast on its background (offer word
 // on its pill accent), editor + PDF, saved designs repaired.
 export function repairFieldTextContrast(items) {
+  // 0.7.48: classic context is the classic template whose
+  // top band is present (structural), not the first classic
+  // prefix a hybrid text leftover carries — that flipped
+  // text colours between fits once frame bars were removed.
   const classicCtx = FIELD_TEMPLATES.find((x) => x.style === 'classic'
-    && (items || []).some((it) => it && typeof it.id === 'string'
-      && it.id.startsWith(`${x.id}-frame-`)));
+    && (items || []).some((it) => it && it.id === `${x.id}-panel`));
   let changed = false;
   const next = (items || []).map((it) => {
     if (!it || it.type !== 'text' || typeof it.id !== 'string') return it;
@@ -700,10 +694,13 @@ export function dedupeFieldTemplateTexts(rawItems, canvasWidth = 900, canvasHeig
       const spart = structuralPartOf(it.id);
       const canonical = spart && it.id === `${primaryId}-${spart}`;
       if (spart && !canonical) { changed = true; return false; }
+      // 0.7.48: one top band only in the templates themselves.
+      // Every other structural strip/stick — frame bars on
+      // all sides, rules, modern bar/dot, stars — drops from
+      // saved designs too; only panel (+ modern offer pill)
+      // is canonical now, every field/template/orientation.
       if (spart && canonical
-          && (spart.startsWith('star-')
-            || (primary.style === 'classic' && ['bar', 'dot', 'pill'].includes(spart))
-            || (primary.style === 'modern' && isClassicPart(spart)))) {
+          && !['panel', 'pill'].includes(spart)) {
         changed = true; return false;
       }
       if (!spart) {
@@ -732,7 +729,15 @@ export function dedupeFieldTemplateTexts(rawItems, canvasWidth = 900, canvasHeig
             || (w >= 495 && h >= baseH * 0.08));
         const templatePrint = norm(it.fill) === norm(it.stroke)
           && !(Number(it.strokeWidth) > 0);
-        const leftoverBand = bandLike && templateColoured
+        // 0.7.48: thin sticks too — a renamed frame/rule
+        // remnant is long on one axis and thin on the other,
+        // so bandLike (>=8% thick) missed it.
+        const stickLike = (it.shapeKind === 'rectangle' || it.shapeKind === 'line')
+          && ((h >= CH * 0.35 && w <= W * 0.05)
+            || (h >= baseH * 0.35 && w <= 45)
+            || (w >= W * 0.35 && h <= CH * 0.05)
+            || (w >= 315 && h <= baseH * 0.05));
+        const leftoverBand = (bandLike || stickLike) && templateColoured
           && (!it.userShape || templatePrint);
         const leftoverStar = it.shapeKind === 'star' && templateColoured
           && (!it.userShape || templatePrint);
@@ -790,12 +795,12 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     if (primary) {
       const mine = (items || []).filter((x) => x && typeof x.id === 'string'
         && x.id.startsWith(`${primaryId}-`));
-      const stamped = mine.some((x) => Number(x.topBandV) >= 46);
+      const stamped = mine.some((x) => Number(x.topBandV) >= 48);
       const hasPanel = mine.some((x) => x.id === `${primaryId}-panel`);
       if (!stamped || !hasPanel) {
         items = (items || []).map((x) => (x && typeof x.id === 'string'
-          && x.id.startsWith(`${primaryId}-`) && !(Number(x.topBandV) >= 46))
-          ? { ...x, topBandV: 46 } : x);
+          && x.id.startsWith(`${primaryId}-`) && !(Number(x.topBandV) >= 48))
+          ? { ...x, topBandV: 48 } : x);
         if (!hasPanel && !stamped) {
           const canon = buildFieldTemplateItems(primary, {})
             .find((x) => x.id === `${primaryId}-panel`);
