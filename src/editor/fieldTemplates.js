@@ -75,13 +75,26 @@ export function titleInkBottom(title) {
   const font = Number(title?.fontSize) || 24;
   const lh = Math.max(1.2, Number(title?.lineHeight) || 1.2,
     arabicLineHeightFloor(title || {}));
-  const lines = Math.max(1, estimatedTextLines(title || {}));
+  // 0.7.53, Hilal «الخط تحت دعوه كالشريط الملون»: the wrap
+  // estimate counted a one-line invitation title as two
+  // lines, so its line sat a whole line-height below the
+  // glyphs, detached like a separate band near the sub
+  // line. Judge wrapping at rendered glyph width; a title
+  // that truly wraps still counts every line.
+  const width = Math.max(40, Number(title?.width) || 40);
+  const lines = String(title?.text || '').split(/\r?\n/).reduce((sum, line) => {
+    let em = 0;
+    for (const ch of line) em += /[\u064B-\u065F\u0670]/.test(ch) ? 0
+      : ch === ' ' || '·.,:;|/\\-()'.includes(ch) ? 0.28
+      : /[\u0600-\u06FF]/.test(ch) ? 0.46 : 0.5;
+    return sum + Math.max(1, Math.ceil(em * font / width - 0.02));
+  }, 0);
   return (Number(title?.y) || 0)
-    + font * ((lh - 1) / 2 + (lines - 1) * lh + 0.98);
+    + font * ((lh - 1) / 2 + (Math.max(1, lines) - 1) * lh + 0.98);
 }
 export function titleRuleY(title, sub) {
   const font = Number(title?.fontSize) || 24;
-  let y = titleInkBottom(title) + Math.max(16, font * 0.38); // 0.7.51: separated more
+  let y = titleInkBottom(title) + Math.max(14, font * 0.24); // 0.7.53: clear gap, still the title's line not a detached band
   if (sub && Number(sub.y) > Number(title?.y)) {
     const subFont = Number(sub.fontSize) || 24;
     const subInkTop = (Number(sub.y) || 0) + subFont * 0.12;
@@ -94,7 +107,28 @@ export function titleRuleY(title, sub) {
   }
   return R(y);
 }
-export function repairArabicLineHeight(items, maxY = 0) {
+// 0.7.53: deliberate geometry = userMoved flags AND a
+// place deviating from its stamped/classic base (auto-fit
+// commits stamp flags on canonical geometry too).
+export function deliberateMovedItem(it, W = 900, CH = 0) {
+  if (!it || !(it.userMovedElement || it.userMovedShape)) return false;
+  if (it.classicBase?.userMoved || it.effectDefaults?.geometry?.userMoved)
+    return true;
+  const prev = Number(it.classicScale) || 1;
+  const prevY = Number(it.classicScaleY) || prev;
+  const dev = (b, sx, sy) => ['x', 'y', 'width', 'fontSize', 'height']
+    .some((k) => Number.isFinite(b[k])
+      && Math.abs((Number(it[k]) || 0) - b[k] * (k === 'y' || k === 'height' ? sy : sx)) > 1.5);
+  const base = it.classicBase;
+  if (base && [base.x, base.y, base.width].every(Number.isFinite))
+    return dev(base, prev, prevY);
+  const g = it.effectDefaults?.geometry;
+  if (g && [g.x, g.y, g.width].every(Number.isFinite)
+      && (!g.boardDims || !CH || g.boardDims === `${W}x${CH}`))
+    return dev(g, 1, 1);
+  return true;
+}
+export function repairArabicLineHeight(items, maxY = 0, W = 900) {
   let changed = false;
   const next = (items || []).map((it) => {
     if (!it || it.type !== 'text') return it;
@@ -138,6 +172,12 @@ export function repairArabicLineHeight(items, maxY = 0) {
       const xOverlap = (Number(b.x) || 0) < (Number(a.x) || 0) + (Number(a.width) || 0)
         && (Number(a.x) || 0) < (Number(b.x) || 0) + (Number(b.width) || 0);
       const gap = floored ? Math.max(10, (Number(a.fontSize) || 24) * 0.3) : 3;
+      // 0.7.53: clearance never pushes his deliberate place
+      // (nor pushes a neighbour because he moved a line).
+      const deliberateHere = (x) => deliberateMovedItem(x, W, maxY)
+        && (x.classicBase?.userMoved
+          || x.effectDefaults?.geometry?.boardDims === `${W}x${maxY}`);
+      if (deliberateHere(a) || deliberateHere(b)) continue;
       if (xOverlap && (Number(b.y) || 0) < aBottom + gap - 2 && (Number(b.y) || 0) >= (Number(a.y) || 0)) {
         // Never push a following line off the board (classic
         // tall stacks): clearance yields to visibility there.
@@ -446,21 +486,26 @@ export function modernFieldLayout(t, hasContact) {
   const H = fieldTemplateCanvasHeight(t);
   const tall = H >= 600;
   if (tall) {
+    // 0.7.53: template geometry itself carries clear gaps
+    // (title ink + line + sub + offer + contact never
+    // overlap), so opening a template needs no re-stack
+    // that later returns his moved elements.
     const titleSize = 92, titleY = Math.round(H * 0.30);
-    const subY = Math.round(titleY + titleSize * 1.35);
-    const offerY = Math.min(H - 64, subY + 120);
+    const subY = Math.round(titleY + titleSize * 1.95);
+    const offerY = Math.min(H - 150, subY + 115);
     return { tall, titleSize, titleY, subY, subSize: 36, offerY,
-      contactY: offerY + 110, contactSize: 24,
+      contactY: offerY + 105, contactSize: 24,
       barY: Math.round(H * 0.16) + 14 };
   }
   const titleSize = 62;
   // 0.7.46, Hilal «اجعلي شريط واحد فقط في الأعلى»: the one
   // band sits at the top in BOTH modern layouts, all fields.
-  // band 0..48, bar 62..70, title 80.., sub, pill, contact.
-  const titleY = 80, subY = 158;
-  return { tall, titleSize, titleY, subY, subSize: 28,
-    offerY: hasContact ? 202 : 212, contactY: 258, contactSize: 20,
-    barY: Math.round(H * 0.16) + 14 };
+  // band 0..48, bar 56..64, title 68.., sub, pill, contact,
+  // each below the previous ink (0.7.53).
+  const titleY = 68, subY = 164;
+  return { tall, titleSize, titleY, subY, subSize: 26,
+    offerY: hasContact ? 208 : 216, contactY: 256, contactSize: 19,
+    barY: 56 };
 }
 
 // Fresh editable items every application (deep-built, library never
@@ -496,10 +541,13 @@ export function buildFieldTemplateItems(t, company = {}) {
   const tall = H >= 600;
   const hasContact = !!(String(company.phone || '').trim() || String(company.website || '').trim());
   const ml = modern ? modernFieldLayout(t, hasContact) : null;
-  const titleSize = modern ? ml.titleSize : tall ? 92 : 84;
-  const titleY = modern ? ml.titleY : tall ? H * 0.30 : hasContact ? 42 : H * 0.18;
-  const subY = modern ? ml.subY : titleY + titleSize * 1.35;
-  const offerY = modern ? ml.offerY : hasContact && !tall ? H - 108 : Math.min(H - 64, subY + (tall ? 120 : 58));
+  const titleSize = modern ? ml.titleSize : tall ? 92 : 72;
+  const titleY = modern ? ml.titleY : tall ? H * 0.30 : 30;
+  // 0.7.53: classic stack gaps clear the title ink and the
+  // line under it in the template itself, tall and wide.
+  const subY = modern ? ml.subY : titleY + titleSize * (tall ? 1.95 : 1.72);
+  const offerY = modern ? ml.offerY : Math.min(H - (tall ? 150 : 72),
+    subY + (tall ? 115 : 58));
 
   if (modern) {
     // Latest fashion: gradient panel, neon accent bar/circle,
@@ -571,13 +619,13 @@ export function buildFieldTemplateItems(t, company = {}) {
     { label: tr('الموقع:'), value: String(company.website || '').trim() },
   ].filter((f) => f.value));
   if (contact) {
-    text('contact', contact, 110, modern ? ml.contactY : tall ? offerY + 110 : H - 40, 680, modern ? ml.contactSize : tall ? 24 : 20,
+    text('contact', contact, 110, modern ? ml.contactY : tall ? offerY + 105 : H - 40, 680, modern ? ml.contactSize : tall ? 24 : 20,
       { fontFamily: subFont, fill: body, bold: false });
   } else if (tall) {
-    text('detail', tr('اكتب التفاصيل هنا'), 160, offerY + 110, 580, 28,
+    text('detail', tr('اكتب التفاصيل هنا'), 160, offerY + 105, 580, 28,
       { fontFamily: subFont, fill: body, bold: false });
   }
-  return items.map(stampTextDefaults).map((it) => ({ ...it, topBandV: 52,
+  return items.map(stampTextDefaults).map((it) => ({ ...it, topBandV: 53,
     effectDefaults: { fill: it.fill, stroke: it.stroke || '',
       strokeWidth: Number(it.strokeWidth) || 0,
       gradientStops: it.gradientStops ?? null,
@@ -835,7 +883,7 @@ export function dedupeFieldTemplateTexts(rawItems, canvasWidth = 900, canvasHeig
 export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
   const W = Math.max(1, Number(canvasWidth) || 900);
   const CH = Math.max(1, Number(canvasHeight) || 300);
-  let items = repairArabicLineHeight(dedupeFieldTemplateTexts(repairClassicTitleItems(repairFieldTextContrast(rawItems)), W, CH), CH);
+  let items = repairArabicLineHeight(dedupeFieldTemplateTexts(repairClassicTitleItems(repairFieldTextContrast(rawItems)), W, CH), CH, W);
   // 0.7.46, Hilal «اجعلي شريط واحد فقط في الأعلى الإصلاح في
   // القالب لكل المجالات وايضا احذفي النجوم الجانبيه»: every
   // field template (all five fields, modern and classic, both
@@ -877,6 +925,15 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
   // (or actually overlapping the band/bar) move to the new stack;
   // a user's deliberate readable placement is left alone.
   const textPatches = new Map();
+  // 0.7.53, Hilal «في هذا القالب العناصر تتحرك وترجع
+  // مكانها»: a deliberate move (geometry deviating from
+  // its stamped/classic base, not an auto-fit flag on
+  // canonical geometry) is his measurement. No soft
+  // composition trigger, spacing push, glyph shrink or
+  // pill recentring may return it; only objectively
+  // invisible/cropped geometry is repaired, and then by
+  // clamping into the board, never by re-stacking it.
+  const deliberateMoved = (it) => deliberateMovedItem(it, W, CH);
   for (const t of FIELD_TEMPLATES) {
     if (t.style !== 'modern' || fieldTemplateCanvasHeight(t) >= 600) continue;
     const mine = (items || []).filter((x) => x && typeof x.id === 'string' && x.id.startsWith(`${t.id}-`));
@@ -895,7 +952,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       offer: [ml.offerY, undefined], contact: [ml.contactY, ml.contactSize] };
     for (const [part, [y, fontSize]] of Object.entries(want)) {
       const it = mine.find((x) => x.id === `${t.id}-${part}`);
-      if (!it || it.type !== 'text') continue;
+      if (!it || it.type !== 'text' || deliberateMoved(it)) continue;
       const patch = { y };
       if (fontSize !== undefined && part !== 'offer') patch.fontSize = fontSize;
       if (it.textDefaults) patch.textDefaults = { ...it.textDefaults, y,
@@ -920,7 +977,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     if (!['title', 'sub', 'offer', 'contact', 'detail'].includes(part)) continue;
     const H = fieldTemplateCanvasHeight(t);
     const templateSize = (t.style === 'classic' ? Math.max(W / 900, Number(it.classicScale) || 1) : 1) * (part === 'title'
-      ? (t.style === 'modern' ? modernFieldLayout(t, true).titleSize : H >= 600 ? 92 : 84)
+      ? (t.style === 'modern' ? modernFieldLayout(t, true).titleSize : H >= 600 ? 92 : 72)
       : part === 'sub' ? (H >= 600 ? 36 : 31) : part === 'offer' ? 30 : 24);
     const font = Number(it.fontSize) || 0;
     const lines = estimatedTextLines(it);
@@ -935,6 +992,10 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       || (lines >= 3 && font > templateSize * 1.3)
       || (lines >= 4 && lines > defaultLines + 1);
     if (!broken) continue;
+    // 0.7.53: his deliberate size inside the board stays.
+    if (deliberateMoved(it) && (Number(it.x) || 0) >= -2
+        && (Number(it.x) || 0) + (Number(it.width) || 0) <= Math.max(W, 900) + 2
+        && (Number(it.y) || 0) >= -2 && (Number(it.y) || 0) < CH) continue;
     let fontSize = templateSize;
     const width = part === 'title' || part === 'sub' || part === 'contact' ? 720 : 580;
     let guard = 0;
@@ -1055,7 +1116,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const centreOff = Math.abs((actualTop + actualBottom) / 2
       - (regionTop + regionBottom) / 2) / regionH;
     const occupancy = spread / regionH;
-    const wantTitleFont = t.style === 'modern' ? modernFieldLayout(t, true).titleSize : H >= 600 ? 92 : 84;
+    const wantTitleFont = t.style === 'modern' ? modernFieldLayout(t, true).titleSize : H >= 600 ? 92 : 72;
     const shrunkStack = (Number(title.fontSize) || 0) < wantTitleFont * 0.7;
     const dims = `${W}x${CH}`;
     const stampedSame = title.portraitFitV === 9 && title.portraitFitDims === dims;
@@ -1156,12 +1217,45 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const invisiblePart = parts.some((x) => x.hidden
       || (Number(x.opacity ?? 1) || 0) < 0.05
       || !String(x.text || '').trim());
-    const brokenForce = tinyStack || overlap || hugeGap || bandSplit || stackOutside
-      || invertedOrder || invisiblePart
-      || croppedX || portraitTiny
-      || excessiveGap || centreOff > 0.10 || classicCompressedOverlap
-      || landscapeTiny
-      || parts.some((x) => brokenIds.has(x.id));
+    // 0.7.53: soft composition triggers (gaps, centring,
+    // occupancy) never re-stack a stack he deliberately
+    // moved — that was elements returning to their place.
+    // Hard breakage (inverted, invisible, split by the
+    // band, off-board, overlapping auto geometry) still
+    // repairs once, then his moves stay.
+    const anyDeliberate = parts.some((x) => deliberateMoved(x));
+    // An inversion he made by moving one line past another
+    // is his arrangement; only auto inverted stacks repair.
+    const invertedAuto = judgeParts.some((x, i) => i > 0
+      && (Number(x.y) || 0) <= (Number(judgeParts[i - 1].y) || 0)
+      && !deliberateMoved(x) && !deliberateMoved(judgeParts[i - 1]));
+    const trulyOutside = actualTop < -24 || actualBottom > CH + 24;
+    // A clustered stack (offer above sub, contact on sub —
+    // Hilal's invitation screenshot) is a broken snapshot,
+    // not one deliberate inversion: two or more inversions,
+    // or an inversion with two overlaps, repairs once in
+    // canonical order even wearing userMoved flags; after
+    // that his moves stay (matrix-proven).
+    const pairCount = (f) => judgeParts.filter((x, i) => i > 0 && f(x, judgeParts[i - 1])).length;
+    const invertedPairs = pairCount((x, p) => (Number(x.y) || 0) <= (Number(p.y) || 0));
+    const overlapPairs = pairCount((x, p) => (Number(x.y) || 0) < (Number(p.y) || 0)
+      + estimatedTextLines(p) * (Number(p.fontSize) || 24)
+        * Math.max(1.2, Number(p.lineHeight) || 1.2) - 2);
+    const clusterBroken = invertedPairs >= 2
+      || (invertedPairs >= 1 && (overlapPairs >= 2 || invisiblePart));
+    const offBoard = judgeParts.filter((x) => ((Number(x.y) || 0) >= CH
+      || (Number(x.y) || 0) + (Number(x.fontSize) || 24) * 1.2 <= 0)
+      && !(Number(x.classicScaleY) > 1.5 && !deliberateMoved(x))).length >= 2;
+    const hardForce = clusterBroken || invertedAuto || offBoard
+      || (invisiblePart && !parts.some((x) => x.hidden
+        && (x.userMovedElement || x.userMovedShape)))
+      || parts.some((x) => brokenIds.has(x.id))
+      || (!anyDeliberate && (tinyStack || overlap || hugeGap
+        || classicCompressedOverlap || bandSplit || stackOutside))
+      || (trulyOutside && !anyDeliberate);
+    const brokenForce = hardForce
+      || (!anyDeliberate && (croppedX || portraitTiny
+        || excessiveGap || centreOff > 0.10 || landscapeTiny));
     // 0.7.26, Hilal «لاتوجد كتابه في الافقي»: landscape parts
     // staggered below the board (stackOutside) wore userMoved
     // flags, so userMoved preservation below deleted the
@@ -1174,11 +1268,10 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     // Two or more parts off the board is the broken-snapshot
     // signature (Hilal landscape: sub+offer+contact gone);
     // one part nudged past an edge is his own measurement.
-    const offBoard = judgeParts.filter((x) => (Number(x.y) || 0) >= CH
-      || (Number(x.y) || 0) + (Number(x.fontSize) || 24) * 1.2 <= 0).length >= 2;
-    if (invertedOrder || invisiblePart || offBoard)
+    if (clusterBroken || invertedAuto || (invisiblePart && !anyDeliberate)
+        || offBoard)
       for (const x of parts) brokenTextIds.add(x.id);
-    const needsRepair = brokenForce || (!stampedSame && (shrunkStack
+    const needsRepair = brokenForce || (!anyDeliberate && !stampedSame && (shrunkStack
       || centreOff > 0.08 || occupancy < 0.5 || occupancy > 0.92
       || actualTop < regionTop - 4 || actualBottom > regionBottom + 4));
     // 0.7.27: cap the composition scale by the title's longest
@@ -1291,7 +1384,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
       const y = R(yFor(x));
       const part = x.id.slice(t.id.length + 1);
       const wantFont = part === 'title'
-        ? (t.style === 'modern' ? modernFieldLayout(t, true).titleSize : H >= 600 ? 92 : 84)
+        ? (t.style === 'modern' ? modernFieldLayout(t, true).titleSize : H >= 600 ? 92 : 72)
         : part === 'sub' ? (t.style === 'modern' ? modernFieldLayout(t, true).subSize : H >= 600 ? 36 : 31)
         : part === 'offer' ? 27 : 24;
       const shrunk = !compressed && prior.fontSize === undefined
@@ -1306,7 +1399,7 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
         ? Math.max(14, Math.min(R(wantFont * 2.6), R(wantFont * scaleFit))) : undefined;
       const scaledWidth = (part === 'title' || part === 'sub' || part === 'contact' || part === 'offer' || part === 'detail')
           && (brokenForce || scaleFit > 1 || (Number(x.width) || 0) < 600 || (Number(x.width) || 0) > 845)
-        ? Math.min(840, R(720 * scaleFit)) : undefined;
+        ? Math.min(840, Math.max(part === 'offer' ? 0 : 720, R(720 * scaleFit))) : undefined;
       const patch = { ...prior, y, hidden: false, opacity: Math.max(0.05, Number(x.opacity ?? 1) || 1), portraitFit: CH, portraitFitV: 9, portraitFitDims: dims,
         ...(scaledFont ? { fontSize: scaledFont } : shrunk ? { fontSize: wantFont } : {}),
         ...(scaledWidth ? { x: R(450 - scaledWidth / 2), width: scaledWidth }
@@ -1380,10 +1473,19 @@ export function fitFieldTemplatePanels(rawItems, canvasWidth, canvasHeight) {
     const bandH = Math.min(R(H * 0.16), R(CH * 0.16));
 const limit = CH - 8;
     const simulate = (titleFont) => {
-      let cursor = null, shift = 0, bottom = 0;
+      let cursor = null, shift = 0, bottom = 0, exemptNext = false;
       const ys = effParts.map((it, i) => {
         let y = (Number(it.y) || 0) + shift;
-        if (cursor !== null && y < cursor - 2) { shift += cursor - y; y = cursor; }
+        // 0.7.53: spacing never pushes his deliberate place;
+        // the cursor simply continues below it.
+        const raw = (items || []).find((x) => x && x.id === it.id);
+        if (raw && deliberateMoved(raw) && !brokenTextIds.has(it.id)) {
+          y = Number(it.y) || 0; shift = 0; exemptNext = true;
+        } else if (exemptNext) {
+          // His moved line may overlap the next line by his
+          // choice; that neighbour is not pushed either.
+          y = Number(it.y) || 0; exemptNext = false;
+        } else if (cursor !== null && y < cursor - 2) { shift += cursor - y; y = cursor; }
         const font = i === 0 ? titleFont : Number(it.fontSize) || 24;
         // Offer word lives in its pill at the shrunk font;
         // its unshrunk wrapped height must not push the
@@ -1407,6 +1509,8 @@ const limit = CH - 8;
     if (sim.shift > 0) {
       const titleLines = estimatedTextLines({ ...effParts[0], fontSize: titleFont });
       while (sim.bottom > limit
+          && (brokenTextIds.has(effParts[0].id)
+            || !deliberateMoved((items || []).find((x) => x && x.id === effParts[0].id)))
           && titleFont > Math.max(24, R(24 * (W / 900)))) {
         titleFont -= 2; sim = simulate(titleFont);
       }
@@ -1416,6 +1520,8 @@ const limit = CH - 8;
             && (Number(x.y) || 0) < (Number(effParts[i - 1].y) || 0)
               + stackTextHeight(effParts[i - 1], Number(effParts[i - 1].fontSize) || 24) + 10)));
       effParts.forEach((it, i) => {
+        const raw = (items || []).find((x) => x && x.id === it.id);
+        if (raw && deliberateMoved(raw) && !brokenTextIds.has(it.id)) return;
         if (orderOrDiacritic && t.style !== 'classic') spacingFixedIds.add(it.id);
         const prior = textPatches.get(it.id) || {};
         // Spacing/order fix only: a sound user geometry keeps his
@@ -1456,6 +1562,18 @@ const limit = CH - 8;
     const t = FIELD_TEMPLATES.find((x) => it.id === `${x.id}-offer`);
     if (!t || t.style !== 'modern') continue;
     if (!(items || []).some((x) => x && x.id === `${t.id}-pill`)) continue;
+    // 0.7.53: a deliberately moved offer keeps its place;
+    // the pill wraps around it there, never recentres it.
+    if (deliberateMoved(it) && !brokenTextIds.has(it.id)) {
+      const height = Math.max(52, R((Number(it.fontSize) || 27) * 1.2 + 20));
+      const py = R((Number(it.y) || 0) - (height - (Number(it.fontSize) || 27) * 1.2) / 2);
+      pillPatches.set(`${t.id}-pill`, { x: Number(it.x) || 0, y: py,
+        width: Number(it.width) || 280, height, radius: R(height / 2),
+        fill: t.accent, stroke: t.accent,
+        effectDefaults: { fill: t.accent, stroke: t.accent, strokeWidth: 0, gradientStops: null, gradientPreset: null, gradientDirection: null,
+          geometry: { x: Number(it.x) || 0, y: py, width: Number(it.width) || 280, height, opacity: 1 } } });
+      continue;
+    }
     const g = offerPillGeometry(textPatches.has(it.id) ? { ...it, ...textPatches.get(it.id) } : it);
     pillPatches.set(`${t.id}-pill`, { x: g.x, y: R(((textPatches.get(it.id)?.y ?? Number(it.y)) || 0) - (g.height - g.fontSize * 1.2) / 2),
       width: g.width, height: g.height, radius: g.radius, fill: t.accent, stroke: t.accent,
@@ -1584,6 +1702,33 @@ const limit = CH - 8;
         && (stampGeo.fontSize === undefined
           || Math.abs(Number(stampGeo.fontSize) - (Number(it.fontSize) || 0)) <= 1.5))
       continue;
+    // 0.7.53: glyph estimation never shrinks/recentres his
+    // deliberate geometry inside the board (that returned
+    // moved elements); a box truly past an edge is only
+    // clamped back in, same size and font.
+    if (deliberateMoved(it) && !brokenTextIds.has(it.id)
+        && Math.abs(font - (Number(it.fontSize) || font)) <= 1) {
+      const bw = Number(it.width) || 0, boardW = Math.max(W, 900);
+      const rawFont = Number(it.fontSize) || font;
+      if ((Number(it.x) || 0) >= -2 && (Number(it.x) || 0) + bw <= boardW + 2
+          && glyphW(rawFont) <= safeW)
+        continue;
+      if ((Number(it.x) || 0) >= -2 && (Number(it.x) || 0) + bw <= boardW + 2) {
+        // Truly cropped glyphs: shrink the font only, his
+        // place and box stay exactly.
+        let f = rawFont;
+        while (glyphW(f) > safeW && f > 14) f -= 1;
+        textPatches.set(it.id, { fontSize: f });
+        glyphFitIds.add(it.id);
+        continue;
+      }
+      if (bw > 0 && bw <= boardW && glyphW(rawFont) <= safeW) {
+        textPatches.set(it.id, { x: R(Math.min(Math.max(Number(it.x) || 0, 0),
+          boardW - bw)) });
+        glyphFitIds.add(it.id);
+        continue;
+      }
+    }
     while (glyphW(font) > safeW && font > 14) font -= 1;
     const width = Math.min(safeW, Math.max(200, R(glyphW(font)) + 24,
       Math.min(safeW, Number(eff.width) || 0)));
@@ -1600,6 +1745,7 @@ const limit = CH - 8;
       const csy = patchIsFinal ? (Number(eff.classicScaleY) || cs)
         : CH / fieldTemplateCanvasHeight(t);
       patch.classicBase = { ...(eff.classicBase || {}),
+        ...(deliberateMoved(it) ? { userMoved: true } : {}),
         x: x / cs, y: (Number(patch.y ?? eff.y) || 0) / csy,
         width: width / cs, fontSize: font / cs };
       patch.classicScale = cs; patch.classicScaleY = csy;
@@ -1729,7 +1875,8 @@ const limit = CH - 8;
           && Math.abs((Number(it.width) || 0) - base.width * prev) <= 1.5;
         if (!matches) {
           const prevY = Number(it.classicScaleY) || prev;
-          base = { x: (Number(it.x) || 0) / prev, y: (Number(it.y) || 0) / prevY,
+          base = { ...(deliberateMoved(it) ? { userMoved: true } : {}),
+            x: (Number(it.x) || 0) / prev, y: (Number(it.y) || 0) / prevY,
             width: (Number(it.width) || 0) / prev,
             ...(it.height !== undefined ? { height: (Number(it.height) || 0) / prevY } : {}),
             ...(it.fontSize !== undefined ? { fontSize: (Number(it.fontSize) || 0) / prev } : {}),
@@ -2039,7 +2186,7 @@ const limit = CH - 8;
   // single-line. Repair line height again at final geometry so
   // a wrapped Arabic title never renders its lines touching,
   // in any field/template/orientation, editor and PDF alike.
-  const fitted = repairArabicLineHeight(changed ? next : items, CH);
+  const fitted = repairArabicLineHeight(changed ? next : items, CH, W);
   // 0.7.43, Hilal «ازحت عنصر... كيف اعيده الى موضعه الاول» /
   // «لايعمل»: stamp every field-template element's canonical
   // geometry for THIS board (both orientations, grown frames)
@@ -2128,8 +2275,12 @@ const limit = CH - 8;
   const ruleAtBuild = !!rawRule && !!buildRule
     && ['x', 'y', 'width', 'height'].every((k) =>
       Math.abs((Number(rawRule[k]) || 0) - (Number(buildRule[k]) || 0)) <= 1);
+  const ruleStamp = rawRule?.effectDefaults?.geometry;
+  const ruleAtStamp = !!rawRule && !!ruleStamp
+    && ['x', 'y', 'width'].every((k) => ruleStamp[k] === undefined
+      || Math.abs((Number(rawRule[k]) || 0) - Number(ruleStamp[k])) <= 1.5);
   const ruleEdited = !!(rawRule?.userMovedElement || rawRule?.userMovedShape)
-    && !ruleAtBuild;
+    && !ruleAtBuild && !ruleAtStamp;
   const ruleStampDims = rawRule?.effectDefaults?.geometry?.boardDims;
   const ruleValid = !!rawRule && rawRule.type === 'shape'
     && rawRule.shapeKind === 'line'
@@ -2139,7 +2290,20 @@ const limit = CH - 8;
     && Number(rawRule.x) >= -50 && Number(rawRule.x) < W
     && Number(rawRule.y) >= 0 && Number(rawRule.y) < CH
     && (ruleEdited || !(Number(rawRule.rotation) || 0));
-  const ruleAnchored = ruleValid && Number(rawRule.topBandV) >= 51
+  // 0.7.53, Hilal «الخط تحت دعوه كالشريط الملون»: an
+  // unedited line detached far below the title ink (or
+  // crossing it, or band-wide) is repaired to the thin
+  // line under the title, even wearing an anchored
+  // stamp. A line he edited, or a title he moved away
+  // from its anchored line (0.7.52), stays exactly.
+  const ruleDetached = ruleValid && !ruleEdited && fTitle
+    && !deliberateMoved(fTitle)
+    && ((Number(rawRule.y) || 0) > canonRule.y
+        + Math.max(48, (Number(fTitle.fontSize) || 24) * 0.55)
+      || (Number(rawRule.y) || 0) < titleInkBottom(fTitle) + 8
+      || (Number(rawRule.width) || 0) > W * 0.55);
+  const ruleAnchored = ruleValid && !ruleDetached
+    && Number(rawRule.topBandV) >= 51
     && String(ruleStampDims || '') === `${W}x${CH}`;
   const ruleScaled = ruleValid && ruleEdited && ruleStampDims
     && String(ruleStampDims) !== `${W}x${CH}`;
@@ -2175,8 +2339,8 @@ const limit = CH - 8;
     const part = it.id.startsWith(`${fixedPrimaryId}-`)
       ? it.id.slice(fixedPrimaryId.length + 1) : null;
     let base = it;
-    if (!(Number(it.topBandV) >= 52) && part) {
-      base = { ...it, topBandV: 52 };
+    if (!(Number(it.topBandV) >= 53) && part) {
+      base = { ...it, topBandV: 53 };
       fixedChanged = true;
     }
     if (part === 'title-rule') {
@@ -2242,7 +2406,7 @@ const limit = CH - 8;
     const panelAt = withFixed.findIndex((x) => x
       && x.id === `${fixedPrimaryId}-panel`);
     withFixed.splice(panelAt >= 0 ? panelAt + 1 : 0, 0,
-      { ...canon, ...geom, topBandV: 52,
+      { ...canon, ...geom, topBandV: 53,
         ...(part === 'frame-square'
           ? { fixed: true, locked: true }
           : { fixed: undefined, locked: false }),
